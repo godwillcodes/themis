@@ -9,7 +9,7 @@ Named after the Greek goddess of the scales. The balance check is the heart of t
 [![CI](https://github.com/godwillcodes/themis/actions/workflows/ci.yml/badge.svg)](https://github.com/godwillcodes/themis/actions/workflows/ci.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
-![Status](https://img.shields.io/badge/status-phase%203%20of%2010-informational)
+![Status](https://img.shields.io/badge/status-phase%204%20of%2010-informational)
 
 Built in public at [godwill.codes](https://godwill.codes).
 
@@ -48,6 +48,23 @@ flowchart LR
 | **Pair** | A transfer between your own accounts is linked on both sides and excluded from spending and income. Ambiguity is surfaced, never guessed. |
 | **Reconcile** | Where a provider prints a running balance, every step is checked: `previous ± amount − fee = new`. A break is recorded as a visible gap. |
 | **Explain** | Transactions the rules cannot categorise trigger a one-tap notification asking what the payment was for. The answer is remembered. |
+
+## The ledger
+
+`LedgerEngine` is a pure function from parsed events, plus the owner's recorded decisions, to a ledger: no clock, no I/O, and identical output for the same events in any order. On a synthetic inbox it builds 50,000 events in well under a second.
+
+| Treatment | Meaning | In totals |
+|---|---|---|
+| `SPENDING` / `INCOME` | Ordinary money out and in | Yes |
+| `TRANSFER` | One side of a movement between the owner's own accounts, two-sided or one-sided (including money sent to an account of the owner's at a bank the app does not read) | No |
+| `PROBABLE_TRANSFER` | Same amount and window, but nothing confirms it | No, shown for review |
+| `REFUND` / `UNCATEGORISED_REFUND` | A reversal linked to the debit it undoes, or with none to link | Against the original category / own line |
+| `PENDING_HOLD` / `UNSETTLED_HOLD` | A card hold awaiting settlement, or one that never settled | Provisionally / No |
+| `DEBT_REPAYMENT` / `DEBT_DISBURSEMENT` | Repaying or receiving a loan. Reserved: no parser emits a loan message yet | Own lines, never spending or income |
+
+Every message ends up in exactly one ledger entry or one uncounted record with a reason. Anything the engine cannot settle on its own (ambiguous evidence, balance gaps, guessed refund links, one-sided transfers, stale holds, messages that share an ID but disagree) becomes a review item naming the entries involved. Transfers, review items and gaps carry IDs derived from their keys, so the owner's decisions (confirm or reject a pair, confirm or reject a refund link, mark a transfer, explain a gap) can be fed back into the next build; a decision that no longer matches anything is reported, not applied. Month totals in Nairobi time list, for every figure, the entries that add up to it.
+
+Tests come from two directions: unit tests written with the engine, and scenario tests written independently from the rules, against the contract alone, and later adjusted only for recorded decisions and review findings (each adjustment is commented where it is made). A third set keeps every finding of the pre-commit review as a regression test, with one test for each code path a mutation once survived.
 
 ## Design principles
 
@@ -88,7 +105,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 |---|---|---|
 | Unit | Money parsing and arithmetic, key stability, classifier contracts, failure redaction | Everywhere |
 | Template | Each message template against a synthetic fixture | Everywhere |
-| Engine | Merge, matching, pairing, ordering, idempotency under shuffled input | Everywhere (phase 4) |
+| Engine | Merge, matching, pairing, ordering, idempotency under shuffled input | Everywhere |
 | Private corpus | Every message from every allowed sender classified with zero unknowns; per-template counts pinned in a private file; reports counts and keyed hashes only, including on failure | Owner's machine only |
 | Leak audit | Generic detectors for export content, phone numbers, account endings, AI attribution and blocked file types; private layer for real IDs, references, balances and names | Every commit and push; full history in CI |
 
@@ -121,8 +138,8 @@ Real financial data is handled as a hazard, not a convenience.
 | 1 | Prove SMS access on the target device | Done |
 | 2 | Domain model, stable keys, private test harness, leak audit | Done |
 | 3 | Parsers for Airtel Money, Absa, PesaLink and Kenya Power | Done |
-| 4 | Merge, match, pair and reconcile | Next |
-| 5 | App foundation: ingestion, storage, review | |
+| 4 | Merge, match, pair and reconcile | Done, except statement reconciliation (needs a statement) and gap reason codes (owner review) |
+| 5 | App foundation: ingestion, storage, review | Next |
 | 6 | Categories and the "what was this for?" prompt | |
 | 7 | Insights | |
 | 8 | Bank statement reconciliation | |
