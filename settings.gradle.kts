@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "themis"
-include(":core", ":app")
+include(":core", ":app", ":spike")
