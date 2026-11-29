@@ -1,6 +1,6 @@
 #!/bin/sh
 # Scans every commit being pushed for SMS export content or private paths.
-# Phase 2 extends this with the audit against real IDs, numbers and names.
+# Then runs the audit against real IDs, phone numbers and private settings.
 zero=0000000000000000000000000000000000000000
 fail=0
 while read local_ref local_sha remote_ref remote_sha; do
@@ -12,5 +12,6 @@ while read local_ref local_sha remote_ref remote_sha; do
   if git log -p --format=%B $range | grep -q -E '^\+.*(<sms[^>]*address=|<smses[^>]*count=)'; then
     echo "BLOCKED: a pushed commit contains SMS export content."; fail=1
   fi
+  python3 "$(git rev-parse --show-toplevel)/scripts/audit.py" --range "$range" || fail=1
 done
 [ "$fail" -eq 0 ] || { echo "Push refused."; exit 1; }
