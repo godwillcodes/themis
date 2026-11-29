@@ -17,7 +17,10 @@ class PrivateCorpusTest {
 
     private fun corpus(): List<RawMessage> {
         assumeTrue(settings != null, "No private settings on this machine.")
-        return PrivateCorpus.load(settings!!)
+        lateinit var messages: List<RawMessage>
+        // A malformed export can make the XML reader quote message text in its error.
+        PrivateCorpus.check("the export loads") { messages = PrivateCorpus.load(settings!!) }
+        return messages
     }
 
     @Test

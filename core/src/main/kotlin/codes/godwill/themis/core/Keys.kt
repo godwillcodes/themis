@@ -21,19 +21,44 @@ value class MessageKey(val value: String) {
  */
 @JvmInline
 value class TransactionKey private constructor(val value: String) {
-    override fun toString(): String = "TransactionKey(${value.substringBefore(':')}:…)"
+    /** Shows which kind of key this is and nothing of the ID inside it. */
+    override fun toString(): String = "TransactionKey(${value.substringBefore(':', "?")}:…)"
 
     companion object {
-        fun ofAirtelId(transactionId: String) = TransactionKey("am:${transactionId.trim().uppercase()}")
-        fun ofMessage(key: MessageKey) = TransactionKey("msg:${key.value}")
-        /** Rebuilds a key from its stored form. */
-        fun restore(stored: String) = TransactionKey(stored)
+        private const val AIRTEL = "am:"
+        private const val MESSAGE = "msg:"
+        private val WHITESPACE = Regex("""\s+""")
+
+        fun ofAirtelId(transactionId: String): TransactionKey {
+            val cleaned = transactionId.replace(WHITESPACE, "").uppercase()
+            require(cleaned.isNotEmpty()) { "A transaction ID cannot be blank." }
+            return TransactionKey(AIRTEL + cleaned)
+        }
+
+        fun ofMessage(key: MessageKey): TransactionKey {
+            require(key.value.isNotEmpty()) { "A message key cannot be blank." }
+            return TransactionKey(MESSAGE + key.value)
+        }
+
+        /** Rebuilds a key from its stored form. Refuses anything that is not a stored key. */
+        fun restore(stored: String): TransactionKey {
+            require(
+                (stored.startsWith(AIRTEL) && stored.length > AIRTEL.length) ||
+                    (stored.startsWith(MESSAGE) && stored.length > MESSAGE.length)
+            ) { "Not a stored transaction key." }
+            return TransactionKey(stored)
+        }
     }
 }
 
 /**
  * Makes message keys with a secret, so a key cannot be turned back into a
  * message by guessing the handful of things a short alert could say.
+ *
+ * The text is hashed exactly as the phone stores it, with no trimming and no
+ * Unicode normalisation. Anything that reads messages for Themis must pass the
+ * text through untouched, or keys will change and labels will be orphaned.
+ * A missing sent-time and a sent-time of zero are treated as the same thing.
  */
 class KeyMaker(secret: ByteArray) {
 

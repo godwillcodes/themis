@@ -1,7 +1,10 @@
 package codes.godwill.themis.core
 
 /** One of the owner's accounts. Only these carry a ledger. */
-data class Account(val provider: Provider, val label: String)
+data class Account(val provider: Provider, val label: String) {
+    /** The label may hold an account ending, so it is not printed. */
+    override fun toString(): String = "Account(provider=$provider)"
+}
 
 /** One movement of money on one account, built from one or more events. */
 data class Transaction(
@@ -25,7 +28,9 @@ data class Transaction(
 }
 
 /** Joins the two sides of a transfer between the owner's own accounts. */
-data class TransferLink(val from: TransactionKey, val to: TransactionKey, val confirmed: Boolean)
+data class TransferLink(val from: TransactionKey, val to: TransactionKey, val confirmed: Boolean) {
+    override fun toString(): String = "TransferLink(from=$from, to=$to, confirmed=$confirmed)"
+}
 
 /** A place where the printed balances do not add up, which usually means a missing message. */
 data class BalanceGap(

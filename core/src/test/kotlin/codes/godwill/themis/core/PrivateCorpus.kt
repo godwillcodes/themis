@@ -35,7 +35,19 @@ object PrivateCorpus {
 
     fun load(settings: Settings): List<RawMessage> {
         val path = requireNotNull(settings.text("corpus.path")) { "corpus.path is missing" }
-        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(settings.root, path))
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            isExpandEntityReferences = false
+        }
+        val builder = factory.newDocumentBuilder().apply {
+            // The default handler prints the offending text to the console. Stay silent instead.
+            setErrorHandler(object : org.xml.sax.ErrorHandler {
+                override fun warning(exception: org.xml.sax.SAXParseException) = Unit
+                override fun error(exception: org.xml.sax.SAXParseException) = throw exception
+                override fun fatalError(exception: org.xml.sax.SAXParseException) = throw exception
+            })
+        }
+        val document = builder.parse(File(settings.root, path))
         val nodes = document.getElementsByTagName("sms")
         return (0 until nodes.length).map { index ->
             val attributes = nodes.item(index).attributes

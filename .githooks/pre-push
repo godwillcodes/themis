@@ -1,17 +1,10 @@
 #!/bin/sh
-# Scans every commit being pushed for SMS export content or private paths.
-# Then runs the audit against real IDs, phone numbers and private settings.
-zero=0000000000000000000000000000000000000000
-fail=0
-while read local_ref local_sha remote_ref remote_sha; do
-  [ "$local_sha" = "$zero" ] && continue
-  if [ "$remote_sha" = "$zero" ]; then range="$local_sha"; else range="$remote_sha..$local_sha"; fi
-  if git log --name-only --format= $range | grep -q '^docs/private/'; then
-    echo "BLOCKED: a pushed commit touches docs/private/."; fail=1
-  fi
-  if git log -p --format=%B $range | grep -q -E '^\+.*(<sms[^>]*address=|<smses[^>]*count=)'; then
-    echo "BLOCKED: a pushed commit contains SMS export content."; fail=1
-  fi
-  python3 "$(git rev-parse --show-toplevel)/scripts/audit.py" --range "$range" || fail=1
-done
-[ "$fail" -eq 0 ] || { echo "Push refused."; exit 1; }
+# Checks everything being pushed, commit by commit: each added or changed file with
+# its path, each message, author and committer, ref names, annotated tags, and the
+# full contents of each pushed tip. Git supplies the refs on standard input.
+# Fails closed: if Git or python3 cannot run, or the self-test fails, the push is refused.
+root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$root" ] \
+  || { echo "Push refused: could not find the repository root."; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "Push refused: python3 is needed for the audit."; exit 1; }
+python3 "$root/scripts/audit.py" --self-test </dev/null || { echo "Push refused: the audit self-test failed."; exit 1; }
+python3 "$root/scripts/audit.py" --push || { echo "Push refused: the audit failed."; exit 1; }

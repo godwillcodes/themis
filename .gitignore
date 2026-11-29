@@ -1,46 +1,78 @@
-# Real financial data. Never commit.
+# ---- Real financial data. Never commit. -----------------------------------
 docs/private/
-*.sms.xml
-sms-*.xml
-local.properties
-*.keystore
-*.jks
-.env
-
-# Build output
-build/
-.gradle/
-.idea/
-*.iml
-.DS_Store
-captures/
-
-# Statements, databases and builds
-*.pdf
-*.csv
-*.db
-*.db-*
-*.apk
-*.aab
 private-settings.*
-
-# Extracts, media, logs, signing, exports
-*.xlsx
-*.xls
-*.png
-*.jpg
-*.mp4
-*.log
-*.hprof
-.kotlin/
-keystore.properties
 private-notes.*
 *-labels-export.*
+.env
+.env.*
 
-# Planning documents stay local until public copies with personal remarks removed exist
-docs/scope.html
-docs/build-plan.html
-docs/build-log.md
+# Exports and anything that could be a copy of one
+*.xml
+!**/src/**/*.xml
+!core/src/test/resources/**/*.xml
+*.json
+!**/src/**/*.json
+*.txt
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.pdf
 
-# Local toolchain pointers
+# Archives, databases, phone backups
+*.zip
+*.gz
+*.tgz
+*.tar
+*.7z
+*.rar
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.ab
+*.bak
+
+# Screenshots and recordings, except app resources
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.heic
+*.gif
+*.mp4
+*.mov
+!**/src/**/res/**
+
+# Signing
+*.keystore
+*.jks
+*.p12
+*.pem
+keystore.properties
+
+# ---- Planning documents stay local until public copies exist -----------
+docs/*
+!docs/.keep
+
+# ---- Build output and tools ---------------------------------------------
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
 local.properties
+captures/
+*.apk
+*.aab
+*.hprof
+*.log
+.DS_Store
+# Hidden tool folders, except the ones the project uses
+/.*/
+!/.github/
+!/.githooks/
+
+# Local tooling notes, never published
+/*.md
+!/README.md

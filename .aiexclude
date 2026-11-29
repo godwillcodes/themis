@@ -1,2 +1,7 @@
-# Keep the AI assistant in Android Studio out of real data
+# Real financial data. AI tooling must never read these.
 docs/private/
+private-settings.*
+private-notes.*
+*-labels-export.*
+.env
+.env.*

@@ -34,6 +34,8 @@ import java.util.Date
 /** Senders the real app will read. Matched case-insensitively. */
 private val ALLOWED = listOf("airtelmoney", "absabank", "pesalink", "kenya power")
 
+private const val UNAVAILABLE = -1
+
 data class Report(
     val canRead: Boolean,
     val canReceive: Boolean,
@@ -90,24 +92,25 @@ class MainActivity : ComponentActivity() {
             lastArrival = prefs.getLong(SmsArrivedReceiver.KEY_LAST, 0L),
             installer = runCatching {
                 packageManager.getInstallSourceInfo(packageName).installingPackageName
-            }.getOrNull() ?: "none (installed over USB)",
+            }.getOrNull() ?: "no app store (USB or file install)",
         )
     }
 
     /** Counts inbound messages from one sender. Only the row id is read, never the text. */
-    private fun countFrom(sender: String): Int =
-        contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID),
-            "lower(${Telephony.Sms.ADDRESS}) = ?",
-            arrayOf(sender),
-            null,
-        )?.use { it.count } ?: -1
+    private fun countFrom(sender: String): Int = safeCount(
+        "lower(trim(${Telephony.Sms.ADDRESS})) = ?", arrayOf(sender),
+    )
 
-    private fun countAll(): Int =
-        contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null, null,
-        )?.use { it.count } ?: -1
+    private fun countAll(): Int = safeCount(null, null)
+
+    /** A permission revoked mid-query, or a missing provider, shows as unavailable instead of crashing. */
+    private fun safeCount(selection: String?, args: Array<String>?): Int = try {
+        contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), selection, args, null)
+            ?.use { it.count } ?: UNAVAILABLE
+    } catch (_: RuntimeException) {
+        // Covers a permission revoked mid-query and provider errors alike.
+        UNAVAILABLE
+    }
 }
 
 @androidx.compose.runtime.Composable
@@ -140,12 +143,13 @@ private fun Screen(report: Report?, onAsk: () -> Unit, onRefresh: () -> Unit) {
         if (report.canRead) {
             HorizontalDivider()
             Text("Inbound messages per sender", style = MaterialTheme.typography.titleMedium)
-            report.perSender.forEach { (sender, count) -> Line(sender, count.toString()) }
-            Line("Whole inbox", report.inboxTotal.toString())
+            report.perSender.forEach { (sender, count) -> Line(sender, if (count == UNAVAILABLE) "unavailable" else count.toString()) }
+            Line("Whole inbox", if (report.inboxTotal == null || report.inboxTotal == UNAVAILABLE) "unavailable" else report.inboxTotal.toString())
         }
 
         HorizontalDivider()
         Text("New messages noticed in the background", style = MaterialTheme.typography.titleMedium)
+        Text("Counts only messages that arrived while the app was allowed to run. A force-stop or clearing its data resets or pauses this.")
         Line("Count since install", report.arrivals.toString())
         Line(
             "Most recent",

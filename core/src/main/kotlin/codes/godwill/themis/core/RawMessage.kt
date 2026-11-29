@@ -15,10 +15,23 @@ data class RawMessage(
     val direction: Direction,
     val body: String,
 ) {
-    /** Sender names are compared without regard to capitalisation. */
-    val normalisedSender: String get() = sender.trim().lowercase()
+    /** Sender names are compared without regard to capitalisation or surrounding spaces. */
+    val normalisedSender: String get() = normaliseSender(sender)
 
-    /** Never prints the text, so a failing test or a stray log line cannot leak a message. */
-    override fun toString(): String =
-        "RawMessage(sender=$normalisedSender, direction=$direction, body=<${body.length} chars hidden>)"
+    /**
+     * Never prints the text, so a failing test or a stray log line cannot leak a message.
+     * A sender with five or more digits, however they are spaced, is hidden too.
+     */
+    override fun toString(): String {
+        // Counted across the whole name, so "+254 700 000 001" and "0700-000-001" are hidden as well.
+        val shownSender = if (sender.count { it.isDigit() } >= MIN_HIDDEN_DIGITS) "<number hidden>" else normalisedSender
+        return "RawMessage(sender=$shownSender, direction=$direction, body=<${body.length} chars hidden>)"
+    }
+
+    companion object {
+        private const val MIN_HIDDEN_DIGITS = 5
+
+        /** The one way sender names are normalised, for both registering parsers and looking them up. */
+        fun normaliseSender(sender: String): String = sender.trim().lowercase()
+    }
 }
