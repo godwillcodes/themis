@@ -78,4 +78,58 @@ object PrivateCorpus {
 
     /** Has no cause and no stack detail from the original failure. */
     class CorpusCheckFailed(message: String) : AssertionError(message)
+
+    /** The owner's private notes, next to the private settings file. Ignored by Git. */
+    fun notesFile(settings: Settings): File = File(settings.root, "private-notes.properties")
+
+    /** Pins [counts] for [check] in the owner's private notes file. See the other overload. */
+    fun pin(settings: Settings, check: String, counts: Map<String, Int>) = pin(notesFile(settings), check, counts)
+
+    /**
+     * Pins a set of counts from a corpus check, so that any change to them fails a test.
+     *
+     * The first time a check is pinned, its counts are appended to [notes] as
+     * `pin.<check>.<name>=<count>` lines and the check passes ("recorded"). Every later run
+     * compares the counts with those lines and fails, through [check], on any difference,
+     * naming only the counts that changed. Nothing else in the file is printed or rewritten.
+     *
+     * To accept an intended change, delete that check's `pin.<check>.` lines from the notes file;
+     * the next run records the new counts.
+     */
+    fun pin(notes: File, check: String, counts: Map<String, Int>) {
+        require(PIN_NAME.matches(check)) { "A pinned check name uses a-z, 0-9, dot, dash and underscore only." }
+        require(counts.keys.all { PIN_NAME.matches(it) }) { "A pinned count name uses a-z, 0-9, dot, dash and underscore only." }
+        val prefix = "pin.$check."
+        lateinit var recorded: Map<String, Int?>
+        check("reading the pinned counts for $check") {
+            recorded = if (!notes.isFile) emptyMap() else {
+                val values = Properties().apply { notes.inputStream().use { load(it) } }
+                values.stringPropertyNames().filter { it.startsWith(prefix) }
+                    .associate { it.removePrefix(prefix) to values.getProperty(it).trim().toIntOrNull() }
+            }
+        }
+        if (recorded.isEmpty()) {
+            check("recording the pinned counts for $check") {
+                val lines = buildString {
+                    append(System.lineSeparator())
+                    append("# Corpus counts pinned by the \"$check\" check. Delete these lines to record new ones.")
+                    append(System.lineSeparator())
+                    for ((name, count) in counts.toSortedMap()) {
+                        append("$prefix$name=$count")
+                        append(System.lineSeparator())
+                    }
+                }
+                notes.appendText(lines)
+            }
+            println("pinned $check: recorded")
+            return
+        }
+        val changed = (recorded.keys + counts.keys).filter { recorded[it] != counts[it] }.sorted()
+        println(if (changed.isEmpty()) "pinned $check: matches" else "pinned $check: changed ${changed.joinToString(" ")}")
+        check("pinned counts for $check are unchanged") {
+            if (changed.isNotEmpty()) throw AssertionError()
+        }
+    }
+
+    private val PIN_NAME = Regex("[a-z0-9_.-]{1,60}")
 }

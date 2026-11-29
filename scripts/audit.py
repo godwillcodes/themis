@@ -90,6 +90,7 @@ DIGIT_RUN = re.compile(r"\d+(?:[\s._\-()/]+\d+)*")
 DIGITS = re.compile(r"\d+")
 PREFIXED_PHONE = re.compile(r"(?:2540?|0)[71]\d{8}")  # audit:pattern
 BARE_PHONE = re.compile(r"(?:7\d|1[01])\d{7}")  # audit:pattern
+PHONE_PREFIXES = {"254", "2540", "0"}
 ENDING = re.compile(r"(?:\b[Xx]{2,}|\*{2,})[ \t\-]?(\d{3,10})(?!\d)")  # audit:pattern
 
 EXPORT_PATTERNS = [
@@ -148,7 +149,17 @@ def phone_tails(line):
             continue  # fewer than nine characters cannot hold nine digits
         groups = DIGITS.findall(run.group())
         before = line[run.start() - 1] if run.start() else ""
+        # A 0- or 254-prefixed number may start at any group: a date, count or list
+        # number often comes first. A bare nine-digit number may only start where the
+        # run starts, right after a country or trunk prefix, or right after another
+        # number ends; otherwise the middle of 1_799_999_990_000 would count.
+        starts = {0}
         for i in range(len(groups)):
+            free = i in starts
+            if free:
+                for k in range(i + 1, min(i + 3, len(groups)) + 1):
+                    if "".join(groups[i:k]) in PHONE_PREFIXES:
+                        starts.add(k)
             if groups[i][0] not in "0127":
                 continue  # every phone shape starts with 0, 254, 7, 10 or 11
             digits = ""
@@ -157,9 +168,11 @@ def phone_tails(line):
                 if len(digits) > 13:
                     break
                 if PREFIXED_PHONE.fullmatch(digits):
+                    starts.add(j + 1)
                     yield digits[-9:]
-                elif (BARE_PHONE.fullmatch(digits) and len(set(digits[2:])) > 1
+                elif (free and BARE_PHONE.fullmatch(digits) and len(set(digits[2:])) > 1
                       and (i > 0 or not (before.isalnum() or before == "_"))):
+                    starts.add(j + 1)
                     yield digits
 
 
@@ -273,6 +286,7 @@ NAME_CONTEXTS = [
     re.compile(r"^Dear ([A-Z][A-Za-z]+),"),
 ]
 LONG_TOKEN = re.compile(r"\b[A-Z0-9]{8,}\b")
+CURRENCY_AMOUNT = re.compile(r"(?:KES|KSH|USD|EUR|GBP)\d{1,6}")  # amount-sized only; longer stays an ID
 LONG_DIGITS = re.compile(r"(?<!\d)\d{7,}(?!\d)")
 BALANCE = re.compile(r"(?:Bal: ?|balance is )(?:Ksh|KES) ?([\d,]+\.\d{2})", re.I)
 WORDS = re.compile(r"[a-z0-9]+")
@@ -280,6 +294,12 @@ SQUEEZE = re.compile(r"(?<=\d)[\s._\-()/]+(?=\d)")
 NOT_DIGIT = re.compile(r"\D")
 # Words that are public already: the project's own name and site.
 PUBLIC_WORDS = {"themis", "godwill", "codes", "godwillcodes", "customer"}
+OWNER_NAME = "name of the owner"
+INSTITUTION_WORDS = {"bank", "absa", "equity", "kcb", "ncba", "stanbic", "coop", "sacco", "airtel",
+                     "safaricom", "mpesa", "pesalink", "kplc", "ltd", "limited", "plc", "paybill",
+                     "kenya", "power", "lighting", "co", "company", "networks", "network", "account",
+                     "money", "wallet", "services", "service", "group", "disbursement", "via", "lipa",
+                     "na", "and", "of", "the"}
 IGNORED_PRIVATE_FILES = {".DS_Store"}
 
 
@@ -323,6 +343,25 @@ class PrivateValues:
         if not normalised or normalised in GENERIC_NAMES or normalised in PUBLIC_WORDS:
             return
         parts = normalised.split()
+        personal = [p for p in parts if p not in INSTITUTION_WORDS]
+        if not personal:
+            return  # a bank, wallet or utility name is public, not a person
+        if kind != OWNER_NAME:
+            # Drop the public words and keep any person's name captured alongside them.
+            parts = personal
+            normalised = " ".join(parts)
+            if normalised in PUBLIC_WORDS or normalised in GENERIC_NAMES:
+                return
+        else:
+            # The owner's own names are kept exactly as given, with every pair that
+            # includes a personal word.
+            for first, second in zip(parts, parts[1:]):
+                if first in INSTITUTION_WORDS and second in INSTITUTION_WORDS:
+                    continue
+                self.names.setdefault(first + " " + second, kind)
+            self.names.setdefault(normalised, kind)
+            self.compiled = False
+            return
         if len(parts) >= 2 or len(normalised) >= 5:
             self.names.setdefault(normalised, kind)
         # Any two neighbouring words of a longer name are enough to identify someone.
@@ -381,6 +420,10 @@ def add_export(values, root):
             values.add_phone(address, "phone number")
         for body in bodies:
             for token in LONG_TOKEN.findall(body):
+                # "KES50000" is an amount printed without a space, not an ID. Amounts
+                # are not private on their own and would collide with made-up figures.
+                if CURRENCY_AMOUNT.fullmatch(token):
+                    continue
                 if any(c.isdigit() for c in token) and any(c.isalpha() for c in token):
                     values.add_exact(token, "transaction ID or reference")
             for token in LONG_DIGITS.findall(body):
@@ -867,13 +910,19 @@ def self_test(private):
         ("bare nine-digit phone", "x = " + tail),
         ("phone after a letter", "id" + phone),
         ("phone in a longer run", " ".join([phone[:4], phone[4:7], phone[7:], "2024"])),
+        ("phone after a reference number", "ref 12 " + phone),
+        ("phone after a date", "1/1/26 " + phone),
+        ("phone after a list number", "1. " + " ".join([phone[:4], phone[4:7], phone[7:]])),
+        ("254 phone after a count", "3 254" + tail),
+        ("two phones joined by a slash", phone + " / " + phone[:-1] + "9"),
     ]:
         expect("12a " + label, generic(text))
     expect("12a made-up phone numbers pass", generic("0700000012 and +254700000099 and 700000000"), False)
     for label, text in [("ordinary code", "val total = 1_800_000_000_000L // 12345678"),
                         ("millisecond timestamp", "val t = 1800000000000L"),
                         ("round number", "val cap = 100_000_000"),
-                        ("version and date", "version 1.10.2 on 2026-11-30, id 33608094")]:
+                        ("version and date", "version 1.10.2 on 2026-11-30, id 33608094"),
+                        ("grouped millisecond timestamp", "val sentAt = 1_" + tail[:3] + "_999_990_000L")]:
         expect("12a " + label + " passes", generic(text), False)
 
     # 13: account endings
@@ -959,6 +1008,23 @@ def self_test(private):
                         ("private ID", "ref qwe1234rty"), ("private balance", "123456.00")]:
         expect("12b/25 " + label, list(fake.findings(text)))
     expect("12b/25 clean text passes", list(fake.findings("nothing private here")), False)
+    amounts = PrivateValues()
+    add_export(amounts, ET.fromstring("".join([
+        "<", "smses count=\"3\"><", "sms address=\"Bank\" body=\"TEST ID KES1234567 debit of KES50000 done\" />",
+        "<", "sms address=\"Bank\" body=\"Ksh100.00 sent to EQUITY BANK A/C 9 on 1/1/26\" />",
+        "<", "sms address=\"Wallet\" body=\"Ksh100.00 sent to JANE EXAMPLE KCB ", other, " on 1/1/26.\" />",
+        "</smses>"])))
+    add_settings(amounts, "own.names=JANE BANK\n")
+    amounts.compile()
+    expect("3 an amount printed without a space is not an ID", "kes50000" in amounts.exact, False)
+    expect("3 an ID that starts with a currency code is still an ID", "kes1234567" in amounts.exact)
+    expect("4 a bank name is not a person", "equity bank" in amounts.names or "equity" in amounts.names, False)
+    expect("4 a person captured next to a bank word is kept", "jane example" in amounts.names)
+    expect("4 the owner's own names are kept as given", "jane bank" in amounts.names)
+    banks = PrivateValues()
+    add_settings(banks, "own.names=EQUITY BANK KENYA LIMITED\n")
+    banks.compile()
+    expect("4 an owner setting that is only a bank's name is not private", banks.names, False)
     folder = tempfile.mkdtemp(prefix="audit-self-test-")
     try:
         os.makedirs(os.path.join(folder, "docs", "private", "nested"))

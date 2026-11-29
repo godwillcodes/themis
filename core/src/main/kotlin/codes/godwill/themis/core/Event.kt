@@ -36,9 +36,14 @@ enum class EventKind {
     ACCOUNT_CREDIT,
     REVERSAL,
     MERCHANT_REFUND,
-    /** Describes a movement on another account and never adds a second one. */
+    /** Describes money sent that another message already records as a movement; never adds a second one. */
     EVIDENCE_SENT,
+    /** Describes money received that another message already records as a movement; never adds a second one. */
     EVIDENCE_RECEIVED,
+    /**
+     * A prepaid electricity token. Evidence only: it never adds a movement, because the payment
+     * that bought it is recorded by its own message (an Airtel Money electricity payment).
+     */
     ELECTRICITY_TOKEN,
 }
 
@@ -59,11 +64,25 @@ data class ParsedEvent(
     val balanceAfter: Money? = null,
     val counterpartyName: String? = null,
     val counterpartyNumber: String? = null,
+    /**
+     * An account number or masked ending, as printed. On a bank's own alert it is the owner's
+     * account the alert is about (Absa "XX0000"). On a payment or a sent transfer it is the
+     * payee's account (an Airtel paybill account, a PesaLink recipient's account, an M-PESA
+     * recipient number). A third party's notice that names the owner's account only as where
+     * money arrived (PesaLink received) leaves it null: that account is not the other side.
+     */
     val accountReference: String? = null,
     /** Where a card payment happened, as printed (a city or a website). */
     val location: String? = null,
     /** Two-letter country code printed on a card payment, such as "KE" or "US". */
     val countryCode: String? = null,
+    /**
+     * The bank or provider on the other side of a transfer, as printed. Null when the message
+     * names only the owner's own bank.
+     */
+    val counterpartyInstitution: String? = null,
+    /** Electricity bought, in watt-hours (a printed 12.3 kWh is 12300). */
+    val energyWh: Long? = null,
     /** The provider's own transaction ID, where the message prints one. */
     val primaryId: String? = null,
     /** A second ID, such as the M-PESA reference on a cross-network payment. */
@@ -76,6 +95,7 @@ data class ParsedEvent(
     init {
         require(amount == null || amount.minorUnits >= 0) { "An event amount is never negative." }
         require(fee == null || fee.minorUnits >= 0) { "A fee is never negative." }
+        require(energyWh == null || energyWh >= 0) { "Energy bought is never negative." }
     }
 
     /** Parsed values are as private as the message itself, so they are never printed. */

@@ -2,14 +2,14 @@
 
 **On-device ledger and spending intelligence, built from the SMS your bank already sends you.**
 
-Themis reads transaction alerts from Airtel Money, Absa and PesaLink on an Android phone, reconstructs a trustworthy ledger from them, and turns that ledger into insight: where money goes, when, on what, and why. Nothing leaves the device. There is no server, no account, and no bank login.
+Themis reads transaction alerts from Airtel Money, Absa, PesaLink and Kenya Power on an Android phone, reconstructs a trustworthy ledger from them, and turns that ledger into insight: where money goes, when, on what, and why. Nothing leaves the device. There is no server, no account, and no bank login.
 
 Named after the Greek goddess of the scales. The balance check is the heart of the system.
 
 [![CI](https://github.com/godwillcodes/themis/actions/workflows/ci.yml/badge.svg)](https://github.com/godwillcodes/themis/actions/workflows/ci.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
-![Status](https://img.shields.io/badge/status-phase%202%20of%2010-informational)
+![Status](https://img.shields.io/badge/status-phase%203%20of%2010-informational)
 
 Built in public at [godwill.codes](https://godwill.codes).
 
@@ -87,10 +87,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | Layer | Scope | Runs |
 |---|---|---|
 | Unit | Money parsing and arithmetic, key stability, classifier contracts, failure redaction | Everywhere |
-| Template | Each message template against a synthetic fixture | Everywhere (phase 3) |
+| Template | Each message template against a synthetic fixture | Everywhere |
 | Engine | Merge, matching, pairing, ordering, idempotency under shuffled input | Everywhere (phase 4) |
-| Private corpus | Pinned counts and invariants against the owner's real message export; reports counts and keyed hashes only, including on failure | Owner's machine only |
+| Private corpus | Every message from every allowed sender classified with zero unknowns; per-template counts pinned in a private file; reports counts and keyed hashes only, including on failure | Owner's machine only |
 | Leak audit | Generic detectors for export content, phone numbers, account endings, AI attribution and blocked file types; private layer for real IDs, references, balances and names | Every commit and push; full history in CI |
+
+## Parsers
+
+| Sender | Templates | What becomes money |
+|---|---|---|
+| Airtel Money | Sends, till and paybill payments, receipts, electricity, bundles, airtime | Every movement, with fee and running balance |
+| Absa | Card debits (merchant, city, country, pending), account debits and credits, reversals, refunds, foreign-currency charges | Every movement; one-time PINs and codes are discarded unread |
+| PesaLink | Sent and received notices | Evidence only: attaches a recipient to the Absa movement it describes |
+| Kenya Power | Prepaid token receipts | Evidence only: adds energy bought to the Airtel payment; the token and meter number are never stored |
+
+Each parser checks failure, decline and promotional wording before reading money, refuses look-alike characters in amounts and IDs, accepts only real ISO currency codes, bounds every pattern, and returns *unknown* rather than guessing.
 
 ## Data safety
 
@@ -109,8 +120,8 @@ Real financial data is handled as a hazard, not a convenience.
 | 0 | Toolchain, repository, data-safety hooks | Done |
 | 1 | Prove SMS access on the target device | Done |
 | 2 | Domain model, stable keys, private test harness, leak audit | Done |
-| 3 | Parsers for Airtel Money, Absa and PesaLink | Next |
-| 4 | Merge, match, pair and reconcile | |
+| 3 | Parsers for Airtel Money, Absa, PesaLink and Kenya Power | Done |
+| 4 | Merge, match, pair and reconcile | Next |
 | 5 | App foundation: ingestion, storage, review | |
 | 6 | Categories and the "what was this for?" prompt | |
 | 7 | Insights | |
