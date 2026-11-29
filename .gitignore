@@ -1,0 +1,46 @@
+# Real financial data. Never commit.
+docs/private/
+*.sms.xml
+sms-*.xml
+local.properties
+*.keystore
+*.jks
+.env
+
+# Build output
+build/
+.gradle/
+.idea/
+*.iml
+.DS_Store
+captures/
+
+# Statements, databases and builds
+*.pdf
+*.csv
+*.db
+*.db-*
+*.apk
+*.aab
+private-settings.*
+
+# Extracts, media, logs, signing, exports
+*.xlsx
+*.xls
+*.png
+*.jpg
+*.mp4
+*.log
+*.hprof
+.kotlin/
+keystore.properties
+private-notes.*
+*-labels-export.*
+
+# Planning documents stay local until public copies with personal remarks removed exist
+docs/scope.html
+docs/build-plan.html
+docs/build-log.md
+
+# Local toolchain pointers
+local.properties

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Scans every commit being pushed for SMS export content or private paths.
+# Phase 2 extends this with the audit against real IDs, numbers and names.
+zero=0000000000000000000000000000000000000000
+fail=0
+while read local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then range="$local_sha"; else range="$remote_sha..$local_sha"; fi
+  if git log --name-only --format= $range | grep -q '^docs/private/'; then
+    echo "BLOCKED: a pushed commit touches docs/private/."; fail=1
+  fi
+  if git log -p --format=%B $range | grep -q -E '^\+.*(<sms[^>]*address=|<smses[^>]*count=)'; then
+    echo "BLOCKED: a pushed commit contains SMS export content."; fail=1
+  fi
+done
+[ "$fail" -eq 0 ] || { echo "Push refused."; exit 1; }
