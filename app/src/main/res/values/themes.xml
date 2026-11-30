@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The activity theme. Compose draws everything; this only sets the window colour so there is
-    no white flash in dark mode before the first frame. DayNight parent follows the system setting.
-    To use it, set android:theme="@style/Theme.Themis" on the application in the manifest.
+    The activity themes. Compose draws everything; these only set the window and splash colours so
+    there is no flash before the first frame. DayNight follows the night mode, which is the app's
+    own choice once set (UiModeManager.setApplicationNightMode, Settings, Look and feel).
+
+    Theme.Themis.Starting is the launch theme: androidx core-splashscreen's Theme.SplashScreen
+    with the animated scales (900 ms), then Theme.Themis.
 -->
 <resources>
     <style name="Theme.Themis" parent="android:Theme.DeviceDefault.DayNight">
@@ -11,5 +14,12 @@
         <item name="android:windowBackground">@color/themis_window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.Themis.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark_animated</item>
+        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="postSplashScreenTheme">@style/Theme.Themis</item>
     </style>
 </resources>

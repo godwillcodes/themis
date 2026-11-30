@@ -3,6 +3,8 @@ package codes.godwill.themis.ui.theme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The 8 dp grid. Half steps exist only for tight icon-to-label gaps. */
@@ -30,16 +32,49 @@ object Spacing {
 
     /** Readable line length cap for a single column on a wide screen. */
     val maxContentWidth = 640.dp
+
+    /** A first guess at the floating navigation bar's height, used until the shell has measured it. */
+    val floatingBarClearance = 96.dp
 }
 
-/** Material 3 shape scale (m3.material.io/styles/shape/corner-radius-scale). */
-val ThemisShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
+/**
+ * The corner language of a skin. Material 3 Expressive leans on bigger, softer corners for
+ * containers that matter; each skin sets its own scale.
+ */
+@Immutable
+data class SkinShapes(
+    /** The hero "month at a glance" card. */
+    val hero: Dp,
+    /** Ordinary cards and tiles. */
+    val card: Dp,
+    /** A category tile or the avatar square of a row. */
+    val tile: Dp,
+    /** The floating navigation bar and sheets. */
+    val bar: Dp,
+) {
+    val material: Shapes
+        get() = Shapes(
+            extraSmall = RoundedCornerShape(tile / 3),
+            small = RoundedCornerShape(tile / 2),
+            medium = RoundedCornerShape(tile),
+            large = RoundedCornerShape(card),
+            extraLarge = RoundedCornerShape(bar),
+        )
+
+    companion object {
+        fun of(skin: Skin): SkinShapes = when (skin) {
+            // Paper cards with soft, bookish corners.
+            Skin.INK -> SkinShapes(hero = 28.dp, card = 20.dp, tile = 14.dp, bar = 28.dp)
+            // Crisper slabs of glass.
+            Skin.NOIR -> SkinShapes(hero = 24.dp, card = 16.dp, tile = 12.dp, bar = 24.dp)
+            // Plump, expressive pebbles.
+            Skin.BOLD -> SkinShapes(hero = 36.dp, card = 28.dp, tile = 18.dp, bar = 32.dp)
+        }
+    }
+}
+
+/** The default skin's Material shape scale. */
+val ThemisShapes: Shapes get() = SkinShapes.of(Skin.INK).material
 
 object ThemisShape {
     /** Treatment chips: a full pill, so they read as a status, not a button. */

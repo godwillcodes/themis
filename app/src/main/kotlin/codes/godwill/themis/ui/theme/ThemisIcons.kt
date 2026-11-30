@@ -138,6 +138,131 @@ object ThemisIcons {
         }
     }
 
+    // ---- Category glyphs: one per top-level family, same 24 dp grid and 2 dp stroke. ----
+
+    /** A bowl with steam: food. */
+    val Food: ImageVector by lazy {
+        icon("Food") {
+            moveTo(3.5f, 12f); lineTo(20.5f, 12f); curveTo(20.5f, 16.5f, 16.8f, 20f, 12f, 20f); curveTo(7.2f, 20f, 3.5f, 16.5f, 3.5f, 12f); close()
+            moveTo(9f, 8.5f); quadTo(8f, 6.5f, 9f, 4.5f); moveTo(13f, 8.5f); quadTo(12f, 6.5f, 13f, 4.5f)
+        }
+    }
+
+    /** A car seen from the front: transport. */
+    val Transport: ImageVector by lazy {
+        icon("Transport") {
+            moveTo(4f, 17f); lineTo(4f, 12.5f); lineTo(6.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(20f, 12.5f); lineTo(20f, 17f); close()
+            line(4f, 12.5f, 20f, 12.5f); line(6.5f, 17f, 6.5f, 19.5f); line(17.5f, 17f, 17.5f, 19.5f)
+            circle(8f, 14.8f, 0.4f); circle(16f, 14.8f, 0.4f)
+        }
+    }
+
+    /** A house: home. */
+    val Home: ImageVector by lazy {
+        icon("Home") { poly(4f to 11f, 12f to 4f, 20f to 11f); poly(6f to 9.5f, 6f to 20f, 18f to 20f, 18f to 9.5f); poly(10f to 20f, 10f to 14f, 14f to 14f, 14f to 20f) }
+    }
+
+    /** A lightning bolt: bills and utilities. */
+    val Bills: ImageVector by lazy { icon("Bills") { poly(13.5f to 3f, 5.5f to 13.5f, 11.5f to 13.5f, 10.5f to 21f, 18.5f to 10.5f, 12.5f to 10.5f); close() } }
+
+    /** A heart with a pulse: health. */
+    val Health: ImageVector by lazy {
+        icon("Health") {
+            moveTo(12f, 20f); curveTo(5f, 15.5f, 3f, 12f, 3f, 8.8f); curveTo(3f, 6.1f, 5.1f, 4f, 7.6f, 4f); curveTo(9.4f, 4f, 11f, 5f, 12f, 6.6f)
+            curveTo(13f, 5f, 14.6f, 4f, 16.4f, 4f); curveTo(18.9f, 4f, 21f, 6.1f, 21f, 8.8f); curveTo(21f, 12f, 19f, 15.5f, 12f, 20f); close()
+            poly(6.5f to 11.5f, 9.5f to 11.5f, 11f to 9f, 13f to 14f, 14.5f to 11.5f, 17.5f to 11.5f)
+        }
+    }
+
+    /** A ticket: entertainment. */
+    val Entertainment: ImageVector by lazy {
+        icon("Entertainment") {
+            moveTo(3.5f, 7f); lineTo(20.5f, 7f); lineTo(20.5f, 10f); quadTo(18.5f, 10f, 18.5f, 12f); quadTo(18.5f, 14f, 20.5f, 14f); lineTo(20.5f, 17f)
+            lineTo(3.5f, 17f); lineTo(3.5f, 14f); quadTo(5.5f, 14f, 5.5f, 12f); quadTo(5.5f, 10f, 3.5f, 10f); close()
+            line(14f, 8.5f, 14f, 9.5f); line(14f, 11.5f, 14f, 12.5f); line(14f, 14.5f, 14f, 15.5f)
+        }
+    }
+
+    /** A shopping bag: shopping. */
+    val Shopping: ImageVector by lazy {
+        icon("Shopping") {
+            poly(5f to 8f, 19f to 8f, 18f to 20f, 6f to 20f); close()
+            moveTo(9f, 10.5f); lineTo(9f, 7f); quadTo(9f, 4f, 12f, 4f); quadTo(15f, 4f, 15f, 7f); lineTo(15f, 10.5f)
+        }
+    }
+
+    /** A circular repeat with a play mark: subscriptions. */
+    val Subscriptions: ImageVector by lazy {
+        icon("Subscriptions") {
+            moveTo(19.5f, 12f); quadTo(19.5f, 19.5f, 12f, 19.5f); quadTo(4.5f, 19.5f, 4.5f, 12f); quadTo(4.5f, 4.5f, 12f, 4.5f); lineTo(16.5f, 4.5f)
+            poly(14f to 2f, 16.5f to 4.5f, 14f to 7f)
+            poly(10.5f to 9.5f, 14.5f to 12f, 10.5f to 14.5f); close()
+        }
+    }
+
+    /** Two people: people. */
+    val People: ImageVector by lazy {
+        icon("People") {
+            circle(9f, 8f, 3f); moveTo(3.5f, 19.5f); quadTo(3.5f, 14f, 9f, 14f); quadTo(14.5f, 14f, 14.5f, 19.5f)
+            moveTo(15.5f, 5.3f); quadTo(18f, 5.8f, 18f, 8f); quadTo(18f, 10.2f, 15.5f, 10.7f); moveTo(17f, 14.3f); quadTo(20.5f, 15f, 20.5f, 19.5f)
+        }
+    }
+
+    /** A briefcase: work and education. */
+    val Work: ImageVector by lazy {
+        icon("Work") { moveTo(3.5f, 8f); lineTo(20.5f, 8f); lineTo(20.5f, 19.5f); lineTo(3.5f, 19.5f); close(); poly(9f to 8f, 9f to 5f, 15f to 5f, 15f to 8f); line(3.5f, 13f, 20.5f, 13f) }
+    }
+
+    /** A stack of coins: savings and loans. */
+    val Savings: ImageVector by lazy {
+        icon("Savings") {
+            moveTo(4f, 7f); quadTo(4f, 4.5f, 11f, 4.5f); quadTo(18f, 4.5f, 18f, 7f); quadTo(18f, 9.5f, 11f, 9.5f); quadTo(4f, 9.5f, 4f, 7f); close()
+            moveTo(4f, 7f); lineTo(4f, 11f); quadTo(4f, 13.5f, 11f, 13.5f); quadTo(18f, 13.5f, 18f, 11f); lineTo(18f, 7f)
+            moveTo(6f, 15f); lineTo(6f, 17f); quadTo(6f, 19.5f, 13f, 19.5f); quadTo(20f, 19.5f, 20f, 17f); lineTo(20f, 12.5f)
+        }
+    }
+
+    /** An arrow into a tray: income. */
+    val Income: ImageVector by lazy { icon("Income") { poly(4f to 14f, 4f to 20f, 20f to 20f, 20f to 14f); line(12f, 3.5f, 12f, 15f); poly(7.5f to 10.5f, 12f to 15f, 16.5f to 10.5f) } }
+
+    /** A banknote: cash. */
+    val Cash: ImageVector by lazy {
+        icon("Cash") { moveTo(3f, 6.5f); lineTo(21f, 6.5f); lineTo(21f, 17.5f); lineTo(3f, 17.5f); close(); circle(12f, 12f, 2.5f); circle(6.5f, 12f, 0.4f); circle(17.5f, 12f, 0.4f) }
+    }
+
+    /** Four dots in a grid: other. */
+    val Other: ImageVector by lazy { icon("Other") { circle(7.5f, 7.5f, 2f); circle(16.5f, 7.5f, 2f); circle(7.5f, 16.5f, 2f); circle(16.5f, 16.5f, 2f) } }
+
+    // ---- Appearance ----
+
+    /** A sun: light. */
+    val Sun: ImageVector by lazy {
+        icon("Sun") {
+            circle(12f, 12f, 4f)
+            line(12f, 2.5f, 12f, 4f); line(12f, 20f, 12f, 21.5f); line(2.5f, 12f, 4f, 12f); line(20f, 12f, 21.5f, 12f)
+            line(5.3f, 5.3f, 6.4f, 6.4f); line(17.6f, 17.6f, 18.7f, 18.7f); line(5.3f, 18.7f, 6.4f, 17.6f); line(17.6f, 6.4f, 18.7f, 5.3f)
+        }
+    }
+
+    /** A crescent moon: dark. */
+    val Moon: ImageVector by lazy {
+        icon("Moon") { moveTo(20f, 14.5f); curveTo(18.8f, 18f, 15.6f, 20.5f, 11.8f, 20.5f); curveTo(7f, 20.5f, 3.5f, 17f, 3.5f, 12.2f); curveTo(3.5f, 8.4f, 6f, 5.2f, 9.5f, 4f); curveTo(8.9f, 5.2f, 8.6f, 6.4f, 8.6f, 7.8f); curveTo(8.6f, 12.1f, 11.9f, 15.4f, 16.2f, 15.4f); curveTo(17.6f, 15.4f, 18.8f, 15.1f, 20f, 14.5f); close() }
+    }
+
+    /** A phone: follow the phone's setting. */
+    val Phone: ImageVector by lazy {
+        icon("Phone") { moveTo(7f, 3f); lineTo(17f, 3f); lineTo(17f, 21f); lineTo(7f, 21f); close(); line(10.5f, 18f, 13.5f, 18f) }
+    }
+
+    /** A palette: the skin. */
+    val Palette: ImageVector by lazy {
+        icon("Palette") {
+            moveTo(12f, 3.5f); curveTo(7f, 3.5f, 3.5f, 7.3f, 3.5f, 12f); curveTo(3.5f, 16.7f, 7.3f, 20.5f, 12f, 20.5f); curveTo(13.3f, 20.5f, 13.8f, 19.6f, 13.3f, 18.6f)
+            curveTo(12.6f, 17.2f, 13.4f, 15.5f, 15f, 15.5f); lineTo(17f, 15.5f); curveTo(19f, 15.5f, 20.5f, 14f, 20.5f, 12f); curveTo(20.5f, 7.3f, 16.7f, 3.5f, 12f, 3.5f); close()
+            circle(8f, 11f, 0.6f); circle(10.5f, 7.5f, 0.6f); circle(15f, 7.8f, 0.6f)
+        }
+    }
+
     private fun icon(name: String, autoMirror: Boolean = false, draw: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(
             name = "Themis.$name",

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The animated splash icon (Android 12+ SplashScreen API via androidx core-splashscreen): 900 ms, under the 1000 ms the platform allows. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/splash_mark">
+    <target android:name="beam" android:animation="@animator/splash_beam" />
+    <target android:name="left_bowl" android:animation="@animator/splash_left_bowl" />
+    <target android:name="right_bowl" android:animation="@animator/splash_right_bowl" />
+</animated-vector>

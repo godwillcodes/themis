@@ -96,7 +96,7 @@ flowchart LR
 | Insights | The observations that changed most this month first, then the twelve questions (where it goes, what changed, what stands out, what repeats, habits, timing, people, fees, wallet funding, purposes, places, completeness), with charts drawn to scale. Every figure opens the entries behind it, which add up to it; a thin comparison says how many days it rests on. |
 | First-run | Past spending without a category, grouped by merchant and person, biggest first, with how much of the spending is labelled and how many more groups reach 90%. One tap labels a whole group. |
 | Unlabelled | Spending the app would have asked about, newest first, for when notifications are off or a prompt was ignored. |
-| Settings | From the month's ⋮ menu: whether the app may ask (with a button to allow notifications), quiet hours, the weekly summary (off until turned on), the app lock, message reading, the owner's own categories (rename; delete, moving their labels to another category or leaving them unlabelled), and backing up and restoring labels with a passphrase. |
+| Settings | From the month's ⋮ menu: how it looks (light, dark or follow the phone; the Ink, Noir or Bold style; wallpaper colours), whether the app may ask (with a button to allow notifications), quiet hours, the weekly summary (off until turned on), the app lock, message reading, the owner's own categories (rename; delete, moving their labels to another category or leaving them unlabelled), and backing up and restoring labels with a passphrase. |
 | Message reading | From Settings: for each sender Themis reads, how many messages it has read, how many became transactions, confirmed a transaction another message records (PesaLink and bank confirmations, electricity tokens), were set aside, were one-time PINs or codes (counted, never kept), or were not understood, and the dates of the newest message and the newest transaction. Counts only, from the stored outcomes; no text. A sender that has sent nothing says "No messages yet", and Settings does not call every sender normal while one has. A sender needs a look when a message in the last 30 days was not understood, or one not understood still waits in Review however old (a changed wording shows here, and waits in Review, instead of going missing from the money); when its messages, or its transactions alone, have stopped for more than three times its usual gap and more than 14 days; or when the share of its messages set aside in the last 30 days is more than double its share before then, with at least 5 set aside and at least 10 messages of history. Days are Nairobi calendar days. |
 | Locked | An opaque surface with the Themis mark and Unlock (and "Use screen lock" when the system prompt cannot open), nothing else. The content is not drawn behind it, so no sheet or dialog shows through. |
 
@@ -139,6 +139,30 @@ adb install -r app/build/outputs/apk/connected/release/app-connected-release.apk
 
 3. `-r` keeps the app's data across updates. Always sign with the same key: a different key forces an uninstall, which erases every label.
 
+## Brand
+
+**Name and mark.** Themis is the Greek goddess of justice, and her scales are the mark: a finial, a beam, two bowls on V-hangers, a pillar and a base, drawn on a 24-unit grid so it holds at 24 dp, at 48 dp and as a one-colour themed icon. The beam is the only moving part: on the splash screen it swings in from a tilt and settles level in 900 ms, the app's promise in one gesture (the books balance). The same geometry is in `ui/components/Brand.kt` (`ThemisMark`, `ThemisWordmark`) and in `res/drawable` (adaptive launcher icon with foreground, background and monochrome layers; the animated splash icon).
+
+**Colour.** One brand red, Airtel's `#E40000` (the `theme-color` of airtelkenya.com and the red of airtel.in): the colour only, never Airtel's name, logo or wordmark. It stays the default; "Match my wallpaper" is an opt-in setting. Warm ink (`#1F1A17`) and paper (`#FCF8F4`) neutrals let the red read as confident rather than alarming; a deep petrol (`#1D5466`) is the chart tertiary. On paper the interactive red is `#C00000` (4.5:1 or more on every surface); on dark surfaces it is a luminous `#FF7466`. Money never wears the red:
+
+| Meaning | Light | Dark | Always with |
+|---|---|---|---|
+| Money out | ink, the text colour | the text colour | a minus sign and an out-arrow |
+| Money in | `#006C4C` green | `#5FDBA9` | a plus sign and an in-arrow |
+| Transfer | `#5B47B8` violet | `#C9BFFF` | the two-way arrow |
+| Fee | `#8E2A73` plum | `#FFADE0` | the percent glyph |
+| Pending | `#4B5B6B` slate | `#B5C8DB` | the clock, an outline |
+| Warning | `#875200` amber | `#FFB95C` | the triangle |
+| Error | `#A0174A` crimson-rose | `#FFB0CC` | the triangle, never colour alone |
+
+Three skins dress the same brand, each in light and dark, chosen in Settings, Look and feel: **Ink** (paper and ink, the red as the one accent; the default), **Noir** (near-black glass with a red ember) and **Bold** (the red itself as the hero surface, plumper corners). Light, dark or "Follow my phone" is a setting too, handed to Android with `UiModeManager.setApplicationNightMode` so the splash and system bars agree. Every colour pair in all six themes is checked for WCAG AA (4.5:1 text, 3:1 graphics) by `ContrastTest`. Twelve category hues (3:1 on every surface) always travel with a glyph and a name; provider monograms (AM, AB, PL, KP) have shapes of their own, so Airtel Money and Absa are never told apart by red alone.
+
+**Type.** Bundled, never downloaded (the offline build has no network): [Geist](https://github.com/vercel/geist-font) by Vercel, [Inter Tight](https://github.com/rsms/inter) by Rasmus Andersson and [Google Sans Flex](https://github.com/googlefonts/googlesans-flex) by Google, all under the SIL Open Font License 1.1 (texts in `third_party/fonts/`), byte for byte from google/fonts, their SHA-256 pinned in `scripts/audit.py`. One constant (`FontChoice.Default`) picks the face; every figure is set with tabular lining numerals, so amounts line up and a count-up does not jitter. "Google Sans Flex" and "Google Sans" are trademarks of Google LLC; their use here only credits the original font.
+
+**Motion.** Material 3 Expressive's springs (spatial ones may overshoot a touch, effects never do), with the token values read from Material 3 1.4.0. A summary grows into its detail in under 300 ms; the hero amount counts up once (900 ms) and never again on a fold; a theme switch crossfades every colour together (450 ms). When the system's animator duration scale is 0 ("Remove animations"), everything snaps.
+
+**Foldables.** One column under a floating, frosted navigation pill on the outer screen; a rail, the list and the detail as a card on the inner screen; a half-open book splits the panes at the hinge; tabletop puts the summary on the top half and the detail and controls on the bottom. Tab, selection and scroll survive every fold.
+
 ## Design principles
 
 - **Logic before screens.** Parsing, merging and matching live in a pure Kotlin module with no Android dependency, tested in seconds on any JVM.
@@ -180,6 +204,7 @@ adb install -r app/build/outputs/apk/offline/debug/app-offline-debug.apk
 | Template | Each message template against a synthetic fixture | Everywhere |
 | Engine | Merge, matching, pairing, ordering, idempotency under shuffled input | Everywhere |
 | Private corpus | Every message from every allowed sender classified with zero unknowns; per-template counts pinned in a private file; reports counts and keyed hashes only, including on failure | Owner's machine only |
+| Design screenshots | The shell on both screens of a Pixel 10 Pro Fold (light, dark, tabletop, 2x text), every signature component, the brand assets and the options board, with made-up data, rendered by Roborazzi under Robolectric. Left out of every ordinary test run | `./gradlew :app:recordScreenshots`, PNGs in `app/build/outputs/roborazzi` (never committed) |
 | Leak audit | Generic detectors for export content, phone numbers, account endings, AI attribution and blocked file types; private layer for real IDs, references, balances and names | Every commit and push; full history in CI |
 
 ## Parsers

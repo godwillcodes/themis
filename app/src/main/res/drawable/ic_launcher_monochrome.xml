@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark alone, for themed (monochrome) icons on Android 13 and later: the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M44.75,71.1 H63.25 A2,2 0 0 1 65.25,73.1 V73.1 A2,2 0 0 1 63.25,75.1 H44.75 A2,2 0 0 1 42.75,73.1 V73.1 A2,2 0 0 1 44.75,71.1 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M52,45.1 H56 V72.1 H52 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M49.75,37.1 A4.25,4.25 0 1 1 58.25,37.1 A4.25,4.25 0 1 1 49.75,37.1 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M34,43.1 H74 A2,2 0 0 1 76,45.1 V45.1 A2,2 0 0 1 74,47.1 H34 A2,2 0 0 1 32,45.1 V45.1 A2,2 0 0 1 34,43.1 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M27.5,56.6 A6.5,6.5 0 0 0 40.5,56.6 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M67.5,56.6 A6.5,6.5 0 0 0 80.5,56.6 Z" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2.25" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28,56.6 L34,45.1 L40,56.6" />
+    <path android:strokeColor="#FF000000" android:strokeWidth="2.25" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M68,56.6 L74,45.1 L80,56.6" />
+</vector>

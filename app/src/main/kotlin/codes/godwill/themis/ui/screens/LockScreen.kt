@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.components.ThemisMark
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.ThemisIcons
 
@@ -61,9 +62,8 @@ fun LockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.x2),
             ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                    Icon(ThemisIcons.Scales, contentDescription = null, modifier = Modifier.padding(Spacing.x3).size(48.dp))
-                }
+                // The brand mark, its beam settling as the lock appears (still with reduced motion).
+                ThemisMark(size = 88.dp, animateIn = true)
                 Text(
                     stringResource(R.string.lock_title),
                     style = MaterialTheme.typography.headlineSmall,

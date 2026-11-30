@@ -153,6 +153,14 @@ android {
             isIncludeAndroidResources = true
         }
     }
+
+    lint {
+        // Compose 1.10 brings androidx.lifecycle 2.9.4, whose lint jar's LiveData detector is built
+        // against a newer lint API than AGP 8.7.3's and crashes the release lint (an
+        // IncompatibleClassChangeError in NonNullableMutableLiveDataDetector). Themis uses no
+        // LiveData, so this one detector is switched off; every other lint check still runs.
+        disable += "NullSafeMutableLiveData"
+    }
 }
 
 room {
@@ -162,11 +170,36 @@ room {
 
 dependencies {
     implementation(project(":core"))
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    /*
+     * Compose BOM 2026.03.01: Compose UI and foundation 1.10.6, Material 3 1.4.0. The newest BOM
+     * whose libraries fit this build: each one's AAR metadata asks for compileSdk 35 and AGP 8.6
+     * at most, and its POM for Kotlin stdlib 2.0.21 at most. Later BOMs bring Compose UI 1.11
+     * (Kotlin stdlib 2.1.20) and then Material 3 1.5.0 (compileSdk 37, AGP 9.1, Kotlin 2.2.20),
+     * which would force a toolchain upgrade; that is left for its own step.
+     */
+    implementation(platform("androidx.compose:compose-bom:2026.03.01"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    // Shape morphing for the loading mark (RoundedPolygon, Morph). 1.1.0: compileSdk 34, Kotlin stdlib 2.0.21.
+    implementation("androidx.graphics:graphics-shapes:1.1.0")
+    // Fold awareness: window size classes and the window's posture (hinge position, tabletop),
+    // built from Jetpack WindowManager's FoldingFeature. 1.2.0: compileSdk 35, AGP 8.6, Kotlin stdlib 2.0.21.
+    implementation("androidx.compose.material3.adaptive:adaptive:1.2.0")
+    // WindowManager itself: 1.5.0, the version Compose UI 1.10.6 brings (adaptive 1.2.0 asks for
+    // 1.4.0), declared so the version that ships is the one written here. compileSdk 34, Kotlin stdlib 2.0.21.
+    implementation("androidx.window:window:1.5.0")
+    // The splash screen on every supported Android version, with the animated mark. 1.2.0:
+    // compileSdk 35, AGP 8.6, Kotlin stdlib 2.0.21.
+    implementation("androidx.core:core-splashscreen:1.2.0")
+    /*
+     * Frosted-glass depth for the floating navigation (RenderEffect blur, Android 12+; minSdk is
+     * 31). 1.1.1 is the newest Haze whose POM asks for Kotlin stdlib 2.0.21; 1.2.0 and later ask
+     * for 2.1.0 or newer. Apache 2.0. It has no network code, and its only logging switch is a
+     * compile-time constant LOG_ENABLED = false with no android.util.Log call in the AAR.
+     */
+    implementation("dev.chrisbanes.haze:haze:1.1.1")
     // Versions from the Compose BOM above.
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -206,8 +239,14 @@ dependencies {
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("androidx.work:work-testing:2.10.5")
     // Compose tests under Robolectric (the lock gate and the activity's lock); version from the BOM.
-    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.03.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Screenshots of the design system under Robolectric (src/test/.../screenshots), recorded by
+    // recordScreenshots only. 1.60.0 is the newest release this Kotlin 2.0.21 compiler can read:
+    // from 1.61.0 the classes carry Kotlin 2.3 metadata (their POMs still say stdlib 2.0.21, but
+    // the compiler refuses them). Apache 2.0. Test only: never in an APK.
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.60.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.60.0")
 
     // The keystore test that needs a real phone (src/androidTestConnected). AndroidX Test's 1.6
     // release set: runner 1.6.2 with ext-junit 1.2.1 and core 1.6.1, as the unit tests use.
@@ -225,6 +264,33 @@ val copyPrivateCorpusHelper by tasks.registering(Sync::class) {
 }
 tasks.matching { it.name.contains("UnitTest") && (it.name.startsWith("compile") || it.name.startsWith("ksp")) }
     .configureEach { dependsOn(copyPrivateCorpusHelper) }
+
+// ---- Design screenshots -----------------------------------------------------------------------
+// The release build blocks screenshots (FLAG_SECURE), so the design is seen through Roborazzi
+// renders of made-up data under Robolectric's native graphics. The tests live in the package
+// codes.godwill.themis.screenshots and every ordinary unit-test run leaves them out, so they cost
+// nothing in test<Variant>UnitTest, the pre-commit hook or CI. `./gradlew :app:recordScreenshots`
+// runs them alone, on the offline debug build, and writes PNGs to app/build/outputs/roborazzi
+// (build output, never committed: the .gitignore ignores build/ and *.png outside res).
+val screenshotPackage = "codes/godwill/themis/screenshots/**"
+val recordingScreenshots = gradle.startParameter.taskNames.any { it == "recordScreenshots" || it.endsWith(":recordScreenshots") }
+tasks.withType<Test>().configureEach {
+    if (recordingScreenshots && name == "testOfflineDebugUnitTest") {
+        include(screenshotPackage)
+        systemProperty("roborazzi.test.record", "true")
+        // Draws elevation shadows and blur as a device would (Robolectric 4.12 and later).
+        systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+        (findProperty("themis.board") as String?)?.let { systemProperty("themis.board", it) }
+        outputs.upToDateWhen { false }
+    } else {
+        exclude(screenshotPackage)
+    }
+}
+tasks.register("recordScreenshots") {
+    group = "verification"
+    description = "Renders the design system's screenshots (made-up data) into app/build/outputs/roborazzi."
+    dependsOn("testOfflineDebugUnitTest")
+}
 
 // ---- No logging -----------------------------------------------------------------------------
 // Fails the build if app or core code calls the Android log or prints to the console, or if the

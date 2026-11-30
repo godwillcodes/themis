@@ -2,12 +2,13 @@ package codes.godwill.themis.ui.theme
 
 import codes.godwill.themis.ui.components.icon
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * WCAG AA for every colour pair Themis draws, in both themes. Fails with the list of every pair
- * that falls short, so a palette change shows all its consequences at once.
+ * WCAG AA for every colour pair Themis draws, in every skin, light and dark. Fails with the list
+ * of every pair that falls short, so a palette change shows all its consequences at once.
  */
 class ContrastTest {
 
@@ -28,11 +29,9 @@ class ContrastTest {
             val sw = p.swatch(role)
             surfaces.forEach { (n, bg) -> out += Pair("$theme $role fg on $n", sw.fg, bg, Contrast.AA_TEXT) }
             out += Pair("$theme $role onContainer on container", sw.onContainer, sw.container, Contrast.AA_TEXT)
-            // The container must stand apart from the card it sits on (non-text contrast is not
-            // required for a fill that also has text, but the outline variant must).
         }
         listOf(
-            "onSurface" to s.onSurface, "onSurfaceVariant" to s.onSurfaceVariant, "primary" to s.primary,
+            "onSurface" to s.onSurface, "onSurfaceVariant" to s.onSurfaceVariant, "primary" to s.primary, "error" to s.error,
         ).forEach { (fn, fg) -> surfaces.forEach { (bn, bg) -> out += Pair("$theme $fn on $bn", fg, bg, Contrast.AA_TEXT) } }
         out += Pair("$theme onPrimary on primary", s.onPrimary, s.primary, Contrast.AA_TEXT)
         out += Pair("$theme onPrimaryContainer on primaryContainer", s.onPrimaryContainer, s.primaryContainer, Contrast.AA_TEXT)
@@ -43,31 +42,58 @@ class ContrastTest {
         out += Pair("$theme onError on error", s.onError, s.error, Contrast.AA_TEXT)
         out += Pair("$theme onErrorContainer on errorContainer", s.onErrorContainer, s.errorContainer, Contrast.AA_TEXT)
         out += Pair("$theme inverseOnSurface on inverseSurface", s.inverseOnSurface, s.inverseSurface, Contrast.AA_TEXT)
-        out += Pair("$theme outline on surface", s.outline, s.surface, Contrast.AA_NON_TEXT)
-        out += Pair("$theme outline on surfaceContainerLow", s.outline, s.surfaceContainerLow, Contrast.AA_NON_TEXT)
-        // The scale bars in the month summary are drawn on surfaceContainerHighest inside a
-        // surfaceContainerLow card: the bar colour must stand out from its track.
+        surfaces.forEach { (bn, bg) ->
+            out += Pair("$theme outline on $bn", s.outline, bg, Contrast.AA_NON_TEXT)
+            // Charts draw in the tertiary colour.
+            out += Pair("$theme tertiary on $bn", s.tertiary, bg, Contrast.AA_NON_TEXT)
+            // The unlabelled chip's border (its text colour, onSurfaceVariant, checked above as text).
+            out += Pair("$theme unlabelled border on $bn", s.onSurfaceVariant, bg, Contrast.AA_NON_TEXT)
+            // Category hues: chart arcs and bars, and the glyph in a tile, on any surface.
+            p.categories.forEachIndexed { i, c -> out += Pair("$theme category ${CategorySlot.entries[i]} on $bn", c, bg, Contrast.AA_NON_TEXT) }
+        }
+        // The scale bars are drawn on surfaceContainerHighest: the bar colour must stand out from its track.
         out += Pair("$theme money-in bar on track", p.swatch(SemanticRole.MONEY_IN).fg, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
         out += Pair("$theme money-out bar on track", p.swatch(SemanticRole.MONEY_OUT).fg, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
-        // Insights charts and coverage bars: brand bars on the same track, the muted bar for
-        // spending with no category, and the target tick on the coverage bar.
         out += Pair("$theme chart bar on track", s.primary, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
         out += Pair("$theme muted bar on track", s.outline, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
         out += Pair("$theme target tick on track", s.onSurfaceVariant, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
         out += Pair("$theme target tick on card", s.onSurfaceVariant, s.surfaceContainerLow, Contrast.AA_NON_TEXT)
         // The calm confirmation: a check on primary inside a primaryContainer panel.
         out += Pair("$theme check circle on primaryContainer", s.primary, s.primaryContainer, Contrast.AA_NON_TEXT)
-        // The unlabelled chip's border (its text colour, onSurfaceVariant, checked above as text).
-        surfaces.forEach { (bn, bg) -> out += Pair("$theme unlabelled border on $bn", s.onSurfaceVariant, bg, Contrast.AA_NON_TEXT) }
+        // The hero card: every word on both ends of its fill, and its ring on the fill and the track.
+        val h = p.hero
+        for ((end, bg) in listOf("start" to h.container, "end" to h.containerEnd)) {
+            out += Pair("$theme hero content on $end", h.content, bg, Contrast.AA_TEXT)
+            out += Pair("$theme hero muted on $end", h.contentMuted, bg, Contrast.AA_TEXT)
+            out += Pair("$theme hero accent on $end", h.accent, bg, Contrast.AA_NON_TEXT)
+        }
+        out += Pair("$theme hero accent on track", h.accent, h.track, Contrast.AA_NON_TEXT)
+        // The hero's pills: words on the track colour.
+        out += Pair("$theme hero content on pill", h.content, h.track, Contrast.AA_TEXT)
+        out += Pair("$theme hero muted on pill", h.contentMuted, h.track, Contrast.AA_TEXT)
+        // A category glyph on its own tinted tile (CATEGORY_TINT of the hue over the surface).
+        p.categories.forEachIndexed { i, c ->
+            val tile = PaletteMix.color(s.surface, c, codes.godwill.themis.ui.components.CATEGORY_TINT)
+            out += Pair("$theme category ${CategorySlot.entries[i]} glyph on its tile", c, tile, Contrast.AA_NON_TEXT)
+        }
         return out
     }
 
-    @Test fun `every pair passes WCAG AA in light and dark`() {
-        val all = pairs("light", ThemisPalette.Light) + pairs("dark", ThemisPalette.Dark)
+    private val everyTheme = ThemisPalette.all.map { (skin, dark, p) -> "${skin.name.lowercase()}-${if (dark) "dark" else "light"}" to p }
+
+    @Test fun `every pair passes WCAG AA in every skin, light and dark`() {
+        val all = everyTheme.flatMap { (name, p) -> pairs(name, p) }
         val failures = all.filter { Contrast.ratio(it.fg, it.bg) < it.min }
             .map { "%s: %.2f < %.1f".format(it.name, Contrast.ratio(it.fg, it.bg), it.min) }
         assertTrue("Contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
-        assertTrue(all.size > 150)
+        assertTrue(all.size > 6 * 250)
+    }
+
+    @Test fun `there are three skins, each light and dark`() {
+        assertEquals(6, everyTheme.size)
+        assertEquals(6, everyTheme.map { it.second }.toSet().size)
+        assertEquals(ThemisPalette.Light, ThemisPalette.of(Skin.INK, dark = false))
+        assertEquals(ThemisPalette.Dark, ThemisPalette.of(Skin.INK, dark = true))
     }
 
     @Test fun `the checker matches WCAG reference values`() {
@@ -77,16 +103,30 @@ class ContrastTest {
         assertEquals(4.54, Contrast.ratio(0xFF767676, 0xFFFFFFFF), 0.01)
         // Order does not matter.
         assertEquals(Contrast.ratio(0xFF28578F, 0xFFF9F9FC), Contrast.ratio(0xFFF9F9FC, 0xFF28578F), 1e-9)
+        // The brand red takes white text at AA.
+        assertTrue(Contrast.ratio(0xFFFFFFFF, BrandColors.RED) >= Contrast.AA_TEXT)
     }
 
-    @Test fun `every role has a swatch in both themes and no two roles share a colour`() {
-        for (p in listOf(ThemisPalette.Light, ThemisPalette.Dark)) {
-            assertEquals(SemanticRole.entries.toSet(), p.semantic.keys)
+    @Test fun `every role has a swatch, no two roles share a colour, and money never wears red`() {
+        for ((name, p) in everyTheme) {
+            assertEquals(name, SemanticRole.entries.toSet(), p.semantic.keys)
             val fgs = p.semantic.values.map { it.fg }
-            assertEquals("Two semantic roles share a colour", fgs.size, fgs.toSet().size)
+            assertEquals("Two semantic roles share a colour in $name", fgs.size, fgs.toSet().size)
             // Money colours are never the brand colour or the error colour.
-            assertTrue(p.scheme.primary !in fgs)
-            assertTrue(p.scheme.error !in fgs)
+            assertTrue(name, p.scheme.primary !in fgs && BrandColors.RED !in fgs)
+            assertTrue(name, p.scheme.error !in fgs)
+            // Money out is the plain text colour, never red.
+            assertEquals(name, p.scheme.onSurface, p.swatch(SemanticRole.MONEY_OUT).fg)
+            // Error is not the brand red: a different hue, and it always comes with an icon.
+            assertNotEquals(name, p.scheme.error, p.scheme.primary)
+            assertTrue(name, hueDistance(p.scheme.error, BrandColors.RED) >= 15.0)
+        }
+    }
+
+    @Test fun `category hues are all different within a theme, apart from the neutral family`() {
+        for ((name, p) in everyTheme) {
+            assertEquals(name, CategorySlot.entries.size, p.categories.size)
+            assertEquals(name, p.categories.size, p.categories.toSet().size)
         }
     }
 
@@ -102,5 +142,29 @@ class ContrastTest {
         assertEquals(200, Motion.scaledDuration(200, 10f))
         assertEquals(0, Motion.scaledDuration(200, Float.NaN))
         listOf(Motion.SHORT_MS, Motion.MEDIUM_MS, Motion.LONG_MS).forEach { assertTrue(it < 300) }
+        assertTrue(Motion.isReduced(0f, animatorsEnabled = true))
+        assertTrue(Motion.isReduced(1f, animatorsEnabled = false))
+        assertTrue(!Motion.isReduced(1f, animatorsEnabled = true))
+    }
+
+    /** Hue difference in degrees (HSV), for telling two reds apart. */
+    private fun hueDistance(a: Long, b: Long): Double {
+        fun hue(c: Long): Double {
+            val r = ((c shr 16) and 0xFF) / 255.0
+            val g = ((c shr 8) and 0xFF) / 255.0
+            val bl = (c and 0xFF) / 255.0
+            val max = maxOf(r, g, bl)
+            val min = minOf(r, g, bl)
+            val d = max - min
+            if (d == 0.0) return 0.0
+            val h = when (max) {
+                r -> ((g - bl) / d).mod(6.0)
+                g -> (bl - r) / d + 2
+                else -> (r - g) / d + 4
+            }
+            return h * 60
+        }
+        val d = kotlin.math.abs(hue(a) - hue(b))
+        return minOf(d, 360 - d)
     }
 }

@@ -3,6 +3,10 @@ package codes.godwill.themis.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import codes.godwill.themis.ui.theme.CategoryStyle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,10 +94,13 @@ fun TransactionRow(
 
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val selectedShape = RoundedCornerShape(Themis.tokens.shapes.card)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = Spacing.x1)
+            .clip(selectedShape)
             .background(background)
             .clickable(onClickLabel = openLabel, onClick = onClick)
             .semantics {
@@ -101,13 +108,13 @@ fun TransactionRow(
                 this.selected = selected
             }
             .heightIn(min = 72.dp)
-            .padding(horizontal = Spacing.x2, vertical = Spacing.x1_5),
+            .padding(horizontal = Spacing.x1, vertical = Spacing.x1_5),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The content below is described once, above; its own nodes are hidden from TalkBack.
         Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-            SemanticAvatar(row.treatment.role, outlined = row.treatment.provisional)
-            Spacer(Modifier.width(Spacing.x2))
+            RowMark(row)
+            Spacer(Modifier.width(Spacing.x1_5))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -120,11 +127,11 @@ fun TransactionRow(
                     )
                     if (!stacked) {
                         Spacer(Modifier.width(Spacing.x1))
-                        AmountText(row.amount, flow = flow, color = amountTint, modifier = amountModifier)
+                        RowAmount(row, flow, amountTint, amountModifier)
                     }
                 }
                 if (stacked) {
-                    AmountText(row.amount, flow = flow, color = amountTint, modifier = amountModifier)
+                    RowAmount(row, flow, amountTint, amountModifier)
                 }
                 if (shareText != null) {
                     Text(
@@ -166,6 +173,41 @@ fun TransactionRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * The leading mark: the category's glyph on its hue when the entry has one, otherwise the
+ * treatment's semantic mark (outlined while provisional), with the account's monogram tucked
+ * into the corner. Decorative: the row's description already says all of it.
+ */
+@Composable
+private fun RowMark(row: TransactionRowUi) {
+    Box(Modifier.size(52.dp)) {
+        val category = row.category
+        if (category != null && row.treatment == TreatmentUi.SPENDING) {
+            CategoryGlyph(CategoryStyle.ofName(category), Modifier.align(Alignment.TopStart), size = 44.dp)
+        } else {
+            SemanticAvatar(row.treatment.role, Modifier.align(Alignment.TopStart), size = 44.dp, outlined = row.treatment.provisional)
+        }
+        ProviderMonogram(row.account, Modifier.align(Alignment.BottomEnd).clearAndSetSemantics {}, size = 18.dp)
+    }
+}
+
+/** The amount with a direction arrow: out in the text colour, in in green, never red. */
+@Composable
+private fun RowAmount(row: TransactionRowUi, flow: Flow, tint: Color, modifier: Modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val arrow = when (flow) {
+            Flow.IN -> ThemisIcons.MoneyIn
+            Flow.OUT -> ThemisIcons.MoneyOut
+            Flow.NONE -> null
+        }
+        if (arrow != null) {
+            Icon(arrow, contentDescription = null, tint = if (flow == Flow.OUT) MaterialTheme.colorScheme.onSurfaceVariant else tint, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(2.dp))
+        }
+        AmountText(row.amount, flow = flow, color = tint, modifier = modifier)
     }
 }
 

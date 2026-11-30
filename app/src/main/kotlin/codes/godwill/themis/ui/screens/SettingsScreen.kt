@@ -63,6 +63,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.components.AppearanceSection
+import codes.godwill.themis.ui.theme.Skin
+import codes.godwill.themis.ui.theme.ThemeMode
 import codes.godwill.themis.ui.components.PageTopBar
 import codes.godwill.themis.ui.components.SectionHeader
 import codes.godwill.themis.lock.LockDelay
@@ -105,6 +108,12 @@ class SettingsActions(
     val onRenameCategory: (id: String, name: String) -> Unit = { _, _ -> },
     /** Deletes the owner's own category (by ID), moving its labels to [moveTo] or, when null, leaving them unlabelled. */
     val onDeleteCategory: (id: String, moveTo: String?) -> Unit = { _, _ -> },
+    /** Light, dark or follow the phone. Applied at once. */
+    val onThemeMode: (ThemeMode) -> Unit = {},
+    /** The skin. Applied at once. */
+    val onSkin: (Skin) -> Unit = {},
+    /** "Match my wallpaper" (dynamic colour) on or off. */
+    val onMatchWallpaper: (Boolean) -> Unit = {},
 )
 
 /**
@@ -128,6 +137,11 @@ fun SettingsScreen(
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) {
         PageTopBar(stringResource(R.string.settings_title), onBack = onBack)
         Column(Modifier.widthIn(max = Spacing.maxContentWidth)) {
+            state.appearance?.let { appearance ->
+                SectionHeader(stringResource(R.string.appearance_title), modifier = Modifier.padding(horizontal = Spacing.x1))
+                AppearanceSection(appearance, actions.onThemeMode, actions.onSkin, actions.onMatchWallpaper)
+                Spacer(Modifier.height(Spacing.x2))
+            }
             if (state.quietHours != null || state.weeklySummary != null) {
                 SectionHeader(stringResource(R.string.settings_section_notifications), modifier = Modifier.padding(horizontal = Spacing.x1))
                 NotificationStatus(state.notificationsAllowed, actions.onAllowNotifications)

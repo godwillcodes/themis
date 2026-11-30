@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The splash icon: the Themis mark on a 240 dp canvas (the system shows the middle 160 dp), with
+  the beam and the two bowls in groups so splash_mark_animated.xml can swing the beam to level.
+  Colours from @color/splash_mark: white on the red splash, luminous red on the dark one.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp" android:height="240dp" android:viewportWidth="240" android:viewportHeight="240">
+    <group android:name="still">
+            <path android:fillColor="@color/splash_mark" android:pathData="M101.5,154.25 H138.5 A4,4 0 0 1 142.5,158.25 V158.25 A4,4 0 0 1 138.5,162.25 H101.5 A4,4 0 0 1 97.5,158.25 V158.25 A4,4 0 0 1 101.5,154.25 Z" />
+            <path android:fillColor="@color/splash_mark" android:pathData="M116,102.25 H124 V156.25 H116 Z" />
+            <path android:fillColor="@color/splash_mark" android:pathData="M111.5,86.25 A8.5,8.5 0 1 1 128.5,86.25 A8.5,8.5 0 1 1 111.5,86.25 Z" />
+    </group>
+    <group android:name="beam" android:pivotX="120" android:pivotY="102.25">
+            <path android:fillColor="@color/splash_mark" android:pathData="M80,98.25 H160 A4,4 0 0 1 164,102.25 V102.25 A4,4 0 0 1 160,106.25 H80 A4,4 0 0 1 76,102.25 V102.25 A4,4 0 0 1 80,98.25 Z" />
+    </group>
+    <group android:name="left_bowl">
+            <path android:strokeColor="@color/splash_mark" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M68,125.25 L80,102.25 L92,125.25" />
+            <path android:fillColor="@color/splash_mark" android:pathData="M67,125.25 A13,13 0 0 0 93,125.25 Z" />
+    </group>
+    <group android:name="right_bowl">
+            <path android:strokeColor="@color/splash_mark" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M148,125.25 L160,102.25 L172,125.25" />
+            <path android:fillColor="@color/splash_mark" android:pathData="M147,125.25 A13,13 0 0 0 173,125.25 Z" />
+    </group>
+</vector>

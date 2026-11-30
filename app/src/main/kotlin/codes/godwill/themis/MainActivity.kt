@@ -10,7 +10,17 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import android.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import codes.godwill.themis.data.settings.AppearanceStore
+import codes.godwill.themis.data.settings.NightModeSink
+import codes.godwill.themis.ui.theme.Appearance
+import codes.godwill.themis.ui.theme.LocalAppearance
+import kotlinx.coroutines.runBlocking
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
@@ -134,9 +144,20 @@ class MainActivity : FragmentActivity() {
         refreshPermission()
     }
 
+    /** Light or dark, skin and "Match my wallpaper" (Settings, Look and feel). Holds nothing private. */
+    private val appearanceStore by lazy { AppearanceStore.forDevice(applicationContext) }
+    private val nightMode by lazy { NightModeSink.of(applicationContext) }
+    private var appearance by mutableStateOf(Appearance())
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The animated splash (the scales settling), then the app's own theme (core-splashscreen).
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Read once before the first frame, so a chosen skin never flashes the default (a small
+        // preferences file); then followed for changes.
+        appearance = runBlocking { appearanceStore.current() }
+        lifecycleScope.launch { appearanceStore.appearance.collect { appearance = it } }
         SecureWindow.apply(this)
         notificationsRedacted = NotificationPrivacy.redact(this)
         unlockPrompt = BiometricPrompt(
@@ -177,34 +198,57 @@ class MainActivity : FragmentActivity() {
                     },
                     onLockDelay = lock::setDelay,
                     onOpenSecuritySettings = ::openSecuritySettings,
+                    onThemeMode = { mode ->
+                        appearance = appearance.copy(mode = mode)
+                        lifecycleScope.launch { appearanceStore.setMode(mode) }
+                        nightMode.apply(mode)
+                    },
+                    onSkin = { skin ->
+                        appearance = appearance.copy(skin = skin)
+                        lifecycleScope.launch { appearanceStore.setSkin(skin) }
+                    },
+                    onMatchWallpaper = { on ->
+                        appearance = appearance.copy(matchWallpaper = on)
+                        lifecycleScope.launch { appearanceStore.setMatchWallpaper(on) }
+                    },
                 )
             }
-            LockGate(
-                lockState,
-                onUnlock = ::showUnlockPrompt,
-                onNoScreenLockExplained = lock::noScreenLockExplained,
-                onOpenSecuritySettings = ::openSecuritySettings,
-                onUseScreenLock = ::showScreenLockConfirmation,
-            ) {
-                // The connected build's AI digest, behind the lock; the offline build's is NoDigest, which shows nothing.
-                CompositionLocalProvider(LocalDigest provides FlavorDigest.feature(application)) {
-                    ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings)), actions)
-                }
-                if (explainingNotifications) {
-                    ThemisTheme {
-                        NotificationPermissionDialog(
-                            onAllow = {
-                                explainingNotifications = false
-                                graph.notificationSettings?.markNotificationPermissionAsked()
-                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            },
-                            onNotNow = {
-                                explainingNotifications = false
-                                graph.notificationSettings?.markNotificationPermissionAsked()
-                            },
-                            // Dismissed without an answer: asked again on a later start.
-                            onDismiss = { explainingNotifications = false },
-                        )
+            // The system bars' icons follow the app's own light or dark, not only the phone's.
+            val dark = appearance.mode.isDark(isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+                )
+            }
+            CompositionLocalProvider(LocalAppearance provides appearance) {
+                LockGate(
+                    lockState,
+                    onUnlock = ::showUnlockPrompt,
+                    onNoScreenLockExplained = lock::noScreenLockExplained,
+                    onOpenSecuritySettings = ::openSecuritySettings,
+                    onUseScreenLock = ::showScreenLockConfirmation,
+                ) {
+                    // The connected build's AI digest, behind the lock; the offline build's is NoDigest, which shows nothing.
+                    CompositionLocalProvider(LocalDigest provides FlavorDigest.feature(application)) {
+                        ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings, appearance = appearance)), actions)
+                    }
+                    if (explainingNotifications) {
+                        ThemisTheme {
+                            NotificationPermissionDialog(
+                                onAllow = {
+                                    explainingNotifications = false
+                                    graph.notificationSettings?.markNotificationPermissionAsked()
+                                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                                onNotNow = {
+                                    explainingNotifications = false
+                                    graph.notificationSettings?.markNotificationPermissionAsked()
+                                },
+                                // Dismissed without an answer: asked again on a later start.
+                                onDismiss = { explainingNotifications = false },
+                            )
+                        }
                     }
                 }
             }

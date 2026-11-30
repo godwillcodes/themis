@@ -78,3 +78,6 @@ captures/
 # Local tooling notes, never published
 /*.md
 !/README.md
+
+# Licences of bundled fonts (third_party/fonts/<family>/OFL.txt)
+!/third_party/fonts/*/OFL.txt

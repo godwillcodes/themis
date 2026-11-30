@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words of the design system: the hero card, charts, states, the shell and Appearance. In the Themis voice. -->
+<resources>
+    <!-- Hero "month at a glance" -->
+    <string name="hero_spent_in">Spent in %1$s</string>
+    <string name="hero_received">In</string>
+    <string name="hero_fees">Fees</string>
+    <string name="hero_pending">Includes %1$s still on its way</string>
+    <!-- %1$d is a whole percentage, 0 to 999. -->
+    <string name="hero_share_of_income">%1$d%% of what came in</string>
+    <!-- %1$d is 999. -->
+    <string name="hero_share_capped">Over %1$d%% of what came in</string>
+    <string name="hero_nothing_in">Nothing came in yet this month</string>
+    <string name="hero_spoken">Spent in %1$s: %2$s</string>
+
+    <!-- Charts -->
+    <string name="chart_spent_centre">spent</string>
+    <!-- %1$s is a category, %2$s an amount, %3$d a whole percentage. -->
+    <string name="chart_slice_spoken">%1$s, %2$s, %3$d percent</string>
+    <string name="chart_ring_spoken">Where it went: %1$s</string>
+    <string name="chart_crown">%1$s took the crown this month</string>
+
+    <!-- States -->
+    <string name="state_empty_title">Nothing here yet</string>
+    <string name="state_empty_body">Your first payment will land here.</string>
+    <string name="state_loading">Counting your shillings</string>
+    <string name="state_error_title">That didn\'t go through</string>
+    <string name="state_error_body">Nothing was lost. Give it another go?</string>
+    <string name="state_try_again">Try again</string>
+
+    <!-- Shell -->
+    <string name="shell_detail_empty_title">Pick a payment</string>
+    <string name="shell_detail_empty_body">Tap anything on the left and the story behind it shows up here.</string>
+
+    <!-- Providers, spoken with their monogram -->
+    <string name="provider_spoken">from %1$s</string>
+
+    <!-- Appearance (Settings) -->
+    <string name="appearance_title">Look and feel</string>
+    <string name="appearance_mode_label">Light or dark</string>
+    <string name="appearance_mode_system">Follow my phone</string>
+    <string name="appearance_mode_light">Light</string>
+    <string name="appearance_mode_dark">Dark</string>
+    <string name="appearance_skin_label">Style</string>
+    <string name="appearance_skin_ink">Ink</string>
+    <string name="appearance_skin_ink_body">Paper, ink and a dash of red</string>
+    <string name="appearance_skin_noir">Noir</string>
+    <string name="appearance_skin_noir_body">After-hours glass with a red glow</string>
+    <string name="appearance_skin_bold">Bold</string>
+    <string name="appearance_skin_bold_body">Red, loud and proud</string>
+    <string name="appearance_wallpaper_title">Match my wallpaper</string>
+    <string name="appearance_wallpaper_body">Borrow your wallpaper\'s colours. Money colours stay put, so they always mean the same thing.</string>
+    <string name="appearance_selected">Selected</string>
+</resources>

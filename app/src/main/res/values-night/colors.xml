@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dark: warm near-black window and splash, with the mark in the luminous red. -->
 <resources>
-    <color name="themis_window">#FF111318</color>
+    <color name="themis_window">#FF151110</color>
+    <color name="splash_background">#FF151110</color>
+    <color name="splash_mark">#FFFF6A5C</color>
 </resources>

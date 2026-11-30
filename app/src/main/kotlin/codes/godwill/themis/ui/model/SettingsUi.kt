@@ -22,6 +22,8 @@ data class SettingsUi(
     val messageReading: MessageReadingUi? = null,
     /** The owner's own categories, to rename or delete; null where categories are not wired. */
     val ownCategories: OwnCategoriesUi? = null,
+    /** Light or dark, the skin and "Match my wallpaper"; null where it is not wired (previews of other parts). */
+    val appearance: codes.godwill.themis.ui.theme.Appearance? = null,
 ) {
     override fun toString(): String = "SettingsUi(hidden)"
 }

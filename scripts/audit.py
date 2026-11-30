@@ -31,6 +31,7 @@ private checks still read every line.
 """
 import base64
 import os
+import hashlib
 import re
 import shutil
 import struct
@@ -135,6 +136,18 @@ GENERATED = re.compile(r"\bgenerated\s+(?:with|by|using)\b.*" + AI_NAMES, re.I)
 # Binary files that are meant to be in the repository, and what they must start with.
 ALLOWED_RES = re.compile(r"^[^/]+/src/[^/]+/res/.+\.(png|webp|jpg|jpeg)$")
 WRAPPER_JAR = "gradle/wrapper/gradle-wrapper.jar"
+# Bundled fonts: a font file can carry any bytes, so only these exact upstream files, byte for
+# byte (SHA-256 of the file in google/fonts, see third_party/fonts/), may be tracked, and only
+# under app/src/main/res/font/. Any other .ttf or .otf is unreadable binary and fails.
+FONT_PATH = re.compile(r"^app/src/main/res/font/[a-z0-9_]+\.ttf$")
+ALLOWED_FONTS = {
+    # Geist[wght].ttf, google/fonts ofl/geist (SIL OFL 1.1)
+    "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
+    # InterTight[wght].ttf, google/fonts ofl/intertight (SIL OFL 1.1)
+    "b81b73dcb64df3c230cabade7df6c5773bf863233f24c9ee51087519f1f88b6f",
+    # GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf v5.000, google/fonts ofl/googlesansflex (SIL OFL 1.1)
+    "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba",
+}
 MAGIC = {
     "png": lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"),
     "webp": lambda d: d[:4] == b"RIFF" and d[8:12] == b"WEBP",
@@ -254,6 +267,10 @@ def plausible(text):
 def decode(path, data):
     """Returns (text, problem). text is None with no problem for a verified image or
     the Gradle wrapper. Unreadable content is a problem, never a silent skip."""
+    if FONT_PATH.match(path):
+        if data[:4] == b"\x00\x01\x00\x00" and hashlib.sha256(data).hexdigest() in ALLOWED_FONTS:
+            return None, None
+        return None, "is a font file that is not one of the pinned upstream fonts"
     kind = "jar" if path == WRAPPER_JAR else None
     match = ALLOWED_RES.match(path)
     if match:
@@ -1029,6 +1046,11 @@ def self_test(private):
     expect("7b png outside res is not allowed", decode("x/" + res, tiny_png())[1])
     expect("7b real wrapper jar passes", decode(WRAPPER_JAR, b"PK\x03\x04rest")[1], False)
     expect("7b fake wrapper jar refused", decode(WRAPPER_JAR, b"junk")[1])
+    font = "app/src/main/res/font/geist.ttf"
+    # Adding a font is a reviewed change to this file: the set is exactly the three bundled faces.
+    expect("7c the font allowlist holds exactly the three bundled fonts", len(ALLOWED_FONTS) != 3, False)
+    expect("7c unknown font refused", decode(font, b"\x00\x01\x00\x00" + os.urandom(64))[1])
+    expect("7c font outside res/font refused", decode("app/src/main/res/raw/geist.ttf", b"\x00\x01\x00\x00" + os.urandom(64))[1])
 
     # 25 and 12b: private layer on synthetic data, so this runs in CI too
     fake = PrivateValues()

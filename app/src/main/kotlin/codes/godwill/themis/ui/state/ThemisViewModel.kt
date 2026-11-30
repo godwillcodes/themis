@@ -180,6 +180,9 @@ class ThemisViewModel(
         onAppLock: (Boolean) -> Unit = {},
         onLockDelay: (LockDelay) -> Unit = {},
         onOpenSecuritySettings: () -> Unit = {},
+        onThemeMode: (codes.godwill.themis.ui.theme.ThemeMode) -> Unit = {},
+        onSkin: (codes.godwill.themis.ui.theme.Skin) -> Unit = {},
+        onMatchWallpaper: (Boolean) -> Unit = {},
     ) = ThemisActions(
         onAllowSms = onAllowSms,
         onOpenSettings = onOpenSettings,
@@ -266,6 +269,9 @@ class ThemisViewModel(
                     launch { meaning.deleteOwnCategory(category, target) }
                 }
             },
+            onThemeMode = onThemeMode,
+            onSkin = onSkin,
+            onMatchWallpaper = onMatchWallpaper,
         ),
     )
 

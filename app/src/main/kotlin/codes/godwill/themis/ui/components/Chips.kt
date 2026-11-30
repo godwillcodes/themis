@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -134,12 +135,12 @@ private fun StatusPill(
     }
 }
 
-/** A round tinted tile holding a semantic icon: the leading mark of a row. */
+/** A tinted tile holding a semantic icon (the skin's tile corners): the leading mark of a row without a category. */
 @Composable
 fun SemanticAvatar(role: SemanticRole, modifier: Modifier = Modifier, size: Dp = 40.dp, outlined: Boolean = false) {
     val c = Themis.semantic[role]
     Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(Themis.tokens.shapes.tile * (size / 44.dp)),
         color = if (outlined) Color.Transparent else c.container,
         contentColor = if (outlined) c.fg else c.onContainer,
         border = if (outlined) BorderStroke(1.5.dp, c.fg) else null,

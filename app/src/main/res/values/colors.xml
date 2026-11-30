@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Window colours only, so the first frame matches the Compose theme. Every other colour lives in ui/theme/Palette.kt. -->
+<!--
+  Window and splash colours only, so the first frame matches the Compose theme. Every other
+  colour lives in ui/theme/Palette.kt. Light: the splash is the brand red (#E40000, Airtel's red,
+  the colour only) with a white mark; the window is the Ink skin's paper.
+-->
 <resources>
-    <color name="themis_window">#FFF9F9FC</color>
+    <color name="themis_window">#FFFCF8F4</color>
+    <color name="splash_background">#FFE40000</color>
+    <color name="splash_mark">#FFFFFFFF</color>
 </resources>

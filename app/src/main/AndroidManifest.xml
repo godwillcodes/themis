@@ -47,12 +47,23 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Themis">
+        <!--
+          Starts on the animated splash theme. Handles uiMode itself, so choosing light or dark in
+          Settings crossfades the theme in place instead of recreating the activity. Predictive back
+          is opted in for the activity (the activity-level attribute takes effect from Android 14).
+        -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="uiMode"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="true"
+            android:theme="@style/Theme.Themis.Starting"
+            tools:targetApi="34">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

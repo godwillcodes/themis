@@ -9,6 +9,27 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import codes.godwill.themis.ui.adaptive.ShellLayout
+import codes.godwill.themis.ui.adaptive.currentHinge
+import codes.godwill.themis.ui.components.predictiveBack
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -18,17 +39,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,8 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import codes.godwill.themis.R
 import codes.godwill.themis.digest.LocalDigest
 import codes.godwill.themis.ui.components.EmptyState
@@ -187,15 +198,16 @@ enum class AppTab(val label: Int, val icon: ImageVector) {
 /**
  * The root of the app. MainActivity calls it inside setContent, after enableEdgeToEdge().
  *
- * Under 600 dp (the outer screen) it is one column with a bottom bar, and a detail replaces the
+ * The adaptive shell (see AdaptiveShell): under 600 dp one column under a floating bar, and a detail replaces the
  * list. At 600 dp and wider (the inner screen) it shows a navigation rail, the list and the
  * selected detail side by side (Material 3 list-detail canonical layout). The tab, selection,
  * filter and scroll positions are saved, so folding or unfolding keeps the owner's place.
  */
 @Composable
-fun ThemisApp(state: ThemisAppState, actions: ThemisActions, dynamicColor: Boolean = false) {
-    ThemisTheme(dynamicColor = dynamicColor) {
-        CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion()) {
+fun ThemisApp(state: ThemisAppState, actions: ThemisActions) {
+    CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion()) {
+        // Light or dark, skin and "Match my wallpaper" come from LocalAppearance, set by the activity.
+        ThemisTheme {
             ThemisAppContent(state, actions)
         }
     }
@@ -302,24 +314,7 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         onGroupPicker = { groupPickerToken = SelectionToken.of(it) },
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val twoPane = maxWidth >= Spacing.twoPaneMinWidth
-        Scaffold(
-            bottomBar = { if (!twoPane) BottomBar(tab, state.review.count) { tab = it; page = null; select(null) } },
-        ) { padding ->
-            val inner = Modifier.padding(padding).consumeWindowInsets(padding)
-            if (twoPane) {
-                Row(inner.fillMaxSize()) {
-                    Rail(tab, state.review.count) { tab = it; page = null }
-                    Box(Modifier.weight(1f).fillMaxHeight()) { panes.List() }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Box(Modifier.weight(1f).fillMaxHeight()) { panes.Detail(onBack = null) }
-                }
-            } else {
-                SinglePane(panes, selected, inner) { select(null) }
-            }
-        }
-    }
+    AdaptiveShell(panes, tab, selected, state.review.count, onTab = { tab = it; page = null; select(null) }, onBack = { select(null) })
 
     state.picker?.let { picker ->
         CategoryPickerSheet(
@@ -363,10 +358,89 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     state.messagePreview?.let { MessagePreviewDialog(it, actions.onDismissMessage) }
 }
 
+/**
+ * The adaptive shell. Chooses the layout from the window and its fold ([ShellLayout.of]):
+ *
+ * - **Compact** (the outer screen): one column under the floating frosted bar; a detail replaces
+ *   the list with a fade and the amount's shared-element flight, and predictive back peels it away.
+ * - **TwoPane** (the inner screen): the rail, the list pane and the detail as a card beside it; a
+ *   separating vertical hinge becomes the gap between the panes, so nothing crosses the fold.
+ * - **Tabletop** (half open on a horizontal fold): the list and its summary on the top half, the
+ *   detail and the bar on the bottom half, the hinge between them.
+ *
+ * Everything the layouts share (tab, selection, page, scroll positions) is hoisted above this,
+ * so folding, unfolding or changing posture keeps the owner's place with no flash.
+ */
+@Composable
+private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCount: Int, onTab: (AppTab) -> Unit, onBack: () -> Unit) {
+    val hinge = currentHinge()
+    val haze = remember { HazeState() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        when (val layout = ShellLayout.of(maxWidth, maxHeight, hinge)) {
+            ShellLayout.Compact -> Box(Modifier.fillMaxSize()) {
+                // The bar's real height (navigation-bar inset, margin and pill, larger at big text)
+                // keeps the end of every list clear of it; a safe guess until it is first measured.
+                val density = LocalDensity.current
+                var barHeight by remember { mutableStateOf(Spacing.floatingBarClearance) }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .haze(haze)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(bottom = barHeight + Spacing.x1)
+                        .consumeWindowInsets(WindowInsets.safeDrawing),
+                ) { SinglePane(panes, selected, Modifier, onBack) }
+                FloatingNavBar(
+                    tab, reviewCount, onTab, haze,
+                    Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+                )
+            }
+            is ShellLayout.TwoPane -> Row(Modifier.fillMaxSize()) {
+                ThemisRail(tab, reviewCount, onTab = onTab)
+                Box(
+                    Modifier
+                        .width(layout.listWidth)
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                        .consumeWindowInsets(WindowInsets.safeDrawing),
+                ) { panes.List() }
+                Spacer(Modifier.width(layout.gap))
+                DetailCard(Modifier.weight(1f)) { panes.Detail(onBack = null) }
+            }
+            is ShellLayout.Tabletop -> Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .height(layout.topHeight)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .consumeWindowInsets(WindowInsets.safeDrawing),
+                ) { panes.List() }
+                Spacer(Modifier.height(layout.gap))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    DetailCard(Modifier.fillMaxSize().padding(bottom = Spacing.floatingBarClearance)) { panes.Detail(onBack = null) }
+                    FloatingNavBar(tab, reviewCount, onTab, null, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+    }
+}
+
+/** The detail pane on a wide screen: a card with the skin's corners, inset from the edges. */
+@Composable
+private fun DetailCard(modifier: Modifier, content: @Composable () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(Themis.tokens.shapes.card),
+        modifier = modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+            .padding(top = Spacing.x1, bottom = Spacing.x1, end = Spacing.x1),
+    ) { Box(Modifier.consumeWindowInsets(WindowInsets.safeDrawing)) { content() } }
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun SinglePane(panes: Panes, selected: String?, modifier: Modifier, onBack: () -> Unit) {
-    BackHandler(enabled = selected != null, onBack = onBack)
     val reduced = LocalReducedMotion.current
     SharedTransitionLayout(modifier.fillMaxSize()) {
         AnimatedContent(
@@ -382,7 +456,14 @@ private fun SinglePane(panes: Panes, selected: String?, modifier: Modifier, onBa
             label = "list-detail",
         ) { target ->
             CompositionLocalProvider(LocalSharedScopes provides SharedScopes(this@SharedTransitionLayout, this)) {
-                if (target == null) panes.List() else panes.Detail(onBack = onBack, key = target)
+                if (target == null) {
+                    panes.List()
+                } else {
+                    // Predictive back: the detail follows the back gesture, then gives way to the list.
+                    Box(Modifier.predictiveBack(enabled = selected != null, onBack = onBack)) {
+                        panes.Detail(onBack = onBack, key = target)
+                    }
+                }
             }
         }
     }
@@ -561,8 +642,8 @@ private class Panes(
         if (detail == null) {
             EmptyState(
                 ThemisIcons.Overview,
-                stringResource(R.string.detail_select_prompt_title),
-                stringResource(R.string.detail_select_prompt_body),
+                stringResource(R.string.shell_detail_empty_title),
+                stringResource(R.string.shell_detail_empty_body),
             )
             return
         }
@@ -584,45 +665,3 @@ private const val PAGE_SETTINGS = "settings"
 private const val PAGE_MESSAGE_READING = "message_reading"
 private const val PAGE_DIGEST = "digest"
 private const val PAGE_FIGURE = "figure:"
-
-@Composable
-private fun BottomBar(tab: AppTab, reviewCount: Int, onTab: (AppTab) -> Unit) {
-    NavigationBar {
-        AppTab.entries.forEach { t ->
-            NavigationBarItem(
-                selected = tab == t,
-                onClick = { onTab(t) },
-                icon = { TabIcon(t, reviewCount) },
-                label = { Text(stringResource(t.label)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun Rail(tab: AppTab, reviewCount: Int, onTab: (AppTab) -> Unit) {
-    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-        AppTab.entries.forEach { t ->
-            NavigationRailItem(
-                selected = tab == t,
-                onClick = { onTab(t) },
-                icon = { TabIcon(t, reviewCount) },
-                label = { Text(stringResource(t.label)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TabIcon(t: AppTab, reviewCount: Int) {
-    if (t == AppTab.REVIEW && reviewCount > 0) {
-        val text = reviewCount.coerceAtMost(99).toString()
-        val warning = Themis.semantic.warning
-        val spoken = stringResource(R.string.overview_review_banner, reviewCount)
-        BadgedBox(badge = { Badge(Modifier.semantics { contentDescription = spoken }, warning.container, warning.onContainer) { Text(text) } }) {
-            Icon(t.icon, contentDescription = null)
-        }
-    } else {
-        Icon(t.icon, contentDescription = null)
-    }
-}
