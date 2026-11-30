@@ -8,6 +8,8 @@ import codes.godwill.themis.core.engine.OwnIdentity
 import codes.godwill.themis.data.MessageInfo
 import codes.godwill.themis.data.OwnerEdits
 import codes.godwill.themis.data.ScanStatus
+import codes.godwill.themis.data.db.MessageStamp
+import codes.godwill.themis.ui.model.MessageReading
 import codes.godwill.themis.ingest.ScanResult
 import codes.godwill.themis.ui.ThemisAppState
 import codes.godwill.themis.ui.format.TimeFormat
@@ -58,12 +60,14 @@ class AppData(
     /** Quiet hours and the weekly summary; null where notifications are not wired. */
     val quietHours: QuietHours? = null,
     val weeklySummary: Boolean? = null,
+    /** Every stored message's sender, outcome and time, for the message-reading health screen. */
+    val stamps: List<MessageStamp> = emptyList(),
 ) {
     fun withMeaning(meaning: MeaningData): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps)
 
     fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps)
 
     override fun toString(): String = "AppData(hidden)"
 }
@@ -267,6 +271,10 @@ object AppStateBuilder {
                 weeklySummary = data.weeklySummary,
                 backup = ui.backup,
                 restoreAwaitingPassphrase = ui.restoreAwaitingPassphrase,
+                messageReading = MessageReading.map(
+                    data.stamps, allowedSenders, nowMs, ::senderName,
+                    unknownWaiting = unknownShown.groupingBy { it.sender }.eachCount(),
+                ),
             ),
         )
     }

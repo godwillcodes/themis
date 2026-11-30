@@ -565,4 +565,150 @@ class PromptNotificationTest {
         assertEquals(1, later().collected)
         assertFalse(runBlocking { h.database.memory().allPrompts() }.single().posted)
     }
+
+    // ---- The app lock covers notifications (phase 10 third eye) --------------------------------------
+
+    private fun lockOn(secure: Boolean = true) {
+        codes.godwill.themis.lock.LockSettingsStore.forDevice(h.context).setEnabled(true)
+        shadowOf(h.context.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(secure)
+    }
+
+    private fun lockOff() = codes.godwill.themis.lock.LockSettingsStore.forDevice(h.context).setEnabled(false)
+
+    /** Every text the notification carries, from every extra. */
+    private fun everything(n: Notification): List<String> = n.extras.keySet().mapNotNull { key ->
+        when (val v = n.extras.get(key)) {
+            is Array<*> -> v.joinToString(" ")
+            null -> null
+            else -> v.toString()
+        }
+    }
+
+    private fun assertRedacted(n: Notification) {
+        assertEquals("A payment to label", title(n))
+        assertNull(text(n))
+        assertNull(n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT))
+        assertTrue(n.actions.isNullOrEmpty(), "no category buttons")
+        assertTrue(everything(n).none { it.contains("EXAMPLE") || it.contains("450") }, "no name, no amount")
+        // A tap opens the app (behind its lock), where the picker opens once unlocked.
+        assertEquals(AndroidPromptPoster.ACTION_LABEL, shadowOf(n.contentIntent).savedIntent.action)
+        assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
+    }
+
+    @Test
+    fun `with the app lock on a prompt holds no amount, no name and no buttons`() {
+        lockOn()
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        assertEquals(1, later().posted)
+        assertRedacted(notifications().single())
+    }
+
+    @Test
+    fun `with the app lock on but no screen lock the prompt is in full, as the app is open`() {
+        lockOn(secure = false)
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        later()
+        val n = notifications().single()
+        assertEquals("EXAMPLE SHOP", title(n))
+        assertEquals(3, n.actions.size)
+    }
+
+    @Test
+    fun `turning the lock on and off posts the prompts on show again`() {
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        later()
+        val full = notifications().single()
+        assertEquals("KSh 450 to EXAMPLE SHOP", text(full)?.replace('\u00A0', ' '))
+        val id = shadowOf(h.context.getSystemService(NotificationManager::class.java)).activeNotifications.single().id
+
+        lockOn()
+        assertEquals(1, runBlocking { h.graph.prompts!!.repost() })
+        val redacted = notifications().single()
+        assertRedacted(redacted)
+        assertEquals(id, shadowOf(h.context.getSystemService(NotificationManager::class.java)).activeNotifications.single().id, "the same notification, updated")
+
+        lockOff()
+        assertEquals(1, runBlocking { h.graph.prompts!!.repost() })
+        val back = notifications().single()
+        assertEquals("EXAMPLE SHOP", title(back))
+        assertEquals("KSh 450 to EXAMPLE SHOP", text(back)?.replace('\u00A0', ' '))
+        assertEquals(3, back.actions.size)
+        // The token still opens the same entry.
+        val token = shadowOf(back.contentIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)!!
+        assertEquals(keyFor("EXAMPLE SHOP"), runBlocking { h.repository.resolveLabelToken(token) })
+    }
+
+    @Test
+    fun `a prompt on show whose entry is gone is taken away when posted again`() {
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        later()
+        runBlocking { h.database.ledger().clear() }
+        assertEquals(0, runBlocking { h.graph.prompts!!.repost() })
+        assertTrue(notifications().isEmpty())
+    }
+
+    private fun anInsight() = codes.godwill.themis.core.insights.Insight(
+        codes.godwill.themis.core.insights.InsightKind.FAILED_RUN, java.time.YearMonth.of(2027, 1),
+        codes.godwill.themis.core.insights.Templates.FAILED_RUN, emptyMap(),
+        codes.godwill.themis.core.insights.Basis(
+            codes.godwill.themis.core.insights.Comparison.NONE, 1, 0, codes.godwill.themis.core.insights.Confidence.HIGH,
+        ),
+        1000,
+    )
+
+    private fun weekly() = notifications().single { it.channelId == AndroidPromptPoster.CHANNEL_WEEKLY }
+
+    @Test
+    fun `with the app lock on the weekly summary is its title alone`() {
+        lockOn()
+        val lines = listOf("EXAMPLE SHOP took KSh 450 this week.")
+        assertTrue(WeeklySummary.post(h.context, listOf(anInsight()), lines))
+        val n = weekly()
+        assertEquals("Your weekly summary is ready", title(n))
+        assertNull(n.extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES))
+        assertTrue(everything(n).none { it.contains("EXAMPLE") || it.contains("450") })
+
+        // Off: the lines are back.
+        lockOff()
+        assertTrue(WeeklySummary.post(h.context, listOf(anInsight()), lines))
+        assertEquals(lines, weekly().extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES)!!.map { it.toString() })
+    }
+
+    @Test
+    fun `turning the lock on strips the lines from a weekly summary on show`() {
+        val lines = listOf("EXAMPLE SHOP took KSh 450 this week.")
+        assertTrue(WeeklySummary.post(h.context, listOf(anInsight()), lines))
+        assertTrue(weekly().extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES) != null)
+        lockOn()
+        WeeklySummary.redactShown(h.context)
+        assertNull(weekly().extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES))
+        // Nothing on show: nothing is posted.
+        h.context.getSystemService(NotificationManager::class.java).cancelAll()
+        WeeklySummary.redactShown(h.context)
+        assertTrue(notifications().none { it.channelId == AndroidPromptPoster.CHANNEL_WEEKLY })
+    }
+
+    @Test
+    fun `notifications are held back only when the lock is on and the phone has a screen lock`() {
+        assertFalse(NotificationPrivacy.redact(h.context), "lock off (the debug default)")
+        lockOn(secure = false)
+        assertFalse(NotificationPrivacy.redact(h.context), "no screen lock: the app is open too")
+        lockOn(secure = true)
+        assertTrue(NotificationPrivacy.redact(h.context))
+        // A phone without a keyguard service counts as having no screen lock, as for the lock itself.
+        val noKeyguard = object : android.content.ContextWrapper(h.context) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSystemService(name: String): Any? =
+                if (name == android.content.Context.KEYGUARD_SERVICE) null else super.getSystemService(name)
+        }
+        assertFalse(NotificationPrivacy.redact(noKeyguard))
+    }
 }

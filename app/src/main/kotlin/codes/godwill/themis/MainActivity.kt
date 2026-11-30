@@ -1,7 +1,7 @@
 package codes.godwill.themis
 
 import android.Manifest
-import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,13 +9,20 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingWorkPolicy
@@ -25,8 +32,17 @@ import codes.godwill.themis.data.settings.SmsAccess
 import codes.godwill.themis.data.settings.SmsPermissionTracker
 import codes.godwill.themis.ingest.ScanScheduler
 import codes.godwill.themis.ingest.ScanTrigger
-import codes.godwill.themis.notify.AndroidPromptPoster
+import codes.godwill.themis.lock.IncomingLink
+import codes.godwill.themis.lock.IntentLinks
+import codes.godwill.themis.lock.LockViewModel
+import codes.godwill.themis.lock.PromptEnd
+import codes.godwill.themis.lock.SavedLinks
+import codes.godwill.themis.ui.LockGate
+import codes.godwill.themis.notify.NotificationPrivacy
+import codes.godwill.themis.notify.WeeklySummary
 import codes.godwill.themis.ui.ThemisApp
+import codes.godwill.themis.ui.screens.NotificationPermissionDialog
+import codes.godwill.themis.ui.theme.ThemisTheme
 import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.state.RepositoryMeaningSource
 import codes.godwill.themis.ui.state.ThemisViewModel
@@ -45,14 +61,40 @@ import kotlinx.coroutines.launch
  * token, or the insights), through [codes.godwill.themis.data.DeepLinks], which the view model
  * watches; on Android 13 and later asks once for the notification permission after the first
  * scan, with a plain explanation; and runs the system's file pickers for the label backup.
+ *
+ * Runs the app lock: the content shows only while [codes.godwill.themis.lock.AppLockController]
+ * is open, the system's unlock prompt (BiometricPrompt, a strong biometric or the screen lock's
+ * PIN, pattern or password) opens it, and a notification's link waits behind the lock until
+ * then (kept in the saved state as its opaque token, so it survives the process being killed in
+ * the background). If the prompt keeps failing straight away, the lock screen also offers the
+ * screen lock's own confirmation. While the lock is on, notifications hold back amounts and
+ * names; turning it on or off posts the ones on show again. A FragmentActivity, because
+ * BiometricPrompt hosts its state in a fragment.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val graph get() = (application as GraphOwner).graph
 
     private val model: ThemisViewModel by viewModels {
         ThemisViewModel.Factory(graph.repository, graph.ingestor.allowedSenders, meaning = RepositoryMeaningSource(graph.repository))
     }
+
+    private val lockModel: LockViewModel by viewModels { LockViewModel.Factory(applicationContext) }
+    internal val lock get() = lockModel.controller
+
+    /** Whether notifications were held back when last checked, to notice the lock or the screen lock changing. */
+    private var notificationsRedacted = false
+
+    /**
+     * The screen lock's own confirmation (KeyguardManager.createConfirmDeviceCredentialIntent),
+     * offered when the system's prompt keeps failing straight away. RESULT_OK means confirmed.
+     */
+    private val confirmCredential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        lock.fallbackEnded(result.resultCode == RESULT_OK)?.let(::open)
+    }
+
+    /** Made in every onCreate, so a prompt that outlives a fold reports to the new activity. */
+    private lateinit var unlockPrompt: BiometricPrompt
 
     private val permission by lazy {
         SmsPermissionTracker(getSharedPreferences(SmsPermissionTracker.PREFS, MODE_PRIVATE))
@@ -76,8 +118,12 @@ class MainActivity : ComponentActivity() {
         model.restoreFileChosen(uri)
     }
 
-    /** The explanation is on screen, so it is not shown twice. */
-    private var explainingNotifications = false
+    /**
+     * The notification-permission explanation is due. Drawn by Compose inside the lock gate, so
+     * it is never over the lock screen: locked, it is not composed at all, and it comes back once
+     * the app is unlocked.
+     */
+    internal var explainingNotifications by mutableStateOf(false)
 
     private val requestSms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         // A dismissed dialog comes back empty and is not a refusal (see SmsPermissionTracker).
@@ -89,10 +135,30 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         SecureWindow.apply(this)
+        notificationsRedacted = NotificationPrivacy.redact(this)
+        unlockPrompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    lock.unlockSucceeded()?.let(::open)
+                }
+
+                // The error text is the system's and is never shown or kept; the code decides.
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    lock.promptEnded(PromptEnd.of(errorCode))?.let(::open)
+                }
+
+                // A finger not recognised: the prompt stays up and says so itself.
+            },
+        )
         // Already granted at start: the scan on app open covers it.
         granted = smsGranted()
         refreshPermission()
         setContent {
+            // Collected while stopped too, so the lock decided in onStart is drawn in the first frame back.
+            val lockState by lock.state.collectAsState()
+            val lockSettings by lock.settings.collectAsStateWithLifecycle()
             val state by model.state.collectAsStateWithLifecycle()
             val actions = remember {
                 model.actions(
@@ -102,33 +168,160 @@ class MainActivity : ComponentActivity() {
                     onCreateBackupFile = { launchSafely { createBackup.launch(getString(R.string.export_file_name)) } },
                     onOpenBackupFile = { launchSafely { openBackup.launch(arrayOf(BACKUP_MIME, "application/*", "*/*")) } },
                     resolver = { applicationContext.contentResolver },
+                    onAppLock = { on ->
+                        lock.setEnabled(on)?.let(::open)
+                        notificationsFollowLock()
+                    },
+                    onLockDelay = lock::setDelay,
+                    onOpenSecuritySettings = ::openSecuritySettings,
                 )
             }
-            ThemisApp(state, actions)
+            LockGate(
+                lockState,
+                onUnlock = ::showUnlockPrompt,
+                onNoScreenLockExplained = lock::noScreenLockExplained,
+                onOpenSecuritySettings = ::openSecuritySettings,
+                onUseScreenLock = ::showScreenLockConfirmation,
+            ) {
+                ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings)), actions)
+                if (explainingNotifications) {
+                    ThemisTheme {
+                        NotificationPermissionDialog(
+                            onAllow = {
+                                explainingNotifications = false
+                                graph.notificationSettings?.markNotificationPermissionAsked()
+                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            onNotNow = {
+                                explainingNotifications = false
+                                graph.notificationSettings?.markNotificationPermissionAsked()
+                            },
+                            // Dismissed without an answer: asked again on a later start.
+                            onDismiss = { explainingNotifications = false },
+                        )
+                    }
+                }
+            }
         }
-        // A recreated activity (a fold, a theme change) has already handled its intent.
-        if (savedInstanceState == null) openFrom(intent)
+        if (savedInstanceState == null) {
+            openFrom(intent)
+        } else {
+            // A recreated activity has already handled its intent. After the process was killed
+            // the new lock starts locked with nothing waiting: the saved link waits again.
+            lock.restorePending(SavedLinks.restore(savedInstanceState))?.let(::open)
+        }
         askForNotificationsAfterFirstScan()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        SavedLinks.save(lock.pendingLink, outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A notification tap can deliver its intent before onStart: the time away is settled
+        // first, so a link that arrives after a long absence waits behind the lock.
+        lock.foreground()?.let(::open)
         openFrom(intent)
     }
 
-    /** Turns a notification's intent into a deep link. A prompt's token is resolved here; an unknown token opens nothing. */
+    override fun onStart() {
+        super.onStart()
+        lock.foreground()?.let(::open)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // A fold, an unfold or a rotation recreates the activity; that is not leaving the app.
+        if (!isChangingConfigurations) lock.background()
+    }
+
+    /** A notification's intent, held behind the lock until it opens. */
     private fun openFrom(intent: Intent?) {
-        when (intent?.action) {
-            AndroidPromptPoster.ACTION_LABEL -> {
-                val token = intent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN) ?: return
-                val id = intent.getIntExtra(AndroidPromptPoster.EXTRA_NOTIFICATION_ID, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
-                lifecycleScope.launch {
-                    // A prompt whose entry is gone is taken away instead of opening an empty picker.
-                    graph.repository.labelTarget(token, id)?.let { graph.deepLinks.open(DeepLink.Label(it)) }
-                }
+        IntentLinks.from(intent)?.let { link -> lock.offer(link)?.let(::open) }
+    }
+
+    /** Delivers a link once the app is open. A prompt's token is resolved here; an unknown token opens nothing. */
+    private fun open(link: IncomingLink) {
+        when (link) {
+            is IncomingLink.Label -> lifecycleScope.launch {
+                // A prompt whose entry is gone is taken away instead of opening an empty picker.
+                graph.repository.labelTarget(link.token, link.notificationId)?.let { graph.deepLinks.open(DeepLink.Label(it)) }
             }
-            AndroidPromptPoster.ACTION_INSIGHTS -> graph.deepLinks.open(DeepLink.Insights)
+            IncomingLink.Insights -> graph.deepLinks.open(DeepLink.Insights)
+        }
+    }
+
+    /**
+     * The system's unlock prompt: a strong biometric (the fingerprint sensor on the Pixel) or the
+     * screen lock's PIN, pattern or password. With the screen lock allowed there is no cancel
+     * button of the app's own, and a sensor lockout falls back to the PIN.
+     */
+    private fun showUnlockPrompt() {
+        if (lock.isOpen || isFinishing) return
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(getString(R.string.lock_prompt_title))
+            .setSubtitle(getString(R.string.lock_prompt_subtitle))
+            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+            .setConfirmationRequired(false)
+            .build()
+        lock.promptShown()
+        unlockPrompt.authenticate(info)
+    }
+
+    /**
+     * The screen lock's own confirmation, for when the system's prompt keeps failing straight
+     * away (KeyguardManager.createConfirmDeviceCredentialIntent: deprecated since Android 10 in
+     * favour of BiometricPrompt, which is what is failing here, and still supported). It returns
+     * null when the phone has no screen lock; that is handed to the lock as "nothing to check",
+     * which opens only if the phone agrees.
+     */
+    @Suppress("DEPRECATION")
+    private fun showScreenLockConfirmation() {
+        if (lock.isOpen) return
+        val intent = getSystemService(KeyguardManager::class.java)
+            ?.createConfirmDeviceCredentialIntent(getString(R.string.lock_prompt_title), getString(R.string.lock_prompt_fallback_description))
+        if (intent == null) {
+            lock.promptEnded(PromptEnd.NO_CREDENTIAL)?.let(::open)
+            return
+        }
+        lock.fallbackShown()
+        try {
+            confirmCredential.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            lock.fallbackEnded(confirmed = false)
+        }
+    }
+
+    /**
+     * Notifications follow the app lock: when it (or the phone's screen lock) changed, the
+     * prompts on show are posted again, redacted or in full, and a weekly summary on show loses
+     * its lines.
+     */
+    private fun notificationsFollowLock() {
+        val redact = NotificationPrivacy.redact(this)
+        if (redact == notificationsRedacted) return
+        notificationsRedacted = redact
+        val app = applicationContext
+        lifecycleScope.launch {
+            graph.prompts?.repost()
+            WeeklySummary.redactShown(app, redact)
+        }
+    }
+
+    /**
+     * Where a screen lock is set: Android's enrolment screen for a strong biometric or a screen
+     * lock (Android 11 and later), or the security settings if a phone does not offer it.
+     */
+    private fun openSecuritySettings() {
+        val enrol = Intent(Settings.ACTION_BIOMETRIC_ENROLL)
+            .putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+        try {
+            startActivity(enrol)
+        } catch (_: ActivityNotFoundException) {
+            launchSafely { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
         }
     }
 
@@ -143,18 +336,9 @@ class MainActivity : ComponentActivity() {
         if (settings.notificationPermissionAsked() || notificationsGranted()) return
         lifecycleScope.launch {
             graph.repository.scanStatus().first { it.lastSuccessAtMs != null || (!BuildConfig.READS_SMS && it.lastFinishedAtMs != null) }
-            if (isFinishing || explainingNotifications || settings.notificationPermissionAsked() || notificationsGranted()) return@launch
+            // Shown inside the lock gate, so never over the lock screen, now or after it locks again.
+            if (isFinishing || settings.notificationPermissionAsked() || notificationsGranted()) return@launch
             explainingNotifications = true
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle(R.string.notify_permission_title)
-                .setMessage(R.string.notify_permission_body)
-                .setPositiveButton(R.string.notify_permission_allow) { _, _ ->
-                    settings.markNotificationPermissionAsked()
-                    requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                .setNegativeButton(R.string.notify_permission_not_now) { _, _ -> settings.markNotificationPermissionAsked() }
-                .setOnDismissListener { explainingNotifications = false }
-                .show()
         }
     }
 
@@ -163,6 +347,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The owner may have set or removed a screen lock while away.
+        lock.refreshDevice()
+        notificationsFollowLock()
+        if (lock.shouldAutoPrompt) showUnlockPrompt()
         // The owner may have allowed (or removed) SMS access or notifications in settings while away.
         refreshPermission()
         model.refreshNotifications()

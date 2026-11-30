@@ -96,9 +96,13 @@ flowchart LR
 | Insights | The observations that changed most this month first, then the twelve questions (where it goes, what changed, what stands out, what repeats, habits, timing, people, fees, wallet funding, purposes, places, completeness), with charts drawn to scale. Every figure opens the entries behind it, which add up to it; a thin comparison says how many days it rests on. |
 | First-run | Past spending without a category, grouped by merchant and person, biggest first, with how much of the spending is labelled and how many more groups reach 90%. One tap labels a whole group. |
 | Unlabelled | Spending the app would have asked about, newest first, for when notifications are off or a prompt was ignored. |
-| Settings | From the month's ⋮ menu: whether the app may ask (with a button to allow notifications), quiet hours, the weekly summary (off until turned on), and backing up and restoring labels with a passphrase. |
+| Settings | From the month's ⋮ menu: whether the app may ask (with a button to allow notifications), quiet hours, the weekly summary (off until turned on), the app lock, message reading, and backing up and restoring labels with a passphrase. |
+| Message reading | From Settings: for each sender Themis reads, how many messages it has read, how many became transactions, confirmed a transaction another message records (PesaLink and bank confirmations, electricity tokens), were set aside, were one-time PINs or codes (counted, never kept), or were not understood, and the dates of the newest message and the newest transaction. Counts only, from the stored outcomes; no text. A sender that has sent nothing says "No messages yet", and Settings does not call every sender normal while one has. A sender needs a look when a message in the last 30 days was not understood, or one not understood still waits in Review however old (a changed wording shows here, and waits in Review, instead of going missing from the money); when its messages, or its transactions alone, have stopped for more than three times its usual gap and more than 14 days; or when the share of its messages set aside in the last 30 days is more than double its share before then, with at least 5 set aside and at least 10 messages of history. Days are Nairobi calendar days. |
+| Locked | An opaque surface with the Themis mark and Unlock (and "Use screen lock" when the system prompt cannot open), nothing else. The content is not drawn behind it, so no sheet or dialog shows through. |
 
 The release build is signed, not debuggable, blocks screenshots and the recent-apps preview, and asks for SMS access. The debug build (`.dev`) is a separate app that never asks for SMS access and allows screenshots.
+
+**App lock.** On by default in the release build (off in the debug build), and optional in Settings. Themis asks for a strong biometric (the fingerprint sensor) or the phone's own PIN, pattern or password through Android's BiometricPrompt, on every cold start and when it comes back after time in the background: as soon as it leaves, after a minute (the default) or after five minutes. Time away is measured on the phone's monotonic clock, so changing the clock moves nothing, and folding or unfolding is not leaving. A notification tap waits behind the lock and opens once unlocked, even if Android ends the app in the background meanwhile (the tap is kept in the activity's saved state as its opaque token). While the lock is on, notifications show no more than the locked app does, unlocked phone included: a prompt says only "A payment to label", with no amount, no name and no category buttons (a tap opens the picker behind the lock), and the weekly summary only that it is ready. Turning the lock on or off posts the prompts on show again in the new form. The notification-permission question is drawn inside the app, so it never shows over the lock. If the system's prompt cannot open (it fails within a second, three times in a row), the lock screen also offers the screen lock's own confirmation, so the owner is never locked out. A phone with no screen lock at all is never locked (the app cannot lock better than the phone, and must never lock its owner out): Themis says so once, and Settings keeps saying so with a button to set one. The release build's default is checked by the build.
 
 ### Installing the release build on a phone over USB
 
@@ -178,7 +182,7 @@ Real financial data is handled as a hazard, not a convenience.
 - Every blob is decoded as UTF-8 or either UTF-16 byte order; anything that does not read as text fails the audit, and allowed images must carry valid image headers.
 - App data is excluded from cloud backup, device-to-device transfer and transfer to iOS, verified on the target device with `bmgr`.
 - The label backup is a file the owner saves where they choose. The backup holds your labels and the key that identifies your messages, encrypted with your passphrase (AES-256-GCM, key stretched with PBKDF2-HMAC-SHA256 at 600,000 rounds, OWASP's figure for SHA-256; files with fewer rounds, or more than 2,000,000, are refused). It never holds message text, amounts or balances, but it does hold the names, phone numbers and provider transaction IDs that the labels' keys and merchant and person IDs are made of. The key is what lets labels on card alerts match again after a reinstall: restoring on a fresh install adopts it and reads the inbox again, and an install that already has labels of its own refuses the file rather than mix two keys. Restoring never overrides a newer label: an answer changed after the backup was made stays.
-- Notifications show nothing on the lock screen: a "what was this for?" prompt is hidden there entirely, and the weekly summary shows only its title. Both stay on the phone and are never bridged to a watch.
+- Notifications show nothing on the lock screen: a "what was this for?" prompt is hidden there entirely, and the weekly summary shows only its title. While the app lock is on they hold no amounts or names on an unlocked phone either. Both stay on the phone and are never bridged to a watch.
 - Test fixtures are synthetic: real message templates with every value replaced. Phone numbers in fixtures come from a reserved range.
 
 ## Roadmap
@@ -195,7 +199,7 @@ Real financial data is handled as a hazard, not a convenience.
 | 7 | Insights | Built, device checks pending |
 | 8 | Bank statement reconciliation | |
 | 9 | Optional AI digest, bring your own key | |
-| 10 | Hardening | |
+| 10 | Hardening | Built, device checks pending |
 
 ## Non-goals
 

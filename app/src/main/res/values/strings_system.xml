@@ -13,7 +13,11 @@
 
     <!-- The prompt. The title is who was paid; this is the title when the messages name nobody. -->
     <string name="notify_prompt_untitled">A payment</string>
-    <!-- The prompt's public stand-in: no name, no amount. The lock screen shows nothing (VISIBILITY_SECRET), so this is never expected to appear. -->
+    <!--
+      The prompt with no name and no amount: its public stand-in (the lock screen shows nothing,
+      VISIBILITY_SECRET, so that one is never expected to appear), and the whole prompt while the
+      app lock is on, so the shade of an unlocked phone shows no more than the locked app does.
+    -->
     <string name="notify_prompt_public_title">A payment to label</string>
     <string name="notify_prompt_other">Other…</string>
     <!-- The prompt's line, unlocked only: the amount and who it went to or came from. -->
@@ -33,4 +37,10 @@
 
     <!-- Label backup file. -->
     <string name="export_file_name">themis-labels.themis</string>
+
+    <!-- The system's unlock prompt (BiometricPrompt), drawn by Android over the app. -->
+    <string name="lock_prompt_title">Unlock Themis</string>
+    <string name="lock_prompt_subtitle">Use your fingerprint or screen lock</string>
+    <!-- The screen lock's own confirmation, offered when the prompt above cannot open. -->
+    <string name="lock_prompt_fallback_description">Use your screen lock to see your money</string>
 </resources>

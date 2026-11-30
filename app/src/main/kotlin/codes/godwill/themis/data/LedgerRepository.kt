@@ -12,6 +12,7 @@ import codes.godwill.themis.core.engine.ReviewItem
 import codes.godwill.themis.core.engine.ReviewReason
 import androidx.room.withTransaction
 import codes.godwill.themis.data.db.CategoryEditRow
+import codes.godwill.themis.data.db.MessageStamp
 import codes.godwill.themis.data.db.GapReasonEditRow
 import codes.godwill.themis.data.db.ReviewDismissalEditRow
 import codes.godwill.themis.data.db.LabelEditRow
@@ -224,6 +225,9 @@ class LedgerRepository(
 
     /** Messages no parser recognised, oldest first. Metadata only. */
     fun unknownMessages(): Flow<List<MessageInfo>> = db.messages().unknown().map { rows -> rows.map { it.toInfo() } }
+
+    /** Each stored message's sender, outcome, time and event kind, for the message-reading health screen. Never a key or text. */
+    fun messageStamps(): Flow<List<MessageStamp>> = db.messages().stamps()
 
     /** Template name by message key, for "built from". Never text. */
     fun templates(): Flow<Map<MessageKey, String>> = db.messages().templates().map { rows ->

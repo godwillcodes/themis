@@ -17,7 +17,8 @@
    - <application id>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (androidx.core): a signature
      permission of the app's own, so receivers registered at run time accept only the app itself.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Reads the inbox, filtered in the query to the allowed senders. -->
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -29,6 +30,17 @@
       prompts collect in the in-app Unlabelled list. Posts on the phone only; sends nothing anywhere.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+      The app lock (from androidx.biometric, declared here too so it is reviewed): shows the
+      system's unlock prompt. Normal level, granted at install. The prompt returns only whether
+      the owner unlocked; no fingerprint or PIN reaches the app.
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!--
+      androidx.biometric also asks for this, for the old fingerprint API it uses before Android 9.
+      minSdk is 31, where BiometricPrompt always uses the framework prompt, so it is removed.
+    -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
 
     <application
         android:name=".ThemisApplication"

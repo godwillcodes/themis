@@ -38,4 +38,17 @@ class SettingsScreenTest {
             res.getString(R.string.restore_dialog_body),
         )
     }
+
+    @Test fun `the message-reading row never says every sender is normal while one has sent nothing`() {
+        val res = ApplicationProvider.getApplicationContext<Context>().resources
+        fun sender(name: String, read: Int) = codes.godwill.themis.ui.model.SenderReadingUi(
+            name, read, transactions = read, evidence = 0, ignored = 0, sensitive = 0, unknown = 0, unknownRecent = 0, unknownWaiting = 0,
+            newest = if (read > 0) java.time.LocalDate.of(2026, 11, 30) else null, newestTransaction = null, quietDays = null,
+            transactionQuietDays = null, ignoredRising = false,
+        )
+        val all = codes.godwill.themis.ui.model.MessageReadingUi(listOf(sender("AbsaBank", 3), sender("AirtelMoney", 5)))
+        assertEquals("Every sender is being read normally", readingSummary(all, res))
+        val oneSilent = codes.godwill.themis.ui.model.MessageReadingUi(listOf(sender("AbsaBank", 3), sender("PesaLink", 0)))
+        assertEquals("Nothing needs a look. 1 sender has sent no messages yet", readingSummary(oneSilent, res))
+    }
 }

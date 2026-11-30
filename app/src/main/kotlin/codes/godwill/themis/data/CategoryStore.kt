@@ -384,6 +384,10 @@ class CategoryStore(
     suspend fun resolveToken(token: String): TransactionKey? =
         token.takeIf { TOKEN_PATTERN.matches(it) }?.let { db.memory().token(it) }?.let { txKeyOrNull(it.txKey) }
 
+    /** The tokens of the notifications [ids]: what each prompt on show stands for. */
+    suspend fun tokensForNotifications(ids: Collection<Int>): List<PromptTokenRow> =
+        if (ids.isEmpty()) emptyList() else db.memory().tokensForNotifications(ids.toList())
+
     /** The notification ids made for any of [keys]. */
     suspend fun notificationIdsFor(keys: Collection<TransactionKey>): List<Int> =
         if (keys.isEmpty()) emptyList() else db.memory().tokensFor(keys.map { it.value }).map { it.notificationId }

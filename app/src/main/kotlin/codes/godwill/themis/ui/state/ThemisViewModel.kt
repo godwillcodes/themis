@@ -26,6 +26,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import codes.godwill.themis.data.DeepLink
 import codes.godwill.themis.export.ImportResult
+import codes.godwill.themis.lock.LockDelay
 import codes.godwill.themis.notify.QuietHours
 import codes.godwill.themis.ui.AppTab
 import codes.godwill.themis.ui.model.BackupProblem
@@ -76,12 +77,12 @@ class ThemisViewModel(
 
     private val data = combine(
         combine(repository.ledger(), repository.edits(), repository.unknownMessages()) { l, e, u -> Triple(l, e, u) },
-        repository.templates(),
+        combine(repository.templates(), repository.messageStamps()) { t, m -> t to m },
         repository.scanStatus(),
         repository.ownIdentityAsked,
         repository.ownIdentity,
-    ) { (ledger, edits, unknown), templates, status, asked, identity ->
-        AppData(ledger, edits, unknown, templates, status, asked, identity)
+    ) { (ledger, edits, unknown), (templates, stamps), status, asked, identity ->
+        AppData(ledger, edits, unknown, templates, status, asked, identity, stamps = stamps)
     }
 
     /** Quiet hours and the weekly summary, where notifications are wired. */
@@ -161,7 +162,9 @@ class ThemisViewModel(
      * The actions the screens call. The permission actions and the system's file pickers belong
      * to the activity: [onAllowNotifications], [onCreateBackupFile] (after the passphrase is
      * chosen) and [onOpenBackupFile]; their results come back through [backupFileChosen] and
-     * [restoreFileChosen]. [resolver] opens the chosen documents.
+     * [restoreFileChosen]. [resolver] opens the chosen documents. The app lock's settings belong to
+     * the activity's lock: [onAppLock], [onLockDelay], and [onOpenSecuritySettings] for a phone
+     * with no screen lock.
      */
     fun actions(
         onAllowSms: () -> Unit,
@@ -170,6 +173,9 @@ class ThemisViewModel(
         onCreateBackupFile: () -> Unit = {},
         onOpenBackupFile: () -> Unit = {},
         resolver: () -> ContentResolver? = { null },
+        onAppLock: (Boolean) -> Unit = {},
+        onLockDelay: (LockDelay) -> Unit = {},
+        onOpenSecuritySettings: () -> Unit = {},
     ) = ThemisActions(
         onAllowSms = onAllowSms,
         onOpenSettings = onOpenSettings,
@@ -236,6 +242,9 @@ class ThemisViewModel(
                 ui.update { it.copy(restoreAwaitingPassphrase = false) }
             },
             onDismissStatus = { ui.update { if (it.backup.busy) it else it.copy(backup = BackupStatusUi.Idle) } },
+            onAppLock = onAppLock,
+            onLockDelay = onLockDelay,
+            onOpenSecuritySettings = onOpenSecuritySettings,
         ),
     )
 

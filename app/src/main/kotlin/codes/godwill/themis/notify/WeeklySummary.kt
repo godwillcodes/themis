@@ -35,7 +35,8 @@ import java.util.concurrent.TimeUnit
  * opens the insights screen. Expanded, it lists the top three observations, chosen by the core's
  * headline rules and worded by the core's templates ([SummaryText]); they hold amounts and
  * names, so the lock screen shows only the title (a public version with nothing else), and the
- * notification is local only, never bridged to a watch.
+ * notification is local only, never bridged to a watch. While the app lock is on (and the phone
+ * has a screen lock, [NotificationPrivacy]) it is the title alone everywhere, unlocked too.
  */
 object WeeklySummary {
     const val WORK_NAME = "themis.weekly-summary"
@@ -83,17 +84,38 @@ object WeeklySummary {
 
     /**
      * Posts the summary when there is something to say and it may be shown. [lines] are the
-     * observations as text (see [SummaryText]); with none that can be written, the notification
-     * is the plain title alone. Returns true when posted.
+     * observations as text (see [SummaryText]); with none that can be written, or with [redact]
+     * (the app lock is on), the notification is the plain title alone. Returns true when posted.
      */
-    fun post(context: Context, top: List<Insight>, lines: List<String> = emptyList()): Boolean {
+    fun post(
+        context: Context,
+        top: List<Insight>,
+        lines: List<String> = emptyList(),
+        redact: Boolean = NotificationPrivacy.redact(context),
+    ): Boolean {
         if (top.isEmpty()) return false
         val app = context.applicationContext
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
+        if (!permitted(app)) return false
+        notify(app, if (redact) emptyList() else lines)
+        return true
+    }
+
+    /**
+     * The app lock was turned on: a summary on show now is posted again as its title alone. One
+     * that is not on show stays away; with the lock off nothing changes (its lines are not kept).
+     */
+    fun redactShown(context: Context, redact: Boolean = NotificationPrivacy.redact(context)) {
+        if (!redact) return
+        val app = context.applicationContext
+        val system = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (!permitted(app) || system.activeNotifications.none { it.id == NOTIFICATION_ID && it.tag == null }) return
+        notify(app, emptyList())
+    }
+
+    private fun permitted(app: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun notify(app: Context, lines: List<String>) {
         AndroidPromptPoster.ensureChannels(app)
         val open = PendingIntent.getActivity(
             app, NOTIFICATION_ID,
@@ -120,7 +142,6 @@ object WeeklySummary {
             builder.setStyle(NotificationCompat.InboxStyle().setBigContentTitle(title).also { style -> shown.forEach { style.addLine(it) } })
         }
         NotificationManagerCompat.from(app).notify(NOTIFICATION_ID, builder.build())
-        return true
     }
 }
 

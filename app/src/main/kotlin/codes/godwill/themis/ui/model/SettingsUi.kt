@@ -3,8 +3,9 @@ package codes.godwill.themis.ui.model
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import codes.godwill.themis.R
+import codes.godwill.themis.lock.LockDelay
 
-/** The settings page: notifications, quiet hours, the weekly summary, and the label backup. */
+/** The settings page: notifications, quiet hours, the weekly summary, the app lock, message reading, and the label backup. */
 @Immutable
 data class SettingsUi(
     /** Prompts would be shown now: the permission is granted and notifications are on. */
@@ -15,8 +16,18 @@ data class SettingsUi(
     val backup: BackupStatusUi = BackupStatusUi.Idle,
     /** A file to restore from has been chosen; the passphrase is asked next. */
     val restoreAwaitingPassphrase: Boolean = false,
+    /** The app lock; null where it is not wired (previews of other parts). */
+    val lock: LockSettingsUi? = null,
+    /** How each sender's messages were read; null until the messages have been counted. */
+    val messageReading: MessageReadingUi? = null,
 ) {
     override fun toString(): String = "SettingsUi(hidden)"
+}
+
+/** The app lock's setting, and whether the phone has a screen lock for it to use. */
+@Immutable
+data class LockSettingsUi(val enabled: Boolean, val delay: LockDelay, val phoneHasScreenLock: Boolean) {
+    override fun toString(): String = "LockSettingsUi(hidden)"
 }
 
 /** Quiet hours as minutes after midnight, Nairobi time. Equal start and end hold nothing. */

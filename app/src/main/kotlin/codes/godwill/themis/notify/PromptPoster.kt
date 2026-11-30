@@ -1,6 +1,7 @@
 package codes.godwill.themis.notify
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,6 +18,7 @@ import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.categories.CategoryId
 import codes.godwill.themis.core.categories.CategoryTree
 import codes.godwill.themis.core.categories.MoneyDirection
+import codes.godwill.themis.lock.LockSettingsStore
 
 /**
  * One "what was this for?" notification. Carries the prompt's opaque [token], never the
@@ -46,6 +48,9 @@ interface PromptPoster {
 
     /** Takes away every prompt on show, whatever its id: their tokens no longer stand for anything. */
     fun cancelAllPrompts()
+
+    /** The ids of the prompts on show now, so they can be posted again when the app lock changes. */
+    fun shownPromptIds(): List<Int> = emptyList()
 }
 
 /**
@@ -62,8 +67,13 @@ interface PromptPoster {
  * label" appears (the public version is kept only as a stand-in that holds no name and no
  * amount). Each prompt is local only ([NotificationCompat.Builder.setLocalOnly]), so it is never
  * bridged to a watch or another paired device.
+ *
+ * While the app lock is on and the phone has a screen lock ([redact], see [NotificationPrivacy]),
+ * the notification shade of an unlocked phone must not show what the locked app hides: the
+ * prompt is then only "A payment to label", with no amount, no name and no category buttons.
+ * A tap opens the app behind its lock, and the picker opens once it is unlocked.
  */
-class AndroidPromptPoster(context: Context) : PromptPoster {
+class AndroidPromptPoster(context: Context, private val redact: () -> Boolean = { NotificationPrivacy.redact(context) }) : PromptPoster {
     private val context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
 
@@ -88,6 +98,11 @@ class AndroidPromptPoster(context: Context) : PromptPoster {
         system.activeNotifications.filter { it.notification.channelId == CHANNEL_PROMPTS }.forEach { manager.cancel(it.tag, it.id) }
     }
 
+    override fun shownPromptIds(): List<Int> {
+        val system = context.getSystemService(NotificationManager::class.java) ?: return emptyList()
+        return system.activeNotifications.filter { it.notification.channelId == CHANNEL_PROMPTS && it.tag == null }.map { it.id }
+    }
+
     internal fun build(n: PromptNotification): android.app.Notification {
         val public = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
             .setSmallIcon(SMALL_ICON)
@@ -96,8 +111,6 @@ class AndroidPromptPoster(context: Context) : PromptPoster {
             .build()
         val builder = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
             .setSmallIcon(SMALL_ICON)
-            .setContentTitle(n.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.notify_prompt_untitled))
-            .setContentText(NotificationText.line(context, n))
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setPublicVersion(public)
             .setLocalOnly(true)
@@ -105,6 +118,13 @@ class AndroidPromptPoster(context: Context) : PromptPoster {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPicker(n))
+        if (redact()) {
+            // The app lock is on: no amount, no name, no buttons (a button would label it unseen).
+            return builder.setContentTitle(context.getString(R.string.notify_prompt_public_title)).build()
+        }
+        builder
+            .setContentTitle(n.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.notify_prompt_untitled))
+            .setContentText(NotificationText.line(context, n))
         buttons(n.suggestions).forEachIndexed { i, id ->
             val name = CategoryTree.byId(id)?.name ?: return@forEachIndexed
             builder.addAction(0, name, answer(n, id, i))
@@ -168,6 +188,19 @@ class AndroidPromptPoster(context: Context) : PromptPoster {
                 },
             )
         }
+    }
+}
+
+/**
+ * Whether notifications must hold back amounts and names: the app lock is on and the phone has a
+ * screen lock, which is exactly when the app itself locks ([codes.godwill.themis.lock.LockMachine]).
+ * A phone without a keyguard service counts as having no screen lock, as for the lock.
+ */
+object NotificationPrivacy {
+    fun redact(context: Context): Boolean {
+        val app = context.applicationContext
+        if (!LockSettingsStore.forDevice(app).policy().enabled) return false
+        return app.getSystemService(KeyguardManager::class.java)?.isDeviceSecure ?: false
     }
 }
 

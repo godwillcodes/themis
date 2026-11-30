@@ -90,6 +90,8 @@ android {
             buildConfigField("boolean", "SECURE_WINDOW", "false")
             // Never asks for SMS access, so the onboarding's permission step is skipped.
             buildConfigField("boolean", "READS_SMS", "false")
+            // The app lock starts off (made-up data only); it can be turned on in settings to try it.
+            buildConfigField("boolean", "APP_LOCK_DEFAULT", "false")
         }
         release {
             // Not debuggable, so a connected computer cannot read the database with run-as.
@@ -99,6 +101,8 @@ android {
             // Screenshots and the recent-apps preview are blocked from the first install.
             buildConfigField("boolean", "SECURE_WINDOW", "true")
             buildConfigField("boolean", "READS_SMS", "true")
+            // The app lock is on from the first install; the owner can turn it off in settings.
+            buildConfigField("boolean", "APP_LOCK_DEFAULT", "true")
         }
     }
 
@@ -154,6 +158,24 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.lifecycle:lifecycle-process:2.8.7")
+    // The app lock. 1.1.0 is the newest stable release on Google Maven (maven-metadata.xml lists
+    // 1.2.0 and 1.4.0 as alpha, beta and rc only). BiometricPrompt with BIOMETRIC_STRONG or
+    // DEVICE_CREDENTIAL needs Android 11 (API 30); minSdk is 31. Its manifest asks for
+    // USE_BIOMETRIC and USE_FINGERPRINT; see the permission list below and src/main/AndroidManifest.xml.
+    implementation("androidx.biometric:biometric:1.1.0")
+    // MainActivity is a FragmentActivity, which BiometricPrompt needs. biometric 1.1.0's POM asks
+    // for fragment 1.2.5 only; this pins the newest 1.8 patch on Google Maven (1.8.9). Its POM
+    // floors are activity 1.8.1, lifecycle 2.6.1, savedstate 1.2.1, core-ktx 1.2.0 and Kotlin
+    // stdlib 1.8.22, all at or below what this build already uses (activity 1.9.3, lifecycle
+    // 2.8.7, core 1.15.0, Kotlin 2.0.21), so it raises nothing else. 1.9 is left for a later
+    // review.
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
+    // biometric 1.1.0 asks for appcompat 1.2.0 at run time (its POM's runtime scope); pinned here
+    // to 1.7.1, the newest 1.7 patch on Google Maven. Its POM floors (activity 1.8.0, core 1.13.0,
+    // fragment 1.5.4, lifecycle 2.6.1, savedstate 1.2.1, Kotlin stdlib 1.8.22) are all met by
+    // this build. 1.8.0 is newer but its POM asks for Kotlin stdlib 2.1.20, above this build's
+    // Kotlin 2.0.21, so it waits for the Kotlin upgrade.
+    implementation("androidx.appcompat:appcompat:1.7.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.0.21")
@@ -162,6 +184,9 @@ dependencies {
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("androidx.work:work-testing:2.10.5")
+    // Compose tests under Robolectric (the lock gate and the activity's lock); version from the BOM.
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }
 
 // ---- The private corpus helper ---------------------------------------------------------------
@@ -335,7 +360,8 @@ abstract class VerifyMergedManifestTask : DefaultTask() {
 }
 
 // ---- The release BuildConfig ---------------------------------------------------------------------
-// The release build must block screenshots and the recent-apps preview, and must read SMS. Read
+// The release build must block screenshots and the recent-apps preview, must read SMS, and must
+// start with the app lock on. Read
 // from the variant's own BuildConfig fields, so a changed buildConfigField fails every build,
 // debug unit tests included, not only a release build.
 abstract class VerifyBuildConfigTask : DefaultTask() {
@@ -437,6 +463,16 @@ val smsPermissions = listOf("android.permission.READ_SMS", "android.permission.R
  * with no INTERNET permission it cannot carry anything off it. Added in phase 6, reviewed here.
  */
 val notificationPermissions = listOf("android.permission.POST_NOTIFICATIONS")
+/*
+ * From androidx.biometric, in both builds: lets the app lock show the system's unlock prompt
+ * (BiometricPrompt). A normal-level permission, granted at install with no dialog (protection
+ * level "normal" in the Manifest.permission reference). It shows a system prompt and returns
+ * only "unlocked" or an error code; no fingerprint or PIN ever reaches the app. Added in phase 10,
+ * reviewed here. The library's other permission, USE_FINGERPRINT (deprecated in API 28), is
+ * removed in src/main/AndroidManifest.xml: on Android 9 and later BiometricPrompt uses the
+ * framework prompt, and minSdk is 31.
+ */
+val biometricPermissions = listOf("android.permission.USE_BIOMETRIC")
 
 androidComponents {
     onVariants { variant ->
@@ -451,6 +487,7 @@ androidComponents {
             val ownReceiverPermission = variant.applicationId.map { "$it.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" }
             allowedPermissions.addAll(workManagerPermissions)
             allowedPermissions.addAll(notificationPermissions)
+            allowedPermissions.addAll(biometricPermissions)
             allowedPermissions.add(ownReceiverPermission)
             if (!isDebug) allowedPermissions.addAll(smsPermissions)
             mayBeDebuggable.set(isDebug)
@@ -462,9 +499,9 @@ androidComponents {
         if (!isDebug) {
             val buildConfig = tasks.register<VerifyBuildConfigTask>("verify${name}BuildConfig") {
                 group = "verification"
-                description = "Checks the ${variant.name} build blocks screenshots and reads SMS."
+                description = "Checks the ${variant.name} build blocks screenshots, reads SMS and locks by default."
                 fields.set(variant.buildConfigFields.map { all -> all.mapValues { it.value.value.toString() } })
-                required.set(mapOf("SECURE_WINDOW" to "true", "READS_SMS" to "true"))
+                required.set(mapOf("SECURE_WINDOW" to "true", "READS_SMS" to "true", "APP_LOCK_DEFAULT" to "true"))
                 report.set(layout.buildDirectory.file("reports/verify${name}BuildConfig.txt"))
             }
             // On every build, so a debug unit-test run catches a release build that would allow screenshots.

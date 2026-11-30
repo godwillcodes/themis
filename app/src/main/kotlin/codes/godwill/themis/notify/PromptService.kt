@@ -2,6 +2,7 @@ package codes.godwill.themis.notify
 
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.categories.MoneyDirection
+import codes.godwill.themis.core.categories.categorise
 import codes.godwill.themis.core.categories.prompts
 import codes.godwill.themis.core.categories.seenAtMs
 import codes.godwill.themis.data.CategoryStore
@@ -98,6 +99,37 @@ class PromptService(
         }
         next?.let { scheduler.checkAt(it, now) }
         return PromptPassResult(posted, held, collected, next)
+    }
+
+    /**
+     * Posts again every prompt on show, in the form the app lock now asks for (see
+     * [AndroidPromptPoster]): redacted when the lock was turned on, in full when it was turned
+     * off. Each keeps its id and token; one whose entry is gone is taken away instead. The
+     * buttons are the entry's suggestions now. Returns how many were posted again.
+     */
+    suspend fun repost(): Int = mutex.withLock {
+        var count = 0
+        quietly {
+            val ids = poster.shownPromptIds()
+            if (ids.isEmpty()) return@quietly
+            val tokens = store.tokensForNotifications(ids)
+            val byKey = store.currentLedger().entries.associateBy { it.key.value }
+            val memory = store.currentMemory()
+            val gone = ids.toMutableSet()
+            for (token in tokens) {
+                val entry = byKey[token.txKey] ?: continue
+                poster.post(
+                    PromptNotification(
+                        token.notificationId, token.token, entry.counterpartyName, entry.amount,
+                        categorise(entry, memory).suggestions, MoneyDirection.of(entry),
+                    ),
+                )
+                gone -= token.notificationId
+                count++
+            }
+            if (gone.isNotEmpty()) poster.cancel(gone)
+        }
+        count
     }
 
     /** Takes away the notifications for [keys], once they have a category (or no entry has the key any more). */

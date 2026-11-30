@@ -4,6 +4,7 @@ import codes.godwill.themis.core.MessageKey
 import codes.godwill.themis.ui.ThemisAppState
 import codes.godwill.themis.ui.screens.CategoryAnswer
 import codes.godwill.themis.ui.state.AppUi
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.time.LocalDate
@@ -142,6 +143,26 @@ class PrivateToStringTest {
         assertHidden("RenderedInsight", rendered)
         rendered.segments.forEach { assertHidden("Segment", it) }
         assertHidden("MeaningData", codes.godwill.themis.ui.state.MeaningData())
+    }
+
+    @Test fun `phase 10 models print nothing they hold`() {
+        val stamp = codes.godwill.themis.data.db.MessageStamp(name, "EVENT", 98765432L, "EVIDENCE_SENT")
+        val sender = SenderReadingUi(
+            name, read = 98765432, transactions = 98765432, evidence = 98765432, ignored = 98765432, sensitive = 98765432,
+            unknown = 98765432, unknownRecent = 98765432, unknownWaiting = 98765432, newest = LocalDate.of(2026, 2, 1),
+            newestTransaction = LocalDate.of(2026, 2, 1), quietDays = 98765432, transactionQuietDays = 98765432, ignoredRising = true,
+        )
+        val reading = MessageReadingUi(listOf(sender))
+        val lockSettings = LockSettingsUi(enabled = true, delay = codes.godwill.themis.lock.LockDelay.FIVE_MINUTES, phoneHasScreenLock = false)
+        val lockScreen = codes.godwill.themis.lock.LockScreenState(codes.godwill.themis.lock.LockState.Locked(), explainNoScreenLock = true, offerFallback = true)
+        val hidden = mapOf(
+            "MessageStamp" to stamp, "SenderReadingUi" to sender, "MessageReadingUi" to reading,
+            "LockSettingsUi" to lockSettings, "LockScreenState" to lockScreen,
+        )
+        hidden.forEach { (what, value) ->
+            assertHidden(what, value)
+            assertEquals("$what(hidden)", value.toString())
+        }
     }
 
     @Test fun `the app state and what it is built from print nothing private`() {

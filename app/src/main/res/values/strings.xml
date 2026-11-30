@@ -526,4 +526,73 @@
     <string name="restore_failed_install_body">The backup uses a different key for your messages, and the two are never mixed. Restore your labels on a new install before you label anything, or clear the app\'s data and restore again. Nothing was changed.</string>
     <string name="restore_failed_retry_title">The backup could not be restored</string>
     <string name="restore_failed_retry_body">Themis could not read your messages or save the backup\'s key just now. Nothing was changed. Try again.</string>
+
+    <!-- The app lock (phase 10). -->
+    <string name="lock_title">Themis is locked</string>
+    <string name="lock_body">Unlock with your fingerprint or your screen lock to see your money.</string>
+    <string name="lock_body_cancelled">Not unlocked. Your money stays hidden until you unlock with your fingerprint or your screen lock.</string>
+    <string name="lock_body_fallback">The fingerprint prompt could not open just now. You can unlock with your phone\'s screen lock instead.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_use_screen_lock">Use screen lock</string>
+    <string name="lock_no_screen_lock_title">Your phone has no screen lock</string>
+    <string name="lock_no_screen_lock_body">Themis locks with your phone\'s own screen lock, so it can only lock when the phone has one. Until you set a PIN, pattern or password, Themis opens without asking. Anyone holding the unlocked phone can see your money.</string>
+    <string name="lock_no_screen_lock_ok">I understand</string>
+
+    <string name="settings_section_lock">App lock</string>
+    <string name="settings_lock_title">Lock Themis</string>
+    <string name="settings_lock_body">Ask for your fingerprint or screen lock when Themis opens, and when you come back to it. While it is on, notifications show no amounts or names: a question says only “A payment to label”, and the weekly summary only that it is ready.</string>
+    <string name="settings_lock_no_screen_lock_title">Your phone has no screen lock</string>
+    <string name="settings_lock_no_screen_lock_body">Themis cannot lock until the phone has a PIN, pattern or password. Until then it opens without asking.</string>
+    <string name="settings_lock_open_security">Set a screen lock</string>
+    <string name="settings_lock_after">Lock again when away for</string>
+    <string name="settings_lock_immediately">Any time, as soon as you leave</string>
+    <string name="settings_lock_one_minute">1 minute or more</string>
+    <string name="settings_lock_five_minutes">5 minutes or more</string>
+
+    <!-- Message reading: how each sender's messages were read, counts only (phase 10). -->
+    <string name="settings_section_reading">Message reading</string>
+    <string name="settings_reading_ok">Every sender is being read normally</string>
+    <plurals name="settings_reading_some_empty">
+        <item quantity="one">Nothing needs a look. %d sender has sent no messages yet</item>
+        <item quantity="other">Nothing needs a look. %d senders have sent no messages yet</item>
+    </plurals>
+    <plurals name="settings_reading_warnings">
+        <item quantity="one">%d sender needs a look</item>
+        <item quantity="other">%d senders need a look</item>
+    </plurals>
+    <string name="reading_title">Message reading</string>
+    <string name="reading_intro">What Themis did with every message from each sender it reads. Counts only: message text is never kept. If a sender changes its wording, its messages show here as not understood instead of going missing from your money.</string>
+    <string name="reading_newest">Newest message %1$s</string>
+    <string name="reading_newest_transaction">Newest transaction %1$s</string>
+    <string name="reading_no_transaction_yet">No transaction yet</string>
+    <string name="reading_none_yet">No messages yet</string>
+    <string name="reading_status_ok">Reading normally</string>
+    <string name="reading_status_warning">Needs a look</string>
+    <string name="reading_read">Messages read</string>
+    <string name="reading_parsed">Became transactions</string>
+    <string name="reading_evidence">Confirmed a transaction</string>
+    <string name="reading_ignored">Set aside, not money</string>
+    <string name="reading_sensitive">PINs and codes, not kept</string>
+    <string name="reading_unknown">Not understood</string>
+    <plurals name="reading_unknown_recent">
+        <item quantity="one">%1$d message in the last %2$d days was not understood. The wording may have changed; it is not counted as money until it is.</item>
+        <item quantity="other">%1$d messages in the last %2$d days were not understood. The wording may have changed; they are not counted as money until it is.</item>
+    </plurals>
+    <plurals name="reading_unknown_waiting">
+        <item quantity="one">%d message that was not understood still waits in Review. It is not counted as money until it is.</item>
+        <item quantity="other">%d messages that were not understood still wait in Review. They are not counted as money until they are.</item>
+    </plurals>
+    <plurals name="reading_quiet_transactions">
+        <item quantity="one">No transaction from this sender for %d day, much longer than usual, though other messages still come. The wording may have changed.</item>
+        <item quantity="other">No transaction from this sender for %d days, much longer than usual, though other messages still come. The wording may have changed.</item>
+    </plurals>
+    <plurals name="reading_ignored_rising">
+        <item quantity="one">Far more of this sender\'s messages were set aside in the last %d day than usual. The wording of its transactions may have changed.</item>
+        <item quantity="other">Far more of this sender\'s messages were set aside in the last %d days than usual. The wording of its transactions may have changed.</item>
+    </plurals>
+    <plurals name="reading_quiet">
+        <item quantity="one">Nothing from this sender for %d day, much longer than usual. Check that its alerts still reach this phone.</item>
+        <item quantity="other">Nothing from this sender for %d days, much longer than usual. Check that its alerts still reach this phone.</item>
+    </plurals>
+    <string name="reading_open_review">See them in Review</string>
 </resources>

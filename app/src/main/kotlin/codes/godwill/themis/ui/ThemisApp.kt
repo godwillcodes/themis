@@ -75,6 +75,7 @@ import codes.godwill.themis.ui.screens.InsightsScreen
 import codes.godwill.themis.ui.screens.UnlabelledScreen
 import codes.godwill.themis.ui.screens.SettingsActions
 import codes.godwill.themis.ui.screens.SettingsScreen
+import codes.godwill.themis.ui.screens.MessageReadingScreen
 import codes.godwill.themis.ui.model.SettingsUi
 import codes.godwill.themis.ui.screens.AccountsScreen
 import codes.godwill.themis.ui.screens.CategoryAnswer
@@ -481,7 +482,8 @@ private class Panes(
     @Composable
     private fun Page(): Boolean {
         val p = page ?: return false
-        BackHandler { onPage(null) }
+        // "Message reading" opens from the settings page and goes back to it.
+        BackHandler { onPage(if (p == PAGE_MESSAGE_READING) PAGE_SETTINGS else null) }
         when {
             p == PAGE_FIRST_RUN -> {
                 val firstRun = state.firstRun ?: return false
@@ -502,7 +504,22 @@ private class Panes(
                     skippedCount = skippedCount,
                 )
             }
-            p == PAGE_SETTINGS -> SettingsScreen(state.settings, actions.settings, onBack = { onPage(null) })
+            p == PAGE_SETTINGS -> SettingsScreen(
+                state.settings,
+                actions.settings,
+                onBack = { onPage(null) },
+                onOpenMessageReading = { onPage(PAGE_MESSAGE_READING) },
+            )
+            p == PAGE_MESSAGE_READING -> {
+                val reading = state.settings.messageReading ?: return false
+                MessageReadingScreen(
+                    reading,
+                    today = state.today,
+                    onBack = { onPage(PAGE_SETTINGS) },
+                    // Messages that were not understood wait in the review queue.
+                    onOpenReview = { onTab(AppTab.REVIEW) },
+                )
+            }
             p == PAGE_UNLABELLED -> UnlabelledScreen(state.unlabelled, onBack = { onPage(null) }, onLabel = actions.onRequestCategory)
             p.startsWith(PAGE_FIGURE) -> {
                 val insights = (state.insights as? LoadState.Ready)?.value ?: return false
@@ -547,6 +564,7 @@ private class Panes(
 private const val PAGE_FIRST_RUN = "first_run"
 private const val PAGE_UNLABELLED = "unlabelled"
 private const val PAGE_SETTINGS = "settings"
+private const val PAGE_MESSAGE_READING = "message_reading"
 private const val PAGE_FIGURE = "figure:"
 
 @Composable

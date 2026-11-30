@@ -1,5 +1,6 @@
 package codes.godwill.themis.ui.screens
 
+import android.content.res.Resources
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +31,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -60,7 +65,10 @@ import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.components.PageTopBar
 import codes.godwill.themis.ui.components.SectionHeader
+import codes.godwill.themis.lock.LockDelay
 import codes.godwill.themis.ui.model.BackupStatusUi
+import codes.godwill.themis.ui.model.LockSettingsUi
+import codes.godwill.themis.ui.model.MessageReadingUi
 import codes.godwill.themis.ui.model.PassphraseRules
 import codes.godwill.themis.ui.model.PassphraseStrength
 import codes.godwill.themis.ui.model.QuietHoursUi
@@ -88,11 +96,17 @@ class SettingsActions(
     val onRestore: (CharArray) -> Unit = {},
     val onCancelRestore: () -> Unit = {},
     val onDismissStatus: () -> Unit = {},
+    /** Turns the app lock on or off. */
+    val onAppLock: (Boolean) -> Unit = {},
+    val onLockDelay: (LockDelay) -> Unit = {},
+    /** Android's security settings, where a screen lock is set. */
+    val onOpenSecuritySettings: () -> Unit = {},
 )
 
 /**
- * Settings: whether the app may ask "what was this for?", quiet hours, the weekly summary, and
- * the label backup. One column at every width, capped at a readable measure.
+ * Settings: whether the app may ask "what was this for?", quiet hours, the weekly summary, the
+ * app lock, how messages are being read, and the label backup. One column at every width, capped
+ * at a readable measure.
  */
 @Composable
 fun SettingsScreen(
@@ -100,6 +114,8 @@ fun SettingsScreen(
     actions: SettingsActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens "Message reading", the parser health page. */
+    onOpenMessageReading: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     var backupDialog by rememberSaveable { mutableStateOf(false) }
@@ -111,6 +127,18 @@ fun SettingsScreen(
                 NotificationStatus(state.notificationsAllowed, actions.onAllowNotifications)
                 state.quietHours?.let { QuietHoursRows(it, actions.onQuietHours) }
                 state.weeklySummary?.let { on -> WeeklyRow(on, state.notificationsAllowed, actions.onWeeklySummary) }
+                Spacer(Modifier.height(Spacing.x2))
+            }
+
+            state.lock?.let { lock ->
+                SectionHeader(stringResource(R.string.settings_section_lock), modifier = Modifier.padding(horizontal = Spacing.x1))
+                LockRows(lock, actions)
+                Spacer(Modifier.height(Spacing.x2))
+            }
+
+            state.messageReading?.let { reading ->
+                SectionHeader(stringResource(R.string.settings_section_reading), modifier = Modifier.padding(horizontal = Spacing.x1))
+                MessageReadingRow(reading, onOpenMessageReading)
                 Spacer(Modifier.height(Spacing.x2))
             }
 
@@ -229,6 +257,92 @@ private fun TimeChip(label: String, minute: Int, spoken: Int, modifier: Modifier
             Text(time, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
+}
+
+@Composable
+private fun LockRows(lock: LockSettingsUi, actions: SettingsActions) {
+    SwitchRow(stringResource(R.string.settings_lock_title), stringResource(R.string.settings_lock_body), checked = lock.enabled, onChange = actions.onAppLock)
+    if (!lock.enabled) return
+    if (!lock.phoneHasScreenLock) {
+        val warning = Themis.semantic.warning
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = warning.container,
+            contentColor = warning.onContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+        ) {
+            Column(Modifier.padding(Spacing.x2)) {
+                StatusHeadline(ThemisIcons.Warning, stringResource(R.string.settings_lock_no_screen_lock_title))
+                Text(stringResource(R.string.settings_lock_no_screen_lock_body), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Spacing.x1))
+                FilledTonalButton(onClick = actions.onOpenSecuritySettings, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
+                    Text(stringResource(R.string.settings_lock_open_security))
+                }
+            }
+        }
+        return
+    }
+    Text(
+        stringResource(R.string.settings_lock_after),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = Spacing.x6 + Spacing.x2, end = Spacing.x2, top = Spacing.x1).semantics { heading() },
+    )
+    Column(Modifier.selectableGroup()) {
+        LockDelay.entries.forEach { delay ->
+            val selected = delay == lock.delay
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Spacing.touchTarget)
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { actions.onLockDelay(delay) })
+                    .padding(start = Spacing.x6, end = Spacing.x2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                Spacer(Modifier.width(Spacing.x2))
+                Text(stringResource(lockDelayLabel(delay)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = Spacing.x1))
+            }
+        }
+    }
+}
+
+/** "Any time, as soon as you leave", "1 minute or more", "5 minutes or more". */
+internal fun lockDelayLabel(delay: LockDelay): Int = when (delay) {
+    LockDelay.IMMEDIATELY -> R.string.settings_lock_immediately
+    LockDelay.ONE_MINUTE -> R.string.settings_lock_one_minute
+    LockDelay.FIVE_MINUTES -> R.string.settings_lock_five_minutes
+}
+
+/** The settings row's line: senders that need a look first; never "read normally" while a sender has sent nothing. */
+internal fun readingSummary(reading: MessageReadingUi, res: Resources): String = when {
+    reading.warnings > 0 -> res.getQuantityString(R.plurals.settings_reading_warnings, reading.warnings, reading.warnings)
+    reading.withoutMessages > 0 -> res.getQuantityString(R.plurals.settings_reading_some_empty, reading.withoutMessages, reading.withoutMessages)
+    else -> res.getString(R.string.settings_reading_ok)
+}
+
+@Composable
+private fun MessageReadingRow(reading: MessageReadingUi, onOpen: () -> Unit) {
+    val warn = reading.warnings > 0
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.reading_title)) },
+        supportingContent = {
+            Text(
+                readingSummary(reading, LocalContext.current.resources),
+                color = if (warn) Themis.semantic.warning.fg else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        leadingContent = {
+            Icon(
+                if (warn) ThemisIcons.Warning else ThemisIcons.Message,
+                contentDescription = null,
+                tint = if (warn) Themis.semantic.warning.fg else MaterialTheme.colorScheme.primary,
+            )
+        },
+        trailingContent = { Icon(ThemisIcons.ChevronRight, contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.heightIn(min = Spacing.touchTarget).clickable(role = Role.Button, onClick = onOpen),
+    )
 }
 
 @Composable

@@ -62,6 +62,17 @@ interface MessageDao {
     @Query("SELECT * FROM events")
     suspend fun allEvents(): List<EventRow>
 
+    /**
+     * Every stored message as its sender, outcome, time and the kind of event it became (null
+     * for anything but an event), for the message-reading health screen: no key, no template, no
+     * text, no amount.
+     */
+    @Query(
+        "SELECT m.sender AS sender, m.outcome AS outcome, m.received_at_ms AS received_at_ms, e.kind AS event_kind " +
+            "FROM messages m LEFT JOIN events e ON e.message_key = m.message_key",
+    )
+    fun stamps(): Flow<List<MessageStamp>>
+
     @Query("SELECT message_key, template FROM messages")
     fun templates(): Flow<List<MessageTemplate>>
 
@@ -137,6 +148,20 @@ data class EntryFirstSeen(
     @androidx.room.ColumnInfo(name = "first_seen_at_ms") val firstSeenAtMs: Long,
 ) {
     override fun toString(): String = "EntryFirstSeen(hidden)"
+}
+
+/**
+ * A message's sender, outcome, time and event kind: what the health screen counts. Never its key
+ * or text; [toString] prints none of the fields.
+ */
+data class MessageStamp(
+    @androidx.room.ColumnInfo(name = "sender") val sender: String,
+    @androidx.room.ColumnInfo(name = "outcome") val outcome: String,
+    @androidx.room.ColumnInfo(name = "received_at_ms") val receivedAtMs: Long,
+    /** The kind of event the message became (an EventKind name); null when it became none. */
+    @androidx.room.ColumnInfo(name = "event_kind") val eventKind: String? = null,
+) {
+    override fun toString(): String = "MessageStamp(hidden)"
 }
 
 /** A message's key and the time it arrived. Never its text. */
@@ -333,6 +358,7 @@ interface MemoryDao {
 
     @Query("SELECT * FROM prompt_tokens WHERE token = :token") suspend fun token(token: String): PromptTokenRow?
     @Query("SELECT * FROM prompt_tokens WHERE tx_key IN (:keys)") suspend fun tokensFor(keys: List<String>): List<PromptTokenRow>
+    @Query("SELECT * FROM prompt_tokens WHERE notification_id IN (:ids)") suspend fun tokensForNotifications(ids: List<Int>): List<PromptTokenRow>
     @Query("SELECT COALESCE(MAX(notification_id), 0) FROM prompt_tokens") suspend fun maxNotificationId(): Int
 
     /** Forgets every notification token: after the message-key secret changed, none stands for an entry any more. */
