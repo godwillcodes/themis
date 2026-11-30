@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,8 @@ import codes.godwill.themis.data.DeepLink
 import codes.godwill.themis.data.GraphOwner
 import codes.godwill.themis.data.settings.SmsAccess
 import codes.godwill.themis.data.settings.SmsPermissionTracker
+import codes.godwill.themis.digest.FlavorDigest
+import codes.godwill.themis.digest.LocalDigest
 import codes.godwill.themis.ingest.ScanScheduler
 import codes.godwill.themis.ingest.ScanTrigger
 import codes.godwill.themis.lock.IncomingLink
@@ -183,7 +186,10 @@ class MainActivity : FragmentActivity() {
                 onOpenSecuritySettings = ::openSecuritySettings,
                 onUseScreenLock = ::showScreenLockConfirmation,
             ) {
-                ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings)), actions)
+                // The connected build's AI digest, behind the lock; the offline build's is NoDigest, which shows nothing.
+                CompositionLocalProvider(LocalDigest provides FlavorDigest.feature(application)) {
+                    ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings)), actions)
+                }
                 if (explainingNotifications) {
                     ThemisTheme {
                         NotificationPermissionDialog(

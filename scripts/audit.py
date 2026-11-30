@@ -78,6 +78,7 @@ KIND_BASE64 = "a long base64 run, which may be encoded data"
 KIND_PHONE = "a phone number outside the made-up range 07000000xx"
 KIND_ENDING = "an account ending other than XX0000 or XX9999"
 KIND_AI = "an AI attribution line"
+KIND_API_KEY = "an Anthropic API key (tests use sk-ant-api03-TESTKEY followed by zeros only)"
 
 # Made-up values that tests and fixtures may use: 0700000000-0700000099 and the
 # endings 0000 and 9999 (XX0000, ****9999, xx0000 ...).
@@ -93,6 +94,13 @@ BARE_PHONE = re.compile(r"(?:7\d|1[01])\d{7}")  # audit:pattern
 PHONE_PREFIXES = {"254", "2540", "0"}
 CODE_LITERAL = re.compile(r"\d{1,3}(?:_\d{3})+")  # audit:pattern
 ENDING = re.compile(r"(?:\b[Xx]{2,}|\*{2,})[ \t\-]?(\d{3,10})(?!\d)")  # audit:pattern
+
+# Anthropic API keys: "sk-ant-" then a kind and version such as api03, admin01 or oat01, a dash,
+# and the secret (real ones are around a hundred characters of base64url). Twenty characters is
+# far below any real key and far above the short made-up strings the key-shape tests refuse.
+# The only key-shaped string allowed is the tests' placeholder: TESTKEY and zeros, nothing else.
+API_KEY = re.compile(r"sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}")  # audit:pattern
+API_KEY_PLACEHOLDER = re.compile(r"sk-ant-[a-z0-9]+-TESTKEY0+")  # audit:pattern
 
 EXPORT_PATTERNS = [
     re.compile(r"<sms\b[^>]*\baddress\s*=", re.I | re.S),
@@ -189,6 +197,8 @@ def line_kinds(line):
         kinds.append(KIND_PHONE)
     if any(m.group(1) not in FAKE_ENDING_DIGITS for m in ENDING.finditer(line)):
         kinds.append(KIND_ENDING)
+    if any(not API_KEY_PLACEHOLDER.fullmatch(m.group()) for m in API_KEY.finditer(line)):
+        kinds.append(KIND_API_KEY)
     return kinds
 
 
@@ -939,6 +949,27 @@ def self_test(private):
     for sample in ["****" + "1234", "XXXX" + "1234", "xx" + "1234", "XX" + "12345678", "XX " + "1234", ending]:
         expect("13 account ending " + sample[:2], generic("Account " + sample))
     expect("13 made-up endings pass", generic("XX0000 ****0000 xx9999 ****9999"), False)
+
+    # 29: Anthropic API keys, built at run time so none appears in this file; the test placeholder passes
+    secret = "".join(["Ab3", "x_Q9", "-zz7", "K0p2", "Lm4n", "R8s6", "Tu1v"]) * 3
+    real_key = "-".join(["sk", "ant", "api03", secret])
+    for label, text in [
+        ("api key in code", 'val key = "' + real_key + '"'),
+        ("api key in prose", "my key is " + real_key + " thanks"),
+        ("admin key", "-".join(["sk", "ant", "admin01", secret])),
+        ("oauth token", "-".join(["sk", "ant", "oat01", secret])),
+        ("api key glued to text", "x=" + real_key + "AA"),
+        ("placeholder with a real tail", "-".join(["sk", "ant", "api03", "TESTKEY" + "0" * 30 + secret])),
+        ("placeholder letters only", "-".join(["sk", "ant", "api03", "TESTKEY" + "A" * 30])),
+    ]:
+        expect("29 " + label, generic(text))
+    placeholder = "-".join(["sk", "ant", "api03", "TESTKEY" + "0" * 36])
+    expect("29 test placeholder passes", generic('private val key = "' + placeholder + '"'), False)
+    expect("29 placeholder before a non-key character passes", generic('"' + "-".join(["sk", "ant", "api03", "TESTKEY" + "0" * 14]) + 'é"'), False)
+    for text in ["keys start with sk-ant- and have no spaces", '"sk-ant-short"', '"sk-ant-api03-TEST KEY 0000000000000000"',
+                 'const val PREFIX = "sk-ant-"', '("sk-ant-" + "0".repeat(512))']:
+        expect("29 key-shape prose passes: " + text[:24], generic(text), False)
+    expect("29 api key in a commit message", Report(None).message_problems("m", ("Add key " + real_key + "\n").encode()))
 
     # 4: only "\n" separates lines
     expect("4 split on newline only", split_lines("a\fb\x85c d\r\ne") == ["a\fb\x85c d", "e"])

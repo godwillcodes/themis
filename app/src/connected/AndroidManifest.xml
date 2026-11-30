@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The connected build only (phase 9, the optional AI digest). Adds the INTERNET permission and
+  the network security config, which allows TLS to api.anthropic.com alone and no cleartext.
+  The only request ever made is a digest the owner has seen on the "what will be sent" screen
+  and sent with an explicit tap. The build checks that this build asks for exactly the offline
+  build's permissions plus INTERNET (verifyConnected<Type>MergedManifest).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false" />
+
+</manifest>

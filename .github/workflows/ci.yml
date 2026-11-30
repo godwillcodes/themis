@@ -25,6 +25,7 @@ jobs:
           java-version: "17"
       - name: Core tests
         run: ./gradlew :core:test --console=plain
-      - name: App tests (Robolectric, in-memory database) and both builds
-        # Also runs the merged-manifest and no-logging checks. The private corpus test skips here.
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --console=plain
+      - name: App tests (Robolectric, in-memory database) and every build
+        # Both product flavors (offline, the default, and connected) in debug and release. Also runs
+        # the merged-manifest, release DEX and no-logging checks. The private corpus test skips here.
+        run: ./gradlew :app:testOfflineDebugUnitTest :app:testConnectedDebugUnitTest :app:assembleDebug :app:assembleRelease --console=plain

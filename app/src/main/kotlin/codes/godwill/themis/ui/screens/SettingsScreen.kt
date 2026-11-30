@@ -117,6 +117,8 @@ fun SettingsScreen(
     /** Opens "Message reading", the parser health page. */
     onOpenMessageReading: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
+    /** The connected build's AI digest row; nothing in the offline build. */
+    digestEntry: @Composable () -> Unit = {},
 ) {
     var backupDialog by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) {
@@ -141,6 +143,8 @@ fun SettingsScreen(
                 MessageReadingRow(reading, onOpenMessageReading)
                 Spacer(Modifier.height(Spacing.x2))
             }
+
+            digestEntry()
 
             SectionHeader(stringResource(R.string.settings_section_backup), modifier = Modifier.padding(horizontal = Spacing.x1))
             Text(

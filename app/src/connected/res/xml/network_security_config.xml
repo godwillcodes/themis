@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The connected build's network rules (developer.android.com/privacy-and-security/security-config).
+  Cleartext is refused everywhere. The base configuration trusts no certificate authority at all,
+  so a TLS connection to any host but api.anthropic.com fails its handshake; that one host, and
+  not its subdomains, trusts the system's authorities only (never user-added ones). There are no
+  debug overrides. verifyConnected<Type>NetworkSecurityConfig reads this file back from the
+  packaged APK and fails the build, deleting the APK, if any of that changes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors />
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">api.anthropic.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

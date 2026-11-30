@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The AI digest (phase 9), connected build only. Plain English, no jargon the owner has to look up. -->
+<resources>
+    <!-- Settings row -->
+    <string name="digest_settings_section">AI digest</string>
+    <string name="digest_settings_row_title">AI digest</string>
+    <string name="digest_settings_row_body_key">Your key is saved. See what would be sent before anything leaves the phone.</string>
+    <string name="digest_settings_row_body_no_key">Optional. Uses your own Anthropic API key. Nothing is sent until you tap Send.</string>
+
+    <!-- The page -->
+    <string name="digest_title">AI digest</string>
+    <string name="digest_intro">Themis can ask Claude, Anthropic’s AI model, to pick out what matters this month and say it plainly. You see exactly what will be sent first. Every figure you read comes from Themis, not from the model.</string>
+
+    <string name="digest_latest_title">Latest digest</string>
+    <string name="digest_made">Made %1$s with %2$s</string>
+    <string name="digest_cost">This one cost about %1$s.</string>
+    <plurals name="digest_dropped">
+        <item quantity="one">The app’s checks left out %d observation.</item>
+        <item quantity="other">The app’s checks left out %d observations.</item>
+    </plurals>
+    <string name="digest_none_dropped">Every observation passed the app’s checks.</string>
+    <string name="digest_figures_note">The figures are the app’s own exact figures, filled in on your phone. The model never writes a number.</string>
+    <string name="digest_clear">Clear</string>
+    <string name="digest_clear_title">Clear this digest?</string>
+    <string name="digest_clear_body">It is removed from this phone. You can make a new one at any time.</string>
+    <string name="digest_cancel">Cancel</string>
+    <string name="digest_empty_title">No digest yet</string>
+    <string name="digest_empty_body">Prepare one to see what would be sent. Nothing leaves the phone until you tap Send.</string>
+    <string name="digest_ready_announce">Your new digest is ready.</string>
+
+    <string name="digest_prepare">Prepare a digest</string>
+    <string name="digest_prepare_needs_key">Add your API key below first.</string>
+    <string name="digest_preparing">Working out this month’s figures…</string>
+    <string name="digest_nothing_title">Nothing to describe yet</string>
+    <string name="digest_nothing_body">There is not enough spending this month for a digest. Try again after a few more transactions.</string>
+    <string name="digest_ok">OK</string>
+
+    <!-- Key -->
+    <string name="digest_key_section">Your Anthropic API key</string>
+    <string name="digest_key_saved_title">Key saved</string>
+    <string name="digest_key_saved_body">Encrypted on this phone and never shown again. It is sent only to Anthropic, with a digest you approve.</string>
+    <string name="digest_key_replace">Replace</string>
+    <string name="digest_key_remove">Remove</string>
+    <string name="digest_key_remove_title">Remove your key?</string>
+    <string name="digest_key_remove_body">The key is deleted from this phone. Digests already made stay until you clear them.</string>
+    <string name="digest_key_intro">Create a key at console.anthropic.com and paste it here. Set a monthly spend limit there too, so a digest can never cost more than you chose.</string>
+    <string name="digest_key_label">API key</string>
+    <string name="digest_key_save">Save key</string>
+    <string name="digest_key_saving">Saving…</string>
+    <string name="digest_key_clipboard">If you pasted the key, Themis clears it from the clipboard once it is saved.</string>
+    <string name="digest_key_problem_empty">Paste your key first.</string>
+    <string name="digest_key_problem_shape">That doesn’t look like an Anthropic API key. Keys start with sk-ant- and have no spaces.</string>
+    <string name="digest_key_problem_saved">The key couldn’t be saved on this phone. Try again.</string>
+
+    <!-- Model -->
+    <string name="digest_model_section">Model</string>
+    <string name="digest_model_price">$%1$s in, $%2$s out, per million tokens</string>
+    <string name="digest_model_cheapest">Cheapest. Recommended.</string>
+    <string name="digest_model_stronger">Stronger, and costs more.</string>
+    <string name="digest_model_strongest">Strongest, and costs the most.</string>
+
+    <!-- What will be sent -->
+    <string name="digest_preview_title">What will be sent</string>
+    <string name="digest_preview_intro">This is everything that leaves the phone, to Anthropic only: the headers and the request below. Nothing is sent until you tap Send.</string>
+    <string name="digest_preview_to">To</string>
+    <string name="digest_preview_to_value">Anthropic (api.anthropic.com)</string>
+    <string name="digest_preview_model">Model</string>
+    <string name="digest_preview_size">Size</string>
+    <string name="digest_preview_size_value">%1$s characters, about %2$s tokens</string>
+    <string name="digest_preview_cost">Cost</string>
+    <string name="digest_preview_cost_value">About %1$s, at most %2$s, billed to your Anthropic account</string>
+    <string name="digest_preview_names_title">Name well-known businesses</string>
+    <string name="digest_preview_names_body">Sends names like a supermarket’s instead of M1, M2. People are never named.</string>
+    <string name="digest_preview_never">Never sent: people’s names, phone numbers, balances, account numbers, transaction IDs, your notes and message text. Amounts are rounded to the nearest 10 shillings.</string>
+    <string name="digest_preview_section_about">About the summary</string>
+    <string name="digest_preview_section_figures">Figures</string>
+    <string name="digest_preview_section_headline">What changed most</string>
+    <string name="digest_preview_section_other">Other</string>
+    <string name="digest_preview_legend">M1, M2 are businesses and P1, P2 are people, named only on your phone.</string>
+    <string name="digest_preview_section_headers">Sent with it (headers)</string>
+    <string name="digest_preview_headers_note">Your key goes in x-api-key and is not shown here. Android adds host, content-length and connection itself, as listed. Like any connection, it also shows Anthropic the phone’s internet address.</string>
+    <string name="digest_preview_show_exact">Show the exact text</string>
+    <string name="digest_preview_hide_exact">Hide the exact text</string>
+    <string name="digest_preview_exact_note">The full request, with the fixed instructions to the model. The headers are listed above; your key is not shown.</string>
+    <string name="digest_send">Send</string>
+    <string name="digest_sending">Sending to Anthropic and waiting for the reply…</string>
+    <string name="digest_stop">Stop waiting</string>
+    <string name="digest_stop_note">Stopping doesn’t call back a request that has already gone, and Anthropic may still charge for it.</string>
+
+    <!-- Failures -->
+    <string name="digest_failed_title">No digest this time</string>
+    <string name="digest_try_again">Try again</string>
+    <string name="digest_prepare_again">Prepare again</string>
+    <string name="digest_problem_not_available">This build of Themis can’t send anything.</string>
+    <string name="digest_problem_key_rejected">Anthropic didn’t accept your API key. Check it at console.anthropic.com, then replace it here.</string>
+    <string name="digest_problem_not_permitted">Your key isn’t allowed to use this model. Try another model, or check the key’s workspace.</string>
+    <string name="digest_problem_billing">Anthropic reports a billing problem on your account. Check it at console.anthropic.com.</string>
+    <string name="digest_problem_spend_limit">Your Anthropic account has reached its spend limit. It resets as set at console.anthropic.com.</string>
+    <string name="digest_problem_rate_limited">Anthropic is limiting requests from your account just now. Try again in a few minutes.</string>
+    <string name="digest_problem_overloaded">Anthropic is busy just now. Try again in a few minutes.</string>
+    <string name="digest_problem_server">Anthropic had a problem answering. Try again in a few minutes.</string>
+    <string name="digest_problem_model_unavailable">This model isn’t available to your account. Choose another model.</string>
+    <string name="digest_problem_request_refused">Anthropic refused the request. Nothing was shown.</string>
+    <string name="digest_problem_no_connection">The phone couldn’t reach Anthropic. Check your connection and try again.</string>
+    <string name="digest_problem_timed_out">The reply took too long, so nothing was shown. Anthropic may still have answered and charged for it; check your usage at console.anthropic.com before you try again.</string>
+    <string name="digest_problem_cut_short">The reply was cut short, so nothing was shown. Try again.</string>
+    <string name="digest_problem_declined">The model declined to write this digest.</string>
+    <string name="digest_problem_bad_response">The reply couldn’t be read, so nothing was shown.</string>
+    <string name="digest_problem_rejected">The reply didn’t pass the app’s checks, so nothing was shown. It may have written a figure of its own, which the app never allows.</string>
+    <string name="digest_problem_key_unreadable">Your saved key couldn’t be read on this phone and has been removed. Add it again.</string>
+    <string name="digest_problem_key_busy">Your saved key couldn’t be read just now, so nothing was sent. It is still saved. Try again.</string>
+    <string name="digest_problem_stale">That preview was more than 10 minutes old, or from last month, so nothing was sent. Prepare a new one to see this month’s figures.</string>
+    <string name="digest_problem_no_insights">This month’s figures couldn’t be worked out. Try again.</string>
+    <string name="digest_problem_not_stored">The digest is shown but couldn’t be saved on this phone.</string>
+</resources>

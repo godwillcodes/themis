@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import codes.godwill.themis.R
+import codes.godwill.themis.digest.LocalDigest
 import codes.godwill.themis.ui.components.EmptyState
 import codes.godwill.themis.ui.components.ErrorState
 import codes.godwill.themis.ui.components.LoadingSkeleton
@@ -504,12 +505,16 @@ private class Panes(
                     skippedCount = skippedCount,
                 )
             }
-            p == PAGE_SETTINGS -> SettingsScreen(
-                state.settings,
-                actions.settings,
-                onBack = { onPage(null) },
-                onOpenMessageReading = { onPage(PAGE_MESSAGE_READING) },
-            )
+            p == PAGE_SETTINGS -> {
+                val digest = LocalDigest.current
+                SettingsScreen(
+                    state.settings,
+                    actions.settings,
+                    onBack = { onPage(null) },
+                    onOpenMessageReading = { onPage(PAGE_MESSAGE_READING) },
+                    digestEntry = { if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) }) },
+                )
+            }
             p == PAGE_MESSAGE_READING -> {
                 val reading = state.settings.messageReading ?: return false
                 MessageReadingScreen(
@@ -519,6 +524,12 @@ private class Panes(
                     // Messages that were not understood wait in the review queue.
                     onOpenReview = { onTab(AppTab.REVIEW) },
                 )
+            }
+            // The connected build's AI digest, opened from settings and back to it. Not in the offline build.
+            p == PAGE_DIGEST -> {
+                val digest = LocalDigest.current
+                if (!digest.available) return false
+                digest.Page(onBack = { onPage(PAGE_SETTINGS) })
             }
             p == PAGE_UNLABELLED -> UnlabelledScreen(state.unlabelled, onBack = { onPage(null) }, onLabel = actions.onRequestCategory)
             p.startsWith(PAGE_FIGURE) -> {
@@ -565,6 +576,7 @@ private const val PAGE_FIRST_RUN = "first_run"
 private const val PAGE_UNLABELLED = "unlabelled"
 private const val PAGE_SETTINGS = "settings"
 private const val PAGE_MESSAGE_READING = "message_reading"
+private const val PAGE_DIGEST = "digest"
 private const val PAGE_FIGURE = "figure:"
 
 @Composable

@@ -66,6 +66,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // The connected build's keystore test (src/androidTestConnected) runs on a phone only.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -103,6 +105,25 @@ android {
             buildConfigField("boolean", "READS_SMS", "true")
             // The app lock is on from the first install; the owner can turn it off in settings.
             buildConfigField("boolean", "APP_LOCK_DEFAULT", "true")
+        }
+    }
+
+    /*
+     * Two products from one source tree, with the same application ID and signing key, so
+     * either installs over the other and keeps the owner's data. "offline" is the default: it has
+     * no HTTP client and no network library, and the barrier is the missing INTERNET permission,
+     * which the merged-manifest check enforces. "connected" adds the optional AI
+     * digest (phase 9): the INTERNET permission, a network security config that allows only
+     * api.anthropic.com over TLS, and the code in src/connected. The checks below prove each.
+     */
+    flavorDimensions += "network"
+    productFlavors {
+        create("offline") {
+            dimension = "network"
+            isDefault = true
+        }
+        create("connected") {
+            dimension = "network"
         }
     }
 
@@ -187,6 +208,12 @@ dependencies {
     // Compose tests under Robolectric (the lock gate and the activity's lock); version from the BOM.
     testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+
+    // The keystore test that needs a real phone (src/androidTestConnected). AndroidX Test's 1.6
+    // release set: runner 1.6.2 with ext-junit 1.2.1 and core 1.6.1, as the unit tests use.
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("junit:junit:4.13.2")
 }
 
 // ---- The private corpus helper ---------------------------------------------------------------
@@ -225,6 +252,10 @@ object NoLoggingRules {
         Regex("""\bSystem\s*\.\s*getLogger\b"""),
         Regex("""^\s*import\s+(android\.util\.Log|java\.util\.logging)\b"""),
         Regex("""\bTimber\b"""),
+        // A network library's request logger, or the Anthropic SDK's own (switched by ANTHROPIC_LOG).
+        Regex("""\bHttpLoggingInterceptor\b"""),
+        Regex("""\bokhttp3\s*\.\s*logging\b"""),
+        Regex("""\bANTHROPIC_LOG\b"""),
         // Not logging, but just as unrecoverable: a destructive fallback wipes the owner's labels.
         Regex("""fallbackToDestructiveMigration"""),
     )
@@ -255,6 +286,9 @@ object NoLoggingRules {
         "val log = Logger.getLogger(\"x\")",
         "System.getLogger(\"x\").log(level, \"y\")",
         "Timber.d(\"x\")",
+        "import okhttp3.logging.HttpLoggingInterceptor",
+        "val logger = HttpLoggingInterceptor()",
+        "System.getenv(\"ANTHROPIC_LOG\")",
         ".fallbackToDestructiveMigration()",
     )
 
@@ -307,7 +341,11 @@ val verifyNoLogging by tasks.registering(VerifyNoLoggingTask::class) {
     group = "verification"
     description = "Fails if app or core production code logs or prints."
     sources.from(
-        fileTree("src") { include("main/**/*.kt", "main/**/*.java", "debug/**/*.kt", "release/**/*.kt") },
+        fileTree("src") {
+            include("main/**/*.kt", "main/**/*.java", "debug/**/*.kt", "release/**/*.kt")
+            // The product flavors' own code, the connected build's network client included.
+            include("offline/**/*.kt", "offline/**/*.java", "connected/**/*.kt", "connected/**/*.java")
+        },
         rootProject.fileTree("core/src/main") { include("**/*.kt", "**/*.java") },
     )
     report.set(layout.buildDirectory.file("reports/verifyNoLogging.txt"))
@@ -331,6 +369,10 @@ abstract class VerifyMergedManifestTask : DefaultTask() {
     @get:Input
     abstract val mayBeDebuggable: Property<Boolean>
 
+    /** The connected build: the application must name a network security config and must not allow cleartext. */
+    @get:Input
+    abstract val requiresNetworkConfig: Property<Boolean>
+
     @get:OutputFile
     abstract val report: RegularFileProperty
 
@@ -352,10 +394,191 @@ abstract class VerifyMergedManifestTask : DefaultTask() {
             problems += "is debuggable"
         }
         if (application.getAttributeNS(androidNs, "allowBackup") != "false") problems += "allows backup"
+        val networkConfig = application.getAttributeNS(androidNs, "networkSecurityConfig")
+        if (requiresNetworkConfig.get()) {
+            if (networkConfig.isBlank()) problems += "has no network security config"
+            // The one file verify<Variant>NetworkSecurityConfig reads; any other would go unchecked.
+            else if (networkConfig != "@xml/network_security_config") problems += "names a network security config other than @xml/network_security_config"
+            if (application.getAttributeNS(androidNs, "usesCleartextTraffic") == "true") problems += "allows cleartext traffic"
+        } else if (networkConfig.isNotBlank()) {
+            problems += "names a network security config, which only the connected build may"
+        }
         if (problems.isNotEmpty()) {
             throw GradleException("Merged manifest ${manifest.get().asFile.path}:\n" + problems.joinToString("\n"))
         }
         report.get().asFile.writeText("permissions: ${requested.sorted().joinToString(", ")}\n")
+    }
+}
+
+// ---- The connected build's network security config ---------------------------------------------
+// The file that actually ships: read from the packaged APK, in Android's binary XML, after every
+// overlay and library has been merged. The APK must hold exactly one network security config, and
+// the merged-manifest check makes sure the application names @xml/network_security_config. Fails, and deletes the APK, unless:
+// the base config refuses cleartext and trusts no certificate authority at all (an empty
+// <trust-anchors/>); there is exactly one domain config, for api.anthropic.com alone (no
+// subdomains), refusing cleartext, trusting the system's authorities only; there are no debug
+// overrides; and nothing anywhere trusts user-added certificates (src="user") or overrides pins.
+/** A small DOM of Android's binary XML: enough for the network security config. */
+class AxmlElement(val name: String, val attributes: Map<String, String>) {
+    val children = mutableListOf<AxmlElement>()
+    val text = StringBuilder()
+    fun elements(tag: String) = children.filter { it.name == tag }
+    override fun toString(): String = "<$name>"
+}
+
+/** Parses Android's compiled binary XML (the ResChunk format of frameworks/base/libs/androidfw/ResourceTypes.h). */
+object Axml {
+    fun parse(data: ByteArray): AxmlElement {
+        val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        if (b.getShort(0).toInt() != 0x0003) throw GradleException("Not Android binary XML.")
+        var strings = emptyList<String>()
+        val stack = ArrayDeque<AxmlElement>()
+        var root: AxmlElement? = null
+        var at = b.getShort(2).toInt() and 0xFFFF
+        while (at + 8 <= data.size) {
+            val type = b.getShort(at).toInt() and 0xFFFF
+            val headerSize = b.getShort(at + 2).toInt() and 0xFFFF
+            val size = b.getInt(at + 4)
+            if (size < 8 || at + size > data.size) throw GradleException("Damaged binary XML.")
+            when (type) {
+                0x0001 -> strings = stringPool(b, data, at)
+                0x0102 -> { // start element
+                    val ext = at + headerSize
+                    val name = strings[b.getInt(ext + 4)]
+                    val attrStart = b.getShort(ext + 8).toInt() and 0xFFFF
+                    val attrSize = b.getShort(ext + 10).toInt() and 0xFFFF
+                    val attrCount = b.getShort(ext + 12).toInt() and 0xFFFF
+                    val attributes = linkedMapOf<String, String>()
+                    for (i in 0 until attrCount) {
+                        val a = ext + attrStart + i * attrSize
+                        val attrName = strings[b.getInt(a + 4)]
+                        val raw = b.getInt(a + 8)
+                        val dataType = data[a + 15].toInt() and 0xFF
+                        val value = b.getInt(a + 16)
+                        attributes[attrName] = when {
+                            raw >= 0 -> strings[raw]
+                            dataType == 0x03 -> strings[value]
+                            dataType == 0x12 -> if (value != 0) "true" else "false"
+                            dataType == 0x01 -> "@0x" + Integer.toHexString(value)
+                            else -> "?type$dataType:$value"
+                        }
+                    }
+                    val element = AxmlElement(name, attributes)
+                    stack.lastOrNull()?.children?.add(element) ?: run {
+                        if (root != null) throw GradleException("Binary XML with two roots.")
+                        root = element
+                    }
+                    stack.addLast(element)
+                }
+                0x0103 -> stack.removeLastOrNull() ?: throw GradleException("Damaged binary XML.")
+                0x0104 -> stack.lastOrNull()?.text?.append(strings[b.getInt(at + headerSize)])
+            }
+            at += size
+        }
+        return root ?: throw GradleException("Binary XML with no element.")
+    }
+
+    private fun stringPool(b: ByteBuffer, data: ByteArray, at: Int): List<String> {
+        val count = b.getInt(at + 8)
+        val utf8 = b.getInt(at + 16) and 0x100 != 0
+        val stringsStart = at + b.getInt(at + 20)
+        val offsets = at + (b.getShort(at + 2).toInt() and 0xFFFF)
+        return (0 until count).map { i ->
+            var p = stringsStart + b.getInt(offsets + 4 * i)
+            if (utf8) {
+                if (data[p].toInt() and 0x80 != 0) p += 2 else p += 1 // length in characters
+                var length = data[p].toInt() and 0xFF
+                if (length and 0x80 != 0) { length = ((length and 0x7F) shl 8) or (data[p + 1].toInt() and 0xFF); p += 2 } else p += 1
+                String(data, p, length, Charsets.UTF_8)
+            } else {
+                var length = b.getShort(p).toInt() and 0xFFFF
+                if (length and 0x8000 != 0) { length = ((length and 0x7FFF) shl 16) or (b.getShort(p + 2).toInt() and 0xFFFF); p += 4 } else p += 2
+                String(data, p, length * 2, Charsets.UTF_16LE)
+            }
+        }
+    }
+}
+
+object NetworkSecurityConfigRules {
+    const val HOST = "api.anthropic.com"
+
+    /** Every rule [root] breaks; empty when it allows TLS to [HOST] alone. */
+    fun problems(root: AxmlElement): List<String> {
+        val problems = mutableListOf<String>()
+        fun walk(e: AxmlElement, visit: (AxmlElement) -> Unit) { visit(e); e.children.forEach { walk(it, visit) } }
+        if (root.name != "network-security-config") return listOf("the root is <${root.name}>, not <network-security-config>")
+        root.children.map { it.name }.filter { it !in setOf("base-config", "domain-config") }.forEach { problems += "has <$it>, which is not allowed" }
+        walk(root) { e ->
+            if (e.attributes["src"] == "user") problems += "trusts user-added certificates in <${e.name}>"
+            if (e.attributes.containsKey("overridePins")) problems += "overrides pins in <${e.name}>"
+        }
+        val bases = root.elements("base-config")
+        if (bases.size != 1) problems += "has ${bases.size} <base-config> elements, not one"
+        bases.forEach { base ->
+            if (base.attributes["cleartextTrafficPermitted"] != "false") problems += "the base config does not set cleartextTrafficPermitted=\"false\""
+            base.children.map { it.name }.filter { it != "trust-anchors" }.forEach { problems += "the base config has <$it>" }
+            val anchors = base.elements("trust-anchors")
+            if (anchors.size != 1 || anchors.single().children.isNotEmpty()) problems += "the base config does not have exactly one empty <trust-anchors/>"
+        }
+        val domains = root.elements("domain-config")
+        if (domains.size != 1) problems += "has ${domains.size} <domain-config> elements, not one"
+        domains.forEach { config ->
+            if (config.attributes["cleartextTrafficPermitted"] != "false") problems += "the domain config does not set cleartextTrafficPermitted=\"false\""
+            config.children.map { it.name }.filter { it !in setOf("domain", "trust-anchors") }.forEach { problems += "the domain config has <$it>" }
+            val names = config.elements("domain")
+            if (names.size != 1 || names.single().text.toString().trim() != HOST) problems += "the domain config is not for $HOST alone"
+            if (names.any { it.attributes["includeSubdomains"] != "false" }) problems += "the domain config does not set includeSubdomains=\"false\""
+            val anchors = config.elements("trust-anchors")
+            val certificates = anchors.flatMap { it.children }
+            if (anchors.size != 1 || certificates.size != 1 || certificates.single().name != "certificates" ||
+                certificates.single().attributes != mapOf("src" to "system")
+            ) {
+                problems += "the domain config does not trust the system's authorities alone"
+            }
+        }
+        return problems
+    }
+}
+
+abstract class VerifyNetworkSecurityConfigTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apkFolder: DirectoryProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val apks = apkFolder.get().asFile.walkTopDown().filter { it.isFile && it.extension == "apk" }.toList()
+        if (apks.isEmpty()) throw GradleException("No APK found to check.")
+        val problems = mutableListOf<String>()
+        val found = mutableListOf<String>()
+        for (apk in apks) {
+            // A release build shortens resource paths (res/xml/network_security_config.xml becomes
+            // something like res/Ab.xml), so every compiled XML file is read and the network
+            // security configs are picked out by their root element. There must be exactly one.
+            val configs = ZipFile(apk).use { zip ->
+                zip.entries().asSequence()
+                    .filter { it.name.startsWith("res/") && it.name.endsWith(".xml") }
+                    .mapNotNull { entry ->
+                        val root = runCatching { Axml.parse(zip.getInputStream(entry).use { it.readBytes() }) }.getOrNull()
+                        root?.takeIf { it.name == "network-security-config" }?.let { entry.name to it }
+                    }
+                    .toList()
+            }
+            if (configs.size != 1) {
+                problems += "${apk.name} holds ${configs.size} network security configs, not one"
+                continue
+            }
+            val (path, root) = configs.single()
+            found += "${apk.name}:$path"
+            NetworkSecurityConfigRules.problems(root).forEach { problems += "${apk.name} $path: $it" }
+        }
+        if (problems.isNotEmpty()) ApkChecks.failAndDelete(apks, listOf("Network security config:") + problems)
+        report.get().asFile.writeText(
+            "${found.joinToString(", ")} allows TLS to ${NetworkSecurityConfigRules.HOST} only, with the system's authorities, and no cleartext\n",
+        )
     }
 }
 
@@ -384,18 +607,56 @@ abstract class VerifyBuildConfigTask : DefaultTask() {
     }
 }
 
-// ---- No preview code in the release DEX ------------------------------------------------------------
+// ---- What the release DEX holds ------------------------------------------------------------------
 // Compose previews and their sample data (codes.godwill.themis.ui.preview) belong to the debug
-// source set only. Reads every classes*.dex in the release APK and fails if any class in that
-// package is defined there. The DEX is parsed directly (header, string, type and class tables),
-// so this needs no SDK tool and runs offline. Release is not minified, so class names are kept.
+// source set only, and the offline build carries no HTTP client and no network library. Reads every
+// classes*.dex in the release APK and fails if a class in a forbidden package is defined there, if a
+// forbidden type is referenced anywhere (by any class, the libraries' included), if a class of the
+// app's own (codes.godwill) calls a forbidden network method, or if a required class, type or call is
+// missing. The required ones are the connected build's own network client, so the same check proves
+// it can tell the two builds apart, and that the call scan sees a call that is there. The DEX is
+// parsed directly (header, string, type, method and class tables, and each method's bytecode), so
+// this needs no SDK tool and runs offline. Release is not minified, so class names are kept. A
+// failing check deletes the APK it read, so a build that fails it leaves nothing to install.
 abstract class VerifyReleaseDexTask : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val apkFolder: DirectoryProperty
 
+    /** No class in these packages may be defined. */
     @get:Input
     abstract val forbiddenPackages: ListProperty<String>
+
+    /** No type whose descriptor starts with one of these may be referenced, such as "Ljava/net/HttpURLConnection;". */
+    @get:Input
+    abstract val forbiddenTypes: ListProperty<String>
+
+    /**
+     * No class of the app's own ([callerPrefix]) may call these, written "Ljava/net/URL;->openStream"
+     * (one method by name, every overload) or "Ljava/net/HttpURLConnection;->*" (any method of the class).
+     */
+    @get:Input
+    abstract val forbiddenCalls: ListProperty<String>
+
+    /** The classes whose calls are checked: the app's and the core's own. */
+    @get:Input
+    abstract val callerPrefix: Property<String>
+
+    /** Classes under these descriptor prefixes may make the forbidden calls: the connected build's network client. */
+    @get:Input
+    abstract val callersAllowed: ListProperty<String>
+
+    /** Each of these calls must be made by an allowed caller, so the scan is known to see calls. */
+    @get:Input
+    abstract val requiredCalls: ListProperty<String>
+
+    /** Each of these classes must be defined. */
+    @get:Input
+    abstract val requiredClasses: ListProperty<String>
+
+    /** Each of these types must be referenced. */
+    @get:Input
+    abstract val requiredTypes: ListProperty<String>
 
     @get:OutputFile
     abstract val report: RegularFileProperty
@@ -405,50 +666,238 @@ abstract class VerifyReleaseDexTask : DefaultTask() {
         val apks = apkFolder.get().asFile.walkTopDown().filter { it.isFile && it.extension == "apk" }.toList()
         if (apks.isEmpty()) throw GradleException("No release APK found to check.")
         val prefixes = forbiddenPackages.get().map { "L" + it.replace('.', '/') + "/" }
-        var classes = 0
-        val found = sortedSetOf<String>()
+        val defined = sortedSetOf<String>()
+        val referenced = sortedSetOf<String>()
+        val calls = sortedSetOf<String>() // "caller class|callee class->name"
         for (apk in apks) {
             ZipFile(apk).use { zip ->
                 for (entry in zip.entries().asSequence().filter { Regex("""classes\d*\.dex""").matches(it.name) }) {
-                    val names = definedClasses(zip.getInputStream(entry).use { it.readBytes() })
-                    classes += names.size
-                    found += names.filter { name -> prefixes.any { name.startsWith(it) } }
+                    val dex = DexReader(zip.getInputStream(entry).use { it.readBytes() })
+                    defined += dex.classes()
+                    referenced += dex.types()
+                    calls += dex.calls(callerPrefix.get())
                 }
             }
         }
-        if (classes == 0) throw GradleException("The release APK defines no classes; the DEX check read nothing.")
-        if (found.isNotEmpty()) {
-            throw GradleException("Preview code in the release DEX:\n" + found.joinToString("\n"))
+        if (defined.isEmpty()) ApkChecks.failAndDelete(apks, listOf("The release APK defines no classes; the DEX check read nothing."))
+        val problems = mutableListOf<String>()
+        defined.filter { name -> prefixes.any { name.startsWith(it) } }.forEach { problems += "defines forbidden class $it" }
+        referenced.filter { type -> forbiddenTypes.get().any { type.startsWith(it) } }.forEach { problems += "references forbidden type $it" }
+        fun matches(callee: String, rule: String) = if (rule.endsWith("->*")) callee.startsWith(rule.dropLast(1)) else callee == rule
+        val allowed = callersAllowed.get()
+        for (call in calls) {
+            val (caller, callee) = call.split('|', limit = 2)
+            if (allowed.any { caller.startsWith(it) }) continue
+            if (forbiddenCalls.get().any { matches(callee, it) }) problems += "$caller calls forbidden network method $callee"
         }
-        report.get().asFile.writeText("$classes classes checked, none in ${forbiddenPackages.get().joinToString(", ")}\n")
+        for (required in requiredCalls.get()) {
+            if (calls.none { call -> call.substringAfter('|') == required && allowed.any { call.startsWith(it) } }) {
+                problems += "no allowed class calls required method $required"
+            }
+        }
+        requiredClasses.get().map { "L" + it.replace('.', '/') + ";" }.filter { it !in defined }.forEach { problems += "does not define required class $it" }
+        requiredTypes.get().filter { it !in referenced }.forEach { problems += "does not reference required type $it" }
+        if (problems.isNotEmpty()) ApkChecks.failAndDelete(apks, listOf("Release DEX:") + problems)
+        report.get().asFile.writeText(
+            "${defined.size} classes, ${referenced.size} types and ${calls.size} calls from ${callerPrefix.get()} checked; " +
+                "none in ${forbiddenPackages.get().joinToString(", ")}; " +
+                "no type starting ${forbiddenTypes.get().joinToString(", ").ifEmpty { "(none listed)" }}; " +
+                "no call to ${forbiddenCalls.get().joinToString(", ")} outside ${allowed.joinToString(", ").ifEmpty { "(nowhere)" }}; " +
+                "required present: ${(requiredClasses.get() + requiredTypes.get() + requiredCalls.get()).joinToString(", ").ifEmpty { "(none listed)" }}\n",
+        )
+    }
+}
+
+object ApkChecks {
+    /** Deletes [apks], so a build that fails a check leaves nothing to install, then fails with [lines]. */
+    fun failAndDelete(apks: List<File>, lines: List<String>): Nothing {
+        apks.forEach { it.delete() }
+        throw GradleException(lines.joinToString("\n") + "\nThe APK was deleted.")
+    }
+}
+
+/**
+ * Reads what the release check needs from one DEX file (the format of
+ * source.android.com/docs/core/runtime/dex-format): the classes it defines, every type it
+ * references, and every method each class calls, by decoding each method's bytecode.
+ */
+class DexReader(private val dex: ByteArray) {
+    private val buffer = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN)
+
+    init {
+        if (dex.size < 0x70 || String(dex, 0, 4, Charsets.US_ASCII) != "dex\n") throw GradleException("Not a DEX file.")
     }
 
-    /** The descriptors of the classes a DEX file defines, such as "Lcodes/godwill/themis/MainActivity;". */
-    private fun definedClasses(dex: ByteArray): List<String> {
-        val buffer = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN)
-        if (dex.size < 0x70 || String(dex, 0, 4, Charsets.US_ASCII) != "dex\n") throw GradleException("Not a DEX file.")
-        val stringIdsOff = buffer.getInt(0x3C)
-        val typeIdsOff = buffer.getInt(0x44)
-        val classDefsSize = buffer.getInt(0x60)
-        val classDefsOff = buffer.getInt(0x64)
-        fun string(index: Int): String {
-            var at = buffer.getInt(stringIdsOff + 4 * index)
-            while (dex[at].toInt() and 0x80 != 0) at++ // the ULEB128 length
-            at++
-            val end = generateSequence(at) { it + 1 }.first { dex[it].toInt() == 0 }
-            return String(dex, at, end - at, Charsets.UTF_8) // descriptors are ASCII here
+    private val stringIdsOff = buffer.getInt(0x3C)
+    private val typeIdsSize = buffer.getInt(0x40)
+    private val typeIdsOff = buffer.getInt(0x44)
+    private val methodIdsSize = buffer.getInt(0x58)
+    private val methodIdsOff = buffer.getInt(0x5C)
+    private val classDefsSize = buffer.getInt(0x60)
+    private val classDefsOff = buffer.getInt(0x64)
+
+    private fun string(index: Int): String {
+        var at = buffer.getInt(stringIdsOff + 4 * index)
+        while (dex[at].toInt() and 0x80 != 0) at++ // the ULEB128 length
+        at++
+        var end = at
+        while (dex[end].toInt() != 0) end++
+        return String(dex, at, end - at, Charsets.UTF_8) // MUTF-8; descriptors and names checked here are ASCII
+    }
+
+    private fun type(index: Int): String = string(buffer.getInt(typeIdsOff + 4 * index))
+
+    /** "Ljava/net/URL;->openStream" for method [index]. */
+    private fun method(index: Int): String {
+        require(index in 0 until methodIdsSize) { "method index out of range" }
+        val at = methodIdsOff + 8 * index
+        val owner = type(buffer.getShort(at).toInt() and 0xFFFF)
+        return owner + "->" + string(buffer.getInt(at + 4))
+    }
+
+    fun classes(): List<String> = (0 until classDefsSize).map { i -> type(buffer.getInt(classDefsOff + 32 * i)) }
+
+    fun types(): List<String> = (0 until typeIdsSize).map(::type)
+
+    /** "caller|callee" for every invoke in a class whose descriptor starts with [callerPrefix]. */
+    fun calls(callerPrefix: String): Set<String> {
+        val out = HashSet<String>()
+        for (i in 0 until classDefsSize) {
+            val def = classDefsOff + 32 * i
+            val caller = type(buffer.getInt(def))
+            if (!caller.startsWith(callerPrefix)) continue
+            val dataOff = buffer.getInt(def + 24)
+            if (dataOff == 0) continue
+            for (codeOff in codeOffsets(dataOff)) {
+                for (callee in invokes(codeOff)) out += "$caller|${method(callee)}"
+            }
         }
-        return (0 until classDefsSize).map { i ->
-            val typeIndex = buffer.getInt(classDefsOff + 32 * i)
-            string(buffer.getInt(typeIdsOff + 4 * typeIndex))
+        return out
+    }
+
+    private var cursor = 0
+    private fun uleb(): Int {
+        var result = 0
+        var shift = 0
+        while (true) {
+            val b = dex[cursor++].toInt() and 0xFF
+            result = result or ((b and 0x7F) shl shift)
+            if (b and 0x80 == 0) return result
+            shift += 7
+        }
+    }
+
+    /** The code_item offsets of a class_data_item's methods. */
+    private fun codeOffsets(dataOff: Int): List<Int> {
+        cursor = dataOff
+        val staticFields = uleb()
+        val instanceFields = uleb()
+        val directMethods = uleb()
+        val virtualMethods = uleb()
+        repeat(2 * (staticFields + instanceFields)) { uleb() }
+        val out = ArrayList<Int>()
+        repeat(directMethods + virtualMethods) {
+            uleb() // method_idx_diff
+            uleb() // access_flags
+            val code = uleb()
+            if (code != 0) out += code
+        }
+        return out
+    }
+
+    /** The method indexes every invoke instruction of the code_item at [codeOff] names. */
+    private fun invokes(codeOff: Int): List<Int> {
+        val insnsSize = buffer.getInt(codeOff + 12)
+        val start = codeOff + 16
+        fun unit(at: Int): Int = buffer.getShort(start + 2 * at).toInt() and 0xFFFF
+        val out = ArrayList<Int>()
+        var pc = 0
+        while (pc < insnsSize) {
+            val first = unit(pc)
+            val op = first and 0xFF
+            val width = when {
+                first == 0x0100 -> 4 + 2 * unit(pc + 1) // packed-switch-payload
+                first == 0x0200 -> 2 + 4 * unit(pc + 1) // sparse-switch-payload
+                first == 0x0300 -> { // fill-array-data-payload
+                    val elementWidth = unit(pc + 1)
+                    val size = unit(pc + 2).toLong() or (unit(pc + 3).toLong() shl 16)
+                    4 + ((size * elementWidth + 1) / 2).toInt()
+                }
+                else -> DEX_WIDTHS[op]
+            }
+            // invoke-virtual/super/direct/static/interface (and /range), invoke-polymorphic: the method index is the second unit.
+            if (op in 0x6E..0x72 || op in 0x74..0x78 || op == 0xFA || op == 0xFB) out += unit(pc + 1)
+            pc += width
+        }
+        return out
+    }
+
+    private companion object {
+        /** Each opcode's length in 16-bit code units, by instruction format. Unused opcodes are one unit. */
+        val DEX_WIDTHS = IntArray(256) { 1 }.also { w ->
+            fun set(range: IntRange, n: Int) = range.forEach { w[it] = n }
+            set(0x02..0x02, 2); set(0x03..0x03, 3); set(0x05..0x05, 2); set(0x06..0x06, 3)
+            set(0x08..0x08, 2); set(0x09..0x09, 3)
+            set(0x13..0x13, 2); set(0x14..0x14, 3); set(0x15..0x16, 2); set(0x17..0x17, 3)
+            set(0x18..0x18, 5); set(0x19..0x1A, 2); set(0x1B..0x1B, 3); set(0x1C..0x1C, 2)
+            set(0x1F..0x20, 2); set(0x22..0x23, 2); set(0x24..0x26, 3)
+            set(0x29..0x29, 2); set(0x2A..0x2C, 3); set(0x2D..0x3D, 2)
+            set(0x44..0x6D, 2); set(0x6E..0x72, 3); set(0x74..0x78, 3)
+            set(0x90..0xAF, 2); set(0xD0..0xE2, 2)
+            set(0xFA..0xFB, 4); set(0xFC..0xFD, 3); set(0xFE..0xFF, 2)
         }
     }
 }
 
+/** The connected build's network client: the offline build must not define it, and the connected build must. */
+val networkClientClass = "codes.godwill.themis.digest.net.AnthropicDigestClient"
+
+/**
+ * Network methods the app's own classes must not call in the offline build, and outside the
+ * digest's network package (codes.godwill.themis.digest.net) in the connected build. The types
+ * above already keep URLConnection, HttpURLConnection and javax.net.ssl out of the offline build;
+ * these close the ways round that which reference none of them (URL.openStream, a plain socket,
+ * a web view, the download manager).
+ */
+val networkCalls = listOf(
+    "Ljava/net/URL;->openConnection",
+    "Ljava/net/URL;->openStream",
+    "Ljava/net/URL;->getContent",
+    "Ljava/net/Socket;-><init>",
+    "Ljava/net/Socket;->connect",
+    "Ljava/net/DatagramSocket;-><init>",
+    "Ljava/net/DatagramSocket;->connect",
+    "Ljava/net/MulticastSocket;-><init>",
+    "Ljava/nio/channels/SocketChannel;->open",
+    "Ljava/nio/channels/DatagramChannel;->open",
+    "Ljavax/net/SocketFactory;->createSocket",
+    "Ljava/net/URLConnection;->*",
+    "Ljava/net/HttpURLConnection;->*",
+    "Ljava/net/JarURLConnection;->*",
+    "Ljavax/net/ssl/HttpsURLConnection;->*",
+    "Landroid/webkit/WebView;->loadUrl",
+    "Landroid/webkit/WebView;->postUrl",
+    "Landroid/app/DownloadManager;->enqueue",
+)
+
+/** The connected build's network package: the only classes of the app's own that may make the calls above. */
+val networkPackagePrefix = "Lcodes/godwill/themis/digest/net/"
+
+/** Network types the offline build must never reference, and libraries no build may carry (both have their own loggers). */
+val networkTypes = listOf(
+    "Ljava/net/URLConnection;",
+    "Ljava/net/HttpURLConnection;",
+    "Ljavax/net/ssl/",
+    "Landroid/net/http/",
+    "Lorg/apache/http/",
+)
+val networkLibraries = listOf("Lokhttp3/", "Lretrofit2/", "Lio/ktor/", "Lcom/anthropic/")
+
 /*
  * The exact permissions each build may ask for. The app asks for the two SMS ones itself (the
  * release build only) and for POST_NOTIFICATIONS (both builds). The rest come from WorkManager, which runs the scans; why each is there
- * is written in src/main/AndroidManifest.xml. None of them lets the app send data anywhere.
+ * is written in src/main/AndroidManifest.xml. None of them lets the app send data anywhere. The
+ * connected build alone adds INTERNET (below); the offline build must not have it.
  */
 val workManagerPermissions = listOf(
     "android.permission.ACCESS_NETWORK_STATE",
@@ -473,11 +922,17 @@ val notificationPermissions = listOf("android.permission.POST_NOTIFICATIONS")
  * framework prompt, and minSdk is 31.
  */
 val biometricPermissions = listOf("android.permission.USE_BIOMETRIC")
+/*
+ * The connected build only (phase 9): sends the digest payload the owner has seen and approved
+ * to api.anthropic.com, the one host its network security config trusts. Reviewed here.
+ */
+val internetPermission = "android.permission.INTERNET"
 
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val isDebug = variant.buildType == "debug"
+        val isConnected = variant.flavorName == "connected"
         val verify = tasks.register<VerifyMergedManifestTask>("verify${name}MergedManifest") {
             group = "verification"
             description = "Reads the final merged manifest of the ${variant.name} build and checks its permissions."
@@ -490,11 +945,31 @@ androidComponents {
             allowedPermissions.addAll(biometricPermissions)
             allowedPermissions.add(ownReceiverPermission)
             if (!isDebug) allowedPermissions.addAll(smsPermissions)
+            // Only the connected build may open a socket, and only for the digest the owner sends.
+            if (isConnected) allowedPermissions.add(internetPermission)
             mayBeDebuggable.set(isDebug)
+            requiresNetworkConfig.set(isConnected)
             report.set(layout.buildDirectory.file("reports/verify${name}MergedManifest.txt"))
         }
-        tasks.matching { it.name == "assemble$name" || it.name == "test${name}UnitTest" || it.name == "check" }
+        // Packaging waits for the manifest check, so a manifest that fails it is never packaged at all.
+        tasks.matching { it.name in setOf("assemble$name", "test${name}UnitTest", "check", "package$name", "install$name", "bundle$name") }
             .configureEach { dependsOn(verify) }
+        // The APK checks below delete an APK that fails them. AGP's packaging would then still count
+        // as up to date, leaving no APK until a clean build, so it is out of date whenever its APK is gone.
+        tasks.matching { it.name == "package$name" }.configureEach {
+            outputs.upToDateWhen { task -> task.outputs.files.asFileTree.matching { include("**/*.apk") }.files.isNotEmpty() }
+        }
+
+        if (isConnected) {
+            val nsc = tasks.register<VerifyNetworkSecurityConfigTask>("verify${name}NetworkSecurityConfig") {
+                group = "verification"
+                description = "Reads the network security config packaged in the ${variant.name} APK and checks it allows TLS to api.anthropic.com only."
+                apkFolder.set(variant.artifacts.get(SingleArtifact.APK))
+                report.set(layout.buildDirectory.file("reports/verify${name}NetworkSecurityConfig.txt"))
+            }
+            tasks.matching { it.name in setOf("assemble$name", "test${name}UnitTest", "check", "install$name", "bundle$name") }
+                .configureEach { dependsOn(nsc) }
+        }
 
         if (!isDebug) {
             val buildConfig = tasks.register<VerifyBuildConfigTask>("verify${name}BuildConfig") {
@@ -509,13 +984,30 @@ androidComponents {
 
             val dex = tasks.register<VerifyReleaseDexTask>("verify${name}Dex") {
                 group = "verification"
-                description = "Fails if preview code is in the ${variant.name} DEX."
+                description = "Fails if the ${variant.name} DEX holds preview code, or code it must not have."
                 apkFolder.set(variant.artifacts.get(SingleArtifact.APK))
-                forbiddenPackages.set(listOf("codes.godwill.themis.ui.preview"))
+                forbiddenCalls.set(networkCalls)
+                callerPrefix.set("Lcodes/godwill/")
+                if (isConnected) {
+                    forbiddenPackages.set(listOf("codes.godwill.themis.ui.preview"))
+                    forbiddenTypes.set(networkLibraries)
+                    callersAllowed.set(listOf(networkPackagePrefix))
+                    requiredCalls.set(listOf("Ljava/net/URL;->openConnection"))
+                    requiredClasses.set(listOf(networkClientClass))
+                    requiredTypes.set(listOf("Ljavax/net/ssl/HttpsURLConnection;"))
+                } else {
+                    forbiddenPackages.set(listOf("codes.godwill.themis.ui.preview", "codes.godwill.themis.digest.net"))
+                    forbiddenTypes.set(networkTypes + networkLibraries)
+                    callersAllowed.set(emptyList())
+                    requiredCalls.set(emptyList())
+                    requiredClasses.set(emptyList())
+                    requiredTypes.set(emptyList())
+                }
                 report.set(layout.buildDirectory.file("reports/verify${name}Dex.txt"))
             }
-            tasks.matching { it.name == "assemble$name" }.configureEach { finalizedBy(dex) }
-            tasks.matching { it.name == "check" }.configureEach { dependsOn(dex) }
+            // Nothing that builds, installs or bundles this variant gets past a failing check.
+            tasks.matching { it.name in setOf("assemble$name", "install$name", "bundle$name", "check") }
+                .configureEach { dependsOn(dex) }
         }
     }
 }

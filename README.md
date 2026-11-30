@@ -104,6 +104,26 @@ The release build is signed, not debuggable, blocks screenshots and the recent-a
 
 **App lock.** On by default in the release build (off in the debug build), and optional in Settings. Themis asks for a strong biometric (the fingerprint sensor) or the phone's own PIN, pattern or password through Android's BiometricPrompt, on every cold start and when it comes back after time in the background: as soon as it leaves, after a minute (the default) or after five minutes. Time away is measured on the phone's monotonic clock, so changing the clock moves nothing, and folding or unfolding is not leaving. A notification tap waits behind the lock and opens once unlocked, even if Android ends the app in the background meanwhile (the tap is kept in the activity's saved state as its opaque token). While the lock is on, notifications show no more than the locked app does, unlocked phone included: a prompt says only "A payment to label", with no amount, no name and no category buttons (a tap opens the picker behind the lock), and the weekly summary only that it is ready. Turning the lock on or off posts the prompts on show again in the new form. The notification-permission question is drawn inside the app, so it never shows over the lock. If the system's prompt cannot open (it fails within a second, three times in a row), the lock screen also offers the screen lock's own confirmation, so the owner is never locked out. A phone with no screen lock at all is never locked (the app cannot lock better than the phone, and must never lock its owner out): Themis says so once, and Settings keeps saying so with a button to set one. The release build's default is checked by the build.
 
+### Connected build (optional AI digest)
+
+Themis comes in two builds from one source tree, with the same application ID and signing key, so either installs over the other and keeps every label:
+
+- **offline**, the default: no HTTP client and no network library; the barrier is the missing `INTERNET` permission, enforced by the merged-manifest check. The build also reads the offline release APK's DEX and fails if any class references `URLConnection`, `HttpURLConnection`, `javax.net.ssl`, OkHttp, Retrofit, Ktor or the Anthropic SDK, if any of the app's own classes calls a network method that needs none of those types (`URL.openConnection`, `openStream` or `getContent`, a `Socket` or `DatagramSocket`, a `WebView`'s `loadUrl`, `DownloadManager.enqueue`), or if the connected build's client is in it. On its first start it deletes, once, anything the connected build left on the phone: the encrypted key and its keystore key, the last digest and the model choice.
+- **connected**: the same app plus a digest written by Claude, through the owner's own Anthropic API key. The build checks it asks for exactly the offline build's permissions plus `INTERNET`, names `@xml/network_security_config`, does not allow cleartext, carries no network library, and makes network calls from the digest's network package only. It also reads the network security config packaged in the APK and fails unless it refuses cleartext, trusts no certificate authority for any host but `api.anthropic.com` (not its subdomains), trusts only the system's authorities for that one, and has no debug overrides and no user-added certificates.
+
+A build that fails any of these checks is not packaged, or its APK is deleted, and `install` and `bundle` run the same checks first.
+
+**What leaves the phone.** Only when you open Settings, AI digest, prepare a digest and tap **Send** on the "What will be sent" screen, which shows the whole request first: every key and value, readably, every header (the key masked), and on demand the exact text, with where it goes (api.anthropic.com), the model, its size and its price, about and at most. The "at most" figure is a true ceiling: one token per byte of the request plus an allowance for the API's framing, and the full output cap. A preview more than 10 minutes old, or from another month, is refused at Send, and leaving the page drops it. The request holds the fixed instructions and the phase 9 payload: totals, shares and changes for the built-in categories, fee totals, counts of warnings, the month and the day of the week, every amount rounded to the nearest 10 shillings, with businesses and people as stand-ins (M1, P1). Names of well-known businesses are sent only if you turn that on for that digest (off every time). Never sent: people's names, phone numbers, balances, account numbers, transaction IDs, card locations, your notes and category names, message text. The model writes text with placeholders only; a reply with a figure of its own is refused, and the figures you read are the app's own, filled in on the phone. Only the checked, filled observations are kept on the phone (no raw reply), with a Clear button.
+
+**The call.** Anthropic Messages API, non-streaming, `max_tokens` 2048, effort `low`, the reply constrained to `{"observations": [...]}`, a 15-second connect and 60-second read timeout, the user agent set to `Themis` (not the platform's, which names the phone) and no compression, at most one retry (after a short wait) for a rate limit, an overload or a server error, never for a timeout or a spend limit. A timeout may still have been answered and billed, so the app says so and offers a fresh preview rather than a resend. The default model is Claude Haiku 5.5, the cheapest ($0.10 in and $0.50 out per million tokens, so a digest costs well under a US cent); Settings can switch to Claude Sonnet 5.5 or Claude Opus 5.5. The call uses the platform's own HTTPS (`HttpsURLConnection`) with no library, because the Java SDK carries its own request logger. The network security config trusts no certificate authority for any host except api.anthropic.com, and allows no cleartext.
+
+**The key.** Pasted once in the digest's settings, checked for the `sk-ant-` shape, encrypted with an AES-256-GCM key held in the Android Keystore (StrongBox where available, the ordinary keystore if StrongBox fails; usable only while the phone is unlocked on Android 15 and later), and stored in no-backup storage, which backup and device transfer never copy. It is never shown again (only "Key saved", with Replace and Remove), never logged, and never in saved state. If the clipboard still holds the key once it is saved, the app clears it. A key that can never be decrypted again is deleted and asked for anew; a keystore that is only busy leaves it in place. **Remove** deletes the file and the keystore key at once; uninstalling the app does the same. Set a monthly spend limit for the key at console.anthropic.com, and revoke the key there if the phone is lost.
+
+```sh
+./gradlew :app:assembleConnectedRelease
+adb install -r app/build/outputs/apk/connected/release/app-connected-release.apk
+```
+
 ### Installing the release build on a phone over USB
 
 1. On the phone, turn on Developer options (Settings, About phone, tap Build number seven times), then turn on USB debugging. Connect the phone and accept the computer's key.
@@ -112,9 +132,9 @@ The release build is signed, not debuggable, blocks screenshots and the recent-a
    ```sh
    source scripts/env.sh
    export THEMIS_KEYSTORE_PROPERTIES=/path/to/signing.properties   # or -PTHEMIS_KEYSTORE_PROPERTIES=...
-   ./gradlew :app:assembleRelease
+   ./gradlew :app:assembleOfflineRelease                           # or assembleConnectedRelease, below
    adb devices                                                     # the phone is listed as "device"
-   adb install -r app/build/outputs/apk/release/app-release.apk
+   adb install -r app/build/outputs/apk/offline/release/app-offline-release.apk
    ```
 
 3. `-r` keeps the app's data across updates. Always sign with the same key: a different key forces an uninstall, which erases every label.
@@ -125,7 +145,7 @@ The release build is signed, not debuggable, blocks screenshots and the recent-a
 - **Money is integer minor units.** No floating point anywhere. Currency is part of the type.
 - **Stable identity.** Messages are keyed by a keyed HMAC of sender, timestamps and text. Labels and corrections attach to keys, so they survive rescans and parser upgrades.
 - **Append-only inputs, recomputable views.** Messages and user edits are only ever added. Events carry a parser version; transactions, links and gaps are always rebuilt from them.
-- **Private by construction.** Every type that holds message text or parsed values overrides `toString()`. Parser failures are reduced to an error class name. Nothing is logged. The app ships without the `INTERNET` permission.
+- **Private by construction.** Every type that holds message text or parsed values overrides `toString()`. Parser failures are reduced to an error class name. Nothing is logged. The default (offline) build ships without the `INTERNET` permission; only the optional connected build has it.
 - **Fail closed.** Safety checks that cannot complete refuse the operation rather than pass it.
 
 ## Repository layout
@@ -148,8 +168,8 @@ Requires macOS or Linux. The toolchain is self-contained and installs nothing sy
 source scripts/env.sh        # also points Git at the safety hooks
 
 ./gradlew :core:test         # domain tests
-./gradlew :app:assembleDebug # debug build, separate .dev application ID
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleOfflineDebug # debug build, separate .dev application ID
+adb install -r app/build/outputs/apk/offline/debug/app-offline-debug.apk
 ```
 
 ## Testing
@@ -198,7 +218,7 @@ Real financial data is handled as a hazard, not a convenience.
 | 6 | Categories and the "what was this for?" prompt | Built, device checks pending |
 | 7 | Insights | Built, device checks pending |
 | 8 | Bank statement reconciliation | |
-| 9 | Optional AI digest, bring your own key | |
+| 9 | Optional AI digest, bring your own key | Built in the connected build, device checks pending |
 | 10 | Hardening | Built, device checks pending |
 
 ## Non-goals
