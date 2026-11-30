@@ -81,7 +81,7 @@ flowchart LR
     G -->|edits, append-only| C
 ```
 
-- **Reading.** A scan runs on first run, after SMS access is granted, on every app open, soon after each new SMS (the receiver never reads the message; it schedules the same query a few seconds later, and a second check about a minute after that in case the SMS app stores the message late), and once a day. Scans are idempotent: a message is stored once by its key, never deleted, and re-read only when its parser is newer.
+- **Reading.** A scan runs on first run, after SMS access is granted, on every app open, soon after each new SMS (the receiver never reads the message; it schedules the same query a few seconds later, and a second check about a minute after that in case the SMS app stores the message late), and once a day. Scans are idempotent: a message is stored once by its key, never deleted, and re-read only when its parser is newer. The one exception is restoring a label backup on a fresh install, which replaces the messages of the first scan, all still in the inbox, by reading them again under the backup's key.
 - **Storing.** Messages are kept as keys and metadata, never text. The ledger tables are derived and rebuilt from the stored events on every scan. The owner's edits live in their own append-only tables, keyed by stable transaction, gap and review IDs.
 - **Owner decisions.** Every rebuild passes the edits that are decisions (confirmed or rejected transfer pairs and refund links, transfers marked by hand, gap reasons) to the engine as `OwnerDecisions`, so an answer changes how entries count and survives every rescan.
 - **Figures.** Every number on screen is a figure from the engine's `totals(ledger, month)`, and tapping it lists exactly the entries the engine lists behind it.
@@ -92,6 +92,11 @@ flowchart LR
 | Month | Money out first, then money in and fees, then everything kept out of in and out (transfers each way, probable transfers, money on its way, refunds, loans, unexplained balance change, other currencies), how each account was checked, and the month's transactions by day. Every figure opens its transactions. |
 | Transaction | Amount, how it counts, the other side of a transfer or the payment a refund undoes, the message types it was built from (never their text), and the owner's label. |
 | Review | Unread messages, probable and one-sided transfers, guessed refund links, balance gaps, holds that never settled, notices with no alert, and messages that disagree, each with one primary answer. A message's text is read live from the inbox when asked for, and never stored. |
+| What was this for? | A sheet over any screen, also opened by a prompt notification: the three likeliest categories as one-tap answers, a short note, the whole two-level list with search, and for a person "always this" or "ask each time" (starting from the answer given before). |
+| Insights | The observations that changed most this month first, then the twelve questions (where it goes, what changed, what stands out, what repeats, habits, timing, people, fees, wallet funding, purposes, places, completeness), with charts drawn to scale. Every figure opens the entries behind it, which add up to it; a thin comparison says how many days it rests on. |
+| First-run | Past spending without a category, grouped by merchant and person, biggest first, with how much of the spending is labelled and how many more groups reach 90%. One tap labels a whole group. |
+| Unlabelled | Spending the app would have asked about, newest first, for when notifications are off or a prompt was ignored. |
+| Settings | From the month's ⋮ menu: whether the app may ask (with a button to allow notifications), quiet hours, the weekly summary (off until turned on), and backing up and restoring labels with a passphrase. |
 
 The release build is signed, not debuggable, blocks screenshots and the recent-apps preview, and asks for SMS access. The debug build (`.dev`) is a separate app that never asks for SMS access and allows screenshots.
 
@@ -172,6 +177,8 @@ Real financial data is handled as a hazard, not a convenience.
 - `pre-commit` audits exactly what is staged and runs the test suite. `commit-msg` audits the message. `pre-push` audits every added line, file name, message and author in the commits being pushed, plus the full tree at each tip.
 - Every blob is decoded as UTF-8 or either UTF-16 byte order; anything that does not read as text fails the audit, and allowed images must carry valid image headers.
 - App data is excluded from cloud backup, device-to-device transfer and transfer to iOS, verified on the target device with `bmgr`.
+- The label backup is a file the owner saves where they choose. The backup holds your labels and the key that identifies your messages, encrypted with your passphrase (AES-256-GCM, key stretched with PBKDF2-HMAC-SHA256 at 600,000 rounds, OWASP's figure for SHA-256; files with fewer rounds, or more than 2,000,000, are refused). It never holds message text, amounts or balances, but it does hold the names, phone numbers and provider transaction IDs that the labels' keys and merchant and person IDs are made of. The key is what lets labels on card alerts match again after a reinstall: restoring on a fresh install adopts it and reads the inbox again, and an install that already has labels of its own refuses the file rather than mix two keys. Restoring never overrides a newer label: an answer changed after the backup was made stays.
+- Notifications show nothing on the lock screen: a "what was this for?" prompt is hidden there entirely, and the weekly summary shows only its title. Both stay on the phone and are never bridged to a watch.
 - Test fixtures are synthetic: real message templates with every value replaced. Phone numbers in fixtures come from a reserved range.
 
 ## Roadmap
@@ -184,8 +191,8 @@ Real financial data is handled as a hazard, not a convenience.
 | 3 | Parsers for Airtel Money, Absa, PesaLink and Kenya Power | Done |
 | 4 | Merge, match, pair and reconcile | Done, except statement reconciliation (needs a statement) and gap reason codes (owner review) |
 | 5 | App foundation: ingestion, storage, review | Built, device checks pending |
-| 6 | Categories and the "what was this for?" prompt | |
-| 7 | Insights | |
+| 6 | Categories and the "what was this for?" prompt | Built, device checks pending |
+| 7 | Insights | Built, device checks pending |
 | 8 | Bank statement reconciliation | |
 | 9 | Optional AI digest, bring your own key | |
 | 10 | Hardening | |

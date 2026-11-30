@@ -34,12 +34,34 @@ import codes.godwill.themis.ingest.Ingestor
 import codes.godwill.themis.ingest.ScanResult
 import codes.godwill.themis.ingest.ScanTrigger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.CategoryResult
+import codes.godwill.themis.core.categories.CounterpartyId
+import codes.godwill.themis.core.categories.FirstRunGroup
+import codes.godwill.themis.core.categories.FirstRunPlan
+import codes.godwill.themis.core.categories.PersonMode
+import codes.godwill.themis.core.insights.AllInsights
+import codes.godwill.themis.core.insights.Insight
+import codes.godwill.themis.core.insights.InsightValue
+import codes.godwill.themis.core.insights.headline
+import android.content.ContentResolver
+import android.net.Uri
+import codes.godwill.themis.export.ExportResult
+import codes.godwill.themis.export.ImportResult
+import codes.godwill.themis.export.LabelBackup
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.YearMonth
 
 // ---- What the UI sees ----------------------------------------------------------------------------
@@ -143,7 +165,23 @@ class LedgerRepository(
     private val inbox: Inbox,
     private val identityStore: OwnIdentityStore,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The owner's categories, prompts and the insights built on them. */
+    val categories: CategoryStore = CategoryStore(db, clock),
+    /** Where a notification asked the app to go. */
+    val deepLinks: DeepLinks = DeepLinks(),
+    /** Called with the entries an answer labelled, so their notifications go away. Must not throw. */
+    private val onLabelled: suspend (Collection<TransactionKey>) -> Unit = {},
+    /** Quiet hours and the weekly summary; null where notifications are not wired (some tests). */
+    val notifications: NotificationControls? = null,
+    /** Takes away the notifications with these ids. Must not throw. */
+    private val cancelNotifications: suspend (Collection<Int>) -> Unit = {},
+    /** Takes away every prompt on show. Must not throw. */
+    private val cancelAllPrompts: () -> Unit = {},
+    /** Where shared flows run while collected. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    private val backup = LabelBackup(db, ingestor, clock, cancelAllPrompts = cancelAllPrompts)
+
     // ---- Reading -------------------------------------------------------------------------------
 
     /** Entries whose time falls in [month], with months beginning and ending in Nairobi time, in time order. */
@@ -318,6 +356,156 @@ class LedgerRepository(
      */
     suspend fun dismissReview(reviewId: String, dismissed: Boolean = true) =
         db.edits().insert(ReviewDismissalEditRow(reviewId = reviewId, dismissed = dismissed, madeAtMs = clock()))
+
+    // ---- Categories (phase 6) -------------------------------------------------------------------------
+
+    /** What [key]'s entry means now: its category (or null), the rule that decided it, who it was with, and three suggestions. */
+    fun categoryFor(key: TransactionKey): Flow<CategoryResult> = categories.categoryFor(key)
+
+    /** The "always this?" mode already chosen for the person [key]'s entry was with; null for a first answer or no person. */
+    fun personModeFor(key: TransactionKey): Flow<PersonMode?> = categories.personModeFor(key)
+
+    /** The category of every entry in [month] (Nairobi time), by its current key; null where the app would ask. */
+    fun monthCategories(month: YearMonth): Flow<Map<TransactionKey, CategoryId?>> = categories.monthCategories(month)
+
+    /**
+     * The owner's answer for [key]'s entry. Stored as the right memory: for a merchant, an answer
+     * for that merchant (applied to every entry with it, past and future); for a person, an answer
+     * for that person in this direction with [personMode] ("always this" stores the category,
+     * "ask each time" labels this entry only); for an entry that names nobody, this entry only.
+     * [personMode] null keeps the mode already chosen for the person, or "always this" for a
+     * first answer. Every answer also counts towards the counterparty's suggestions. A non-blank
+     * [note] is saved with the entry. Categories are not an engine input, so no ledger rebuild is
+     * needed: every category flow updates at once. Does nothing when no entry has [key].
+     */
+    suspend fun answerCategory(key: TransactionKey, category: CategoryId, personMode: PersonMode?, note: String?) {
+        answerCategory(key, category, personMode, note, PersonMode.ALWAYS_THIS)
+    }
+
+    /** As [answerCategory], with [personDefault] as a person's mode when neither the caller nor the memory gives one. */
+    internal suspend fun answerCategory(
+        key: TransactionKey,
+        category: CategoryId,
+        personMode: PersonMode?,
+        note: String?,
+        personDefault: PersonMode,
+    ): Boolean {
+        val entry = db.withTransaction { db.ledger().entryNow(key.value) }?.toEntry() ?: return false
+        categories.answer(entry, category, personMode, note, personDefault)
+        onLabelled(listOf(entry.key) + entry.aliases)
+        return true
+    }
+
+    /** The first-run pass: uncategorised spending grouped by merchant and person, biggest first. */
+    fun firstRun(): Flow<FirstRunPlan> = categories.firstRun()
+
+    /** The opaque id of a first-run group, for [answerGroup]; available once [firstRun] has emitted. */
+    fun groupIdOf(group: FirstRunGroup): String? = categories.groupIdOf(group.counterparty)
+
+    /** Who a counterparty is, by the name its latest entry printed; available once a category flow has read the ledger. */
+    fun counterpartyName(counterparty: CounterpartyId): String? = categories.nameOf(counterparty)
+
+    /**
+     * Labels the whole first-run group [groupId] (see [groupIdOf]) with [category]: a merchant
+     * answer, or a person answer with [personMode] (null is "always this"). Returns false when no
+     * group has that id any more (it was labelled meanwhile).
+     */
+    suspend fun answerGroup(groupId: String, category: CategoryId, personMode: PersonMode?): Boolean {
+        val labelled = categories.answerGroup(groupId, category, personMode)
+        if (labelled.isNotEmpty()) onLabelled(labelled)
+        return labelled.isNotEmpty()
+    }
+
+    /** Every insight for [month]: as of now while the month runs, as of its last moment once it has ended. */
+    fun insights(month: YearMonth): Flow<AllInsights> = monthInsights(month).map { it.all }
+
+    /** The handful of observations that changed most in [month], from the same computation as [insights]. */
+    fun headline(month: YearMonth): Flow<List<Insight>> = monthInsights(month).map { it.headline }
+
+    private class MonthInsights(val all: AllInsights, val headline: List<Insight>) {
+        override fun toString(): String = "MonthInsights(hidden)"
+    }
+
+    private val shared = ConcurrentHashMap<YearMonth, Flow<MonthInsights>>()
+
+    /**
+     * One computation per change for [month], however many collect it: the screens collect the
+     * insights and the headline together, and both come from this one emission. Shared only while
+     * someone collects; when the last collector stops, the computation stops and its last value is
+     * dropped, so a later collector never starts from a stale one.
+     */
+    private fun monthInsights(month: YearMonth): Flow<MonthInsights> = shared.getOrPut(month) {
+        categories.insights(month)
+            .map { all -> MonthInsights(all, headline(all, all.asOfMs)) }
+            .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), replay = 1)
+    }
+
+    /**
+     * The name to show for an insight's subject: a category's name, or a merchant's or person's
+     * name as printed. Null for an id nobody has (or before any insight flow has read the ledger).
+     */
+    fun subjectName(subject: InsightValue.Subject): String? = categories.subjectName(subject)
+
+    /** Entries waiting for a label, newest first: prompted, held, or collected while notifications were off. */
+    fun unlabelled(): Flow<List<TransactionKey>> = categories.unlabelled()
+
+    /** The entry a notification's opaque token stands for, or null. */
+    suspend fun resolveLabelToken(token: String): TransactionKey? = categories.resolveToken(token)
+
+    /**
+     * The entry a prompt's "Other…" or body tap should open, or null when there is none any more.
+     * A prompt that stands for nothing (an unknown token, or an entry no longer in the ledger) is
+     * taken away rather than left on show; [notificationId] is the notification's own id.
+     */
+    suspend fun labelTarget(token: String, notificationId: Int?): TransactionKey? {
+        val key = categories.resolveToken(token)
+        if (key != null && db.withTransaction { db.ledger().entryNow(key.value) } != null) return key
+        dropPrompt(key, notificationId)
+        return null
+    }
+
+    /**
+     * A category button on a prompt: answers its entry (see [answerCategory]) and returns true.
+     * When the token stands for nothing or its entry is gone, takes the notification away and
+     * returns false, so a button never does nothing.
+     */
+    internal suspend fun answerPrompt(token: String, category: CategoryId, notificationId: Int?, personDefault: PersonMode): Boolean {
+        val key = categories.resolveToken(token)
+        val answered = key != null && try {
+            answerCategory(key, category, personMode = null, note = null, personDefault = personDefault)
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        if (!answered) dropPrompt(key, notificationId)
+        return answered
+    }
+
+    private suspend fun dropPrompt(key: TransactionKey?, notificationId: Int?) {
+        key?.let { onLabelled(listOf(it)) }
+        notificationId?.let { cancelNotifications(listOf(it)) }
+    }
+
+    // ---- Label backup (phase 6) ---------------------------------------------------------------------
+
+    /**
+     * Writes every owner edit, the category memory and the message-key secret to [out], encrypted
+     * with [passphrase] (cleared afterwards). Never message text. See [LabelBackup] for why the
+     * secret is included.
+     */
+    suspend fun exportLabels(out: OutputStream, passphrase: CharArray): ExportResult = backup.export(out, passphrase)
+
+    /**
+     * Reads a file made by [exportLabels] and merges it, then rebuilds; on a fresh install it also
+     * adopts the file's message-key secret and reads the inbox again. Nothing is written unless
+     * the whole file checks out and the install can take it (see [ImportResult.DifferentInstall]).
+     */
+    suspend fun importLabels(input: InputStream, passphrase: CharArray): ImportResult = backup.import(input, passphrase)
+
+    /** As [exportLabels], to a document the owner chose with the system's file picker. */
+    suspend fun exportLabelsTo(resolver: ContentResolver, uri: Uri, passphrase: CharArray): ExportResult = backup.exportTo(resolver, uri, passphrase)
+
+    /** As [importLabels], from a document the owner chose with the system's file picker. */
+    suspend fun importLabelsFrom(resolver: ContentResolver, uri: Uri, passphrase: CharArray): ImportResult = backup.importFrom(resolver, uri, passphrase)
 
     // ---- Edit resolution -------------------------------------------------------------------------
 

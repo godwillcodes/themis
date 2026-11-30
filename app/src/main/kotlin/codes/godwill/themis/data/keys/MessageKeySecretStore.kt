@@ -27,6 +27,34 @@ fun interface SecretSource {
     fun secret(): ByteArray
 }
 
+/**
+ * A [SecretSource] whose secret can be set to one restored from the owner's label backup. Only
+ * [codes.godwill.themis.ingest.Ingestor] changes it, and only when no stored message would be
+ * lost or mixed with keys made by another secret.
+ *
+ * The change is in two steps so that a crash never leaves the secret and the database
+ * disagreeing: [stage] saves the new secret beside the current one, the database records the new
+ * secret's fingerprint in a transaction, and only then [promote] makes it current. On the next
+ * start a staged secret whose fingerprint the database holds is promoted, and any other is
+ * discarded (see Ingestor), so whichever step a crash interrupts, the two agree again.
+ */
+interface ReplaceableSecret : SecretSource {
+    /** Saves [secret] as the secret from now on ([stage] then [promote]). Throws [KeySecretUnavailable]; the old one then stays. */
+    fun replace(secret: ByteArray)
+
+    /** Saves [secret], wrapped, beside the current secret, which stays in use. Replaces an earlier staged one. Throws [KeySecretUnavailable]. */
+    fun stage(secret: ByteArray)
+
+    /** The fingerprint of the staged secret; null when none is staged. A staged secret that cannot be read is discarded. */
+    fun stagedFingerprint(): String?
+
+    /** Makes the staged secret the current one, in one rename. Throws [KeySecretUnavailable] when there is none or it cannot be read. */
+    fun promote()
+
+    /** Forgets the staged secret, if any. */
+    fun discardStaged()
+}
+
 /** Encrypts and decrypts a small secret with a key that never leaves secure hardware. */
 interface SecretWrapper {
     class Wrapped(val iv: ByteArray, val ciphertext: ByteArray)
@@ -49,7 +77,7 @@ class MessageKeySecretStore(
     val file: File,
     private val wrapper: SecretWrapper,
     private val random: SecureRandom = SecureRandom(),
-) : SecretSource {
+) : ReplaceableSecret {
 
     @Volatile private var cached: ByteArray? = null
 
@@ -75,9 +103,9 @@ class MessageKeySecretStore(
         return secret.copyOf()
     }
 
-    private fun read(): ByteArray {
+    private fun read(from: File = file): ByteArray {
         val wrapped = try {
-            DataInputStream(file.inputStream().buffered()).use { input ->
+            DataInputStream(from.inputStream().buffered()).use { input ->
                 val magic = ByteArray(MAGIC.size).also { input.readFully(it) }
                 if (!magic.contentEquals(MAGIC)) throw KeySecretUnavailable("unrecognised file")
                 val iv = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
@@ -99,11 +127,65 @@ class MessageKeySecretStore(
         return secret
     }
 
-    private fun create(): ByteArray {
-        val secret = ByteArray(SECRET_BYTES).also { random.nextBytes(it) }
+    private fun create(): ByteArray = ByteArray(SECRET_BYTES).also { random.nextBytes(it) }.also(::save)
+
+    /** Where a secret waits between [stage] and [promote]: beside the secret, in no-backup storage too. */
+    val stagedFile: File get() = File(file.parentFile, file.name + ".staged")
+
+    @Synchronized
+    override fun replace(secret: ByteArray) {
+        if (secret.size != SECRET_BYTES) throw KeySecretUnavailable("wrong length")
+        stageChecked(secret)
+        promote()
+    }
+
+    @Synchronized
+    override fun stage(secret: ByteArray) {
+        if (secret.size != SECRET_BYTES) throw KeySecretUnavailable("wrong length")
+        stageChecked(secret)
+    }
+
+    private fun stageChecked(secret: ByteArray) = failingAsUnavailable { save(secret.copyOf(), stagedFile) }
+
+    @Synchronized
+    override fun stagedFingerprint(): String? {
+        if (!stagedFile.exists()) return null
+        val staged = try {
+            failingAsUnavailable { read(stagedFile) }
+        } catch (_: KeySecretUnavailable) {
+            stagedFile.delete()
+            return null
+        }
+        return fingerprint(staged)
+    }
+
+    @Synchronized
+    override fun promote() {
+        val staged = failingAsUnavailable { if (stagedFile.exists()) read(stagedFile) else throw KeySecretUnavailable("nothing staged") }
+        if (!stagedFile.renameTo(file)) throw KeySecretUnavailable("cannot promote")
+        cached = staged
+    }
+
+    @Synchronized
+    override fun discardStaged() {
+        stagedFile.delete()
+    }
+
+    private fun <T> failingAsUnavailable(block: () -> T): T = try {
+        block()
+    } catch (error: KeySecretUnavailable) {
+        throw error
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        throw KeySecretUnavailable("unexpected ${error::class.simpleName}")
+    }
+
+    /** Wraps [secret] and writes it through a temporary file renamed into place, so a reader sees the old file or the new one. */
+    private fun save(secret: ByteArray, target: File = file) {
         val wrapped = wrapper.wrap(secret)
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, target.name + ".tmp")
         try {
             FileOutputStream(temp).use { stream ->
                 DataOutputStream(stream).apply {
@@ -120,11 +202,10 @@ class MessageKeySecretStore(
             temp.delete()
             throw KeySecretUnavailable("cannot save (${error::class.simpleName})")
         }
-        if (!temp.renameTo(file)) {
+        if (!temp.renameTo(target)) {
             temp.delete()
             throw KeySecretUnavailable("cannot save")
         }
-        return secret
     }
 
     companion object {

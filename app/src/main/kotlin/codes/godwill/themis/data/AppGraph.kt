@@ -10,15 +10,34 @@ import codes.godwill.themis.data.settings.OwnIdentityStore
 import codes.godwill.themis.ingest.Inbox
 import codes.godwill.themis.ingest.Ingestor
 import codes.godwill.themis.ingest.TelephonyInbox
+import codes.godwill.themis.notify.AndroidPromptPoster
+import codes.godwill.themis.notify.NotificationSettings
+import codes.godwill.themis.notify.PromptPoster
+import codes.godwill.themis.notify.PromptScheduler
+import codes.godwill.themis.notify.PromptService
+import codes.godwill.themis.notify.QuietHours
+import codes.godwill.themis.notify.WeeklySummary
+import codes.godwill.themis.notify.WorkManagerPromptScheduler
+import kotlinx.coroutines.flow.Flow
 
 /** The Application implements this, so workers and screens reach the one graph of the process. */
 interface GraphOwner {
     val graph: AppGraph
 }
 
+/** What the prompts need from Android. Tests pass a recording scheduler and their own weekly switch. */
+class NotifyParts(
+    val poster: PromptPoster,
+    val scheduler: PromptScheduler,
+    val settings: NotificationSettings,
+    /** Schedules (true) or cancels (false) the weekly summary work. */
+    val scheduleWeekly: (Boolean) -> Unit,
+)
+
 /**
  * The app's objects, made once per process. Tests build one with an in-memory database, a fake
- * inbox and a software key wrapper; the phone uses [forDevice].
+ * inbox and a software key wrapper; the phone uses [forDevice]. Without [notify] no prompt is
+ * ever raised (most tests), and [LedgerRepository.notifications] is null.
  */
 class AppGraph(
     val database: ThemisDatabase,
@@ -27,7 +46,15 @@ class AppGraph(
     val identityStore: OwnIdentityStore,
     parsers: List<SenderParser> = Parsers.all(),
     clock: () -> Long = System::currentTimeMillis,
+    notify: NotifyParts? = null,
 ) {
+    val categories = CategoryStore(database, clock)
+
+    val notificationSettings: NotificationSettings? = notify?.settings
+
+    /** The "what was this for?" pass; null without [notify]. */
+    val prompts: PromptService? = notify?.let { PromptService(categories, it.poster, it.scheduler, it.settings::quietHours, clock) }
+
     val ingestor = Ingestor(
         db = database,
         inbox = inbox,
@@ -35,10 +62,36 @@ class AppGraph(
         identity = { identityStore.current() },
         parsers = parsers,
         clock = clock,
+        afterRebuild = { prompts?.afterRebuild() },
     )
 
+    val deepLinks = DeepLinks()
+
     /** What the screens use. */
-    val repository = LedgerRepository(database, ingestor, inbox, identityStore, clock)
+    val repository = LedgerRepository(
+        db = database,
+        ingestor = ingestor,
+        inbox = inbox,
+        identityStore = identityStore,
+        clock = clock,
+        categories = categories,
+        deepLinks = deepLinks,
+        onLabelled = { keys -> prompts?.dismiss(keys) },
+        notifications = notify?.let { parts -> Controls(parts) },
+        cancelNotifications = { ids -> prompts?.cancel(ids) },
+        cancelAllPrompts = { prompts?.cancelAll() },
+    )
+
+    private class Controls(private val parts: NotifyParts) : NotificationControls {
+        override val quietHours: Flow<QuietHours> get() = parts.settings.quietHoursFlow
+        override fun setQuietHours(value: QuietHours) = parts.settings.setQuietHours(value)
+        override val weeklySummary: Flow<Boolean> get() = parts.settings.weeklySummaryFlow
+        override fun setWeeklySummary(enabled: Boolean) {
+            parts.settings.setWeeklySummaryEnabled(enabled)
+            parts.scheduleWeekly(enabled)
+        }
+        override fun canPost(): Boolean = parts.poster.canPost()
+    }
 
     companion object {
         fun forDevice(context: Context): AppGraph {
@@ -48,6 +101,13 @@ class AppGraph(
                 inbox = TelephonyInbox(app),
                 secrets = MessageKeySecretStore.forDevice(app),
                 identityStore = OwnIdentityStore.forDevice(app),
+                notify = NotifyParts(
+                    poster = AndroidPromptPoster(app),
+                    scheduler = WorkManagerPromptScheduler(app),
+                    settings = NotificationSettings.forDevice(app),
+                    // The owner turned it on (or off): the schedule starts again from the next chosen day.
+                    scheduleWeekly = { enabled -> WeeklySummary.schedule(app, enabled, replace = true) },
+                ),
             )
         }
     }

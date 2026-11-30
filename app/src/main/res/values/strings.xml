@@ -83,6 +83,7 @@
     <string name="overview_filter_empty">Nothing in this figure this month.</string>
     <string name="overview_more">More options</string>
     <string name="overview_your_accounts">Your accounts</string>
+    <string name="overview_settings">Settings</string>
     <string name="overview_updated">Updated %1$s</string>
     <string name="overview_checking">Checking for new messages</string>
     <string name="ago_just_now">just now</string>
@@ -264,4 +265,265 @@
     <string name="a11y_money_out">money out</string>
     <string name="a11y_pending">pending</string>
     <string name="a11y_selected">selected</string>
+
+    <!-- Phase 6: the category picker on the full category list. -->
+    <string name="picker_search_label">Search categories</string>
+    <string name="picker_search_clear">Clear search</string>
+    <string name="picker_search_empty">No category matches “%1$s”. Try another word, or choose Other.</string>
+    <string name="picker_note_explained">Add the note first, then choose a category.</string>
+    <string name="picker_group_title">What are payments to %1$s for?</string>
+    <string name="picker_group_body">One answer labels all %1$s, past and future.</string>
+
+    <!-- Rows and detail without a category. -->
+    <string name="row_unlabelled">Unlabelled</string>
+    <string name="row_unlabelled_spoken">no label yet</string>
+
+    <!-- The unlabelled list. -->
+    <string name="unlabelled_title">Without a label</string>
+    <string name="unlabelled_body">Payments Themis could not label on its own. Tap one to say what it was for; the answer is remembered for that merchant or person.</string>
+    <string name="unlabelled_empty_title">Everything has a label</string>
+    <string name="unlabelled_empty_body">When a payment to a new merchant or person arrives and Themis cannot tell what it was for, it waits here as well as in a notification.</string>
+    <string name="unlabelled_open">Choose a category</string>
+    <plurals name="overview_unlabelled">
+        <item quantity="one">%d payment without a label</item>
+        <item quantity="other">%d payments without a label</item>
+    </plurals>
+    <string name="overview_unlabelled_action">Label</string>
+    <string name="back">Back</string>
+
+    <!-- Phase 6: the first-run pass through history. -->
+    <string name="firstrun_title">Label your history</string>
+    <string name="firstrun_intro">Your past payments, grouped by who was paid, biggest first. One answer labels every payment in a group, past and future.</string>
+    <string name="firstrun_coverage">%1$s of your spending is labelled.</string>
+    <plurals name="firstrun_more">
+        <item quantity="one">%1$d more to reach %2$s.</item>
+        <item quantity="other">%1$d more to reach %2$s.</item>
+    </plurals>
+    <string name="firstrun_short">Labelling every group here reaches %1$s. The rest names nobody, so it can only be labelled one payment at a time.</string>
+    <string name="firstrun_reached">That is enough for the insights to be clear. You can keep going or stop here.</string>
+    <string name="firstrun_target_spoken">Labelled so far: %1$s. Target: %2$s.</string>
+    <string name="firstrun_skip">Skip for now</string>
+    <string name="firstrun_done">Done</string>
+    <string name="firstrun_skip_group">Skip</string>
+    <string name="firstrun_other">Other…</string>
+    <string name="firstrun_other_spoken">Choose another category for %1$s</string>
+    <string name="firstrun_person">Person</string>
+    <string name="firstrun_merchant">Merchant</string>
+    <string name="firstrun_unnamed_person">Unnamed person</string>
+    <string name="firstrun_unnamed_merchant">Unnamed merchant</string>
+    <string name="firstrun_answer_spoken">Label %1$s as %2$s</string>
+    <plurals name="firstrun_group_count">
+        <item quantity="one">%d payment</item>
+        <item quantity="other">%d payments</item>
+    </plurals>
+    <string name="firstrun_empty_title">Nothing left to group</string>
+    <string name="firstrun_empty_body">Every payment that names a merchant or a person has a category. New ones are asked about as they arrive.</string>
+    <string name="firstrun_skipped_title">You skipped the rest</string>
+    <string name="firstrun_skipped_body">The groups you skipped are still here next time, and their payments wait in the unlabelled list.</string>
+    <string name="firstrun_show_skipped">Show skipped groups</string>
+    <string name="firstrun_card_title">Label your history</string>
+    <string name="firstrun_card_body">%1$s of your spending is labelled. A few answers cover most of it.</string>
+    <string name="firstrun_card_action">Start</string>
+
+    <!-- Phase 7: insights. -->
+    <string name="nav_insights">Insights</string>
+    <string name="insights_headline">What changed most</string>
+    <string name="insights_headline_empty">Nothing has changed enough to stand out this month yet. The sections below say what happened.</string>
+    <string name="insights_all">Everything this month</string>
+    <string name="insights_on_device">Worked out on this phone from your messages. Every amount opens the payments behind it.</string>
+    <string name="insights_empty_title">No insights yet</string>
+    <string name="insights_empty_body">Insights appear once some spending has been read. Everything is worked out on this phone.</string>
+    <string name="insights_unavailable_title">Insights are not available in this build</string>
+    <string name="insights_unavailable_body">The month and its transactions are still here. Insights appear once this build includes them.</string>
+    <plurals name="insights_early_days">
+        <item quantity="one">Early days: based on %d day</item>
+        <item quantity="other">Early days: based on %d days</item>
+    </plurals>
+    <plurals name="insights_few_entries">
+        <item quantity="one">Based on %d payment</item>
+        <item quantity="other">Based on %d payments</item>
+    </plurals>
+    <plurals name="insights_open_entries">
+        <item quantity="one">Show the entry behind %2$s</item>
+        <item quantity="other">Show the %1$d entries behind %2$s</item>
+    </plurals>
+    <string name="insights_unlabelled">No category</string>
+    <string name="insights_unnamed_category">spending without a category</string>
+    <string name="insights_unnamed_merchant">an unnamed merchant</string>
+    <string name="insights_unnamed_person">an unnamed person</string>
+    <string name="insights_section_where">Where it goes</string>
+    <string name="insights_section_where_empty">No spending this month yet.</string>
+    <string name="insights_section_changes">What changed</string>
+    <string name="insights_section_changes_empty">No big moves against last month or your three-month average.</string>
+    <string name="insights_section_stands_out">What stands out</string>
+    <string name="insights_section_stands_out_empty">Nothing unusual this month: no outsized payments, first-time payees or failed runs.</string>
+    <string name="insights_section_recurring">What repeats</string>
+    <string name="insights_section_recurring_empty">No new, changed or stopped regular payments.</string>
+    <string name="insights_section_habits">Habits</string>
+    <string name="insights_section_habits_empty">Habits show once the same merchant appears a few times.</string>
+    <string name="insights_section_timing">When you spend</string>
+    <string name="insights_section_timing_empty">No spending with a known time yet.</string>
+    <string name="insights_section_people">Who you pay</string>
+    <string name="insights_section_people_empty">No payments to people yet.</string>
+    <string name="insights_section_fees">What moving money costs</string>
+    <string name="insights_section_fees_empty">No fees this month.</string>
+    <string name="insights_section_wallet">Funding the wallet</string>
+    <string name="insights_section_wallet_empty">No wallet top-ups this month.</string>
+    <string name="insights_section_purposes">Why</string>
+    <string name="insights_section_purposes_empty">Spending by what it was for appears as payments get a category.</string>
+    <string name="insights_section_places">Where, and in what currency</string>
+    <string name="insights_section_places_empty">No card payments with a place, and nothing in another currency.</string>
+    <string name="insights_section_completeness">How complete this is</string>
+    <string name="insights_section_completeness_empty">Nothing to check yet.</string>
+    <plurals name="insights_show_more">
+        <item quantity="one">Show %d more</item>
+        <item quantity="other">Show %d more</item>
+    </plurals>
+    <string name="insights_show_fewer">Show fewer</string>
+    <string name="insights_bars_categories">By category, this month</string>
+    <string name="insights_bars_habits">Most frequent merchants</string>
+    <string name="insights_bars_people">People paid most</string>
+    <string name="insights_bars_purposes">By purpose, this month</string>
+    <string name="insights_bars_places">Card spending by place</string>
+    <string name="insights_bar_noted">%1$s with a note</string>
+    <string name="insights_bar_typical">typically %1$s</string>
+    <string name="insights_chart_week">By day of the week</string>
+    <string name="insights_chart_hours">By hour of the day</string>
+    <string name="insights_chart_none">nothing</string>
+    <string name="insights_chart_item">%1$s: %2$s</string>
+    <string name="insights_chart_hours_spoken">Spending by hour. Busiest: %1$s.</string>
+    <string name="insights_chart_hour">%1$s:00</string>
+    <string name="insights_label_rest">Label what is left</string>
+    <string name="cadence_weekly">weekly</string>
+    <string name="cadence_monthly">monthly</string>
+    <plurals name="count_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="count_times">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <plurals name="count_payments">
+        <item quantity="one">%d payment</item>
+        <item quantity="other">%d payments</item>
+    </plurals>
+    <plurals name="count_weekend_days">
+        <item quantity="one">%d weekend day</item>
+        <item quantity="other">%d weekend days</item>
+    </plurals>
+    <plurals name="count_weekdays">
+        <item quantity="one">%d weekday</item>
+        <item quantity="other">%d weekdays</item>
+    </plurals>
+    <plurals name="count_failed_attempts">
+        <item quantity="one">%d failed attempt</item>
+        <item quantity="other">%d failed attempts</item>
+    </plurals>
+    <plurals name="count_occasions">
+        <item quantity="one">%d occasion</item>
+        <item quantity="other">%d occasions</item>
+    </plurals>
+    <plurals name="count_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+
+    <!-- The entries behind an insight's figure. -->
+    <string name="entries_title">Behind this figure</string>
+    <string name="entries_derived">Worked out from the figures below, so it is not their sum.</string>
+    <string name="entries_group_current">This month so far</string>
+    <string name="entries_group_previous">The same days last month</string>
+    <string name="entries_group_baseline">The same days of the three months before</string>
+    <string name="entries_group_reference">Your payments it is compared with</string>
+    <string name="entries_group_recent_fees">Your own recent fees it is based on</string>
+    <string name="entries_share">%1$s of this figure</string>
+    <plurals name="entries_missing">
+        <item quantity="one">%d more entry is still being read.</item>
+        <item quantity="other">%d more entries are still being read.</item>
+    </plurals>
+    <plurals name="entries_count">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+    <string name="entries_empty">Nothing behind this figure.</string>
+    <string name="entries_gone">This figure has changed since it was opened.</string>
+    <!-- Settings: notifications, quiet hours, the weekly summary and the label backup. -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_notifications_on_title">Questions are on</string>
+    <string name="settings_notifications_on_body">When a payment reaches a merchant or person Themis does not know yet, it asks what it was for. Nothing shows on the lock screen, and questions never go to a watch.</string>
+    <string name="settings_notifications_off_title">Questions are off</string>
+    <string name="settings_notifications_off_body">New payments wait for you in the Unlabelled list. Allow notifications to be asked at the moment you still remember.</string>
+    <string name="settings_notifications_allow">Allow notifications</string>
+    <string name="settings_quiet_title">Quiet hours</string>
+    <string name="settings_quiet_body">Questions that arrive in these hours wait until they end.</string>
+    <string name="settings_quiet_from">From</string>
+    <string name="settings_quiet_until">Until</string>
+    <string name="settings_quiet_from_spoken">Quiet hours start at %1$s. Change</string>
+    <string name="settings_quiet_until_spoken">Quiet hours end at %1$s. Change</string>
+    <string name="settings_quiet_same">Start and end are the same, so nothing is held.</string>
+    <string name="settings_time_pick_from">Quiet hours start</string>
+    <string name="settings_time_pick_until">Quiet hours end</string>
+    <string name="settings_time_ok">Set</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_weekly_title">Weekly summary</string>
+    <string name="settings_weekly_body">About once a week, a notification when your insights hold something new. It shows no amounts or names.</string>
+    <string name="settings_weekly_needs_notifications">Needs notifications to be allowed.</string>
+
+    <string name="settings_section_backup">Your labels</string>
+    <string name="settings_backup_intro">A backup holds your labels and the key that identifies your messages, encrypted with your passphrase. It never holds message text. Keep it somewhere you trust, so your labels can be put back after a reinstall.</string>
+    <string name="settings_backup_action">Back up labels</string>
+    <string name="settings_backup_action_body">Choose where to save the file next.</string>
+    <string name="settings_restore_action">Restore labels</string>
+    <string name="settings_restore_action_body">Restore before you label anything on a new install, so every label matches.</string>
+    <string name="settings_backup_saving">Saving your backup…</string>
+    <string name="settings_backup_restoring">Restoring your labels…</string>
+    <plurals name="settings_backup_saved">
+        <item quantity="one">Backup saved: %d label or answer.</item>
+        <item quantity="other">Backup saved: %d labels and answers.</item>
+    </plurals>
+    <string name="settings_backup_saved_key">It includes the key that identifies your messages, so labels on card alerts come back too.</string>
+    <string name="settings_backup_saved_no_key">The key that identifies your messages could not be read, so labels on card alerts may not come back from this file.</string>
+    <plurals name="settings_restored">
+        <item quantity="one">Restored %d label or answer.</item>
+        <item quantity="other">Restored %d labels and answers.</item>
+    </plurals>
+    <plurals name="settings_restored_present">
+        <item quantity="one">%d was already here.</item>
+        <item quantity="other">%d were already here.</item>
+    </plurals>
+    <string name="settings_restored_key">Your messages were read again with the backup\'s key, so every label matches.</string>
+    <string name="settings_status_dismiss">Done</string>
+
+    <string name="backup_dialog_title">Choose a passphrase</string>
+    <string name="backup_dialog_body">The backup is locked with this passphrase. If you forget it, the backup cannot be opened, and nobody can recover it.</string>
+    <string name="backup_dialog_passphrase">Passphrase</string>
+    <string name="backup_dialog_again">Passphrase again</string>
+    <string name="backup_dialog_mismatch">The two passphrases are different.</string>
+    <string name="backup_dialog_hint">A few unrelated words are easy to remember and hard to guess.</string>
+    <string name="backup_dialog_confirm">Choose where to save</string>
+    <string name="backup_dialog_show">Show passphrase</string>
+    <string name="backup_dialog_hide">Hide passphrase</string>
+    <string name="restore_dialog_title">Enter the backup\'s passphrase</string>
+    <string name="restore_dialog_body">Restoring keeps your newer labels: anything you changed here after the backup was made stays as it is. Nothing is removed.</string>
+    <string name="restore_dialog_confirm">Restore</string>
+
+    <string name="passphrase_too_short">Too short: use at least %1$d characters</string>
+    <string name="passphrase_weak">Weak: easy to guess</string>
+    <string name="passphrase_fair">Fair: longer is safer</string>
+    <string name="passphrase_strong">Strong</string>
+
+    <string name="backup_failed_save_title">The backup was not saved</string>
+    <string name="backup_failed_save_body">The file could not be written. Try again, or choose another place to save it.</string>
+    <string name="restore_failed_not_file_title">This is not a Themis backup</string>
+    <string name="restore_failed_not_file_body">Choose the file you saved with Back up labels. Nothing was changed.</string>
+    <string name="restore_failed_newer_title">This backup is from a newer Themis</string>
+    <string name="restore_failed_newer_body">Update the app, then restore it. Nothing was changed.</string>
+    <string name="restore_failed_passphrase_title">The passphrase does not open this backup</string>
+    <string name="restore_failed_passphrase_body">Either the passphrase is different, or the file was changed or damaged. Nothing was changed.</string>
+    <string name="restore_failed_install_title">This install already has labels of its own</string>
+    <string name="restore_failed_install_body">The backup uses a different key for your messages, and the two are never mixed. Restore your labels on a new install before you label anything, or clear the app\'s data and restore again. Nothing was changed.</string>
+    <string name="restore_failed_retry_title">The backup could not be restored</string>
+    <string name="restore_failed_retry_body">Themis could not read your messages or save the backup\'s key just now. Nothing was changed. Try again.</string>
 </resources>

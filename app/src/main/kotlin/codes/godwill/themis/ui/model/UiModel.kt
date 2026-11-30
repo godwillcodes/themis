@@ -143,6 +143,12 @@ data class TransactionRowUi(
 ) {
     val pending: Boolean get() = treatment == TreatmentUi.PENDING_HOLD
 
+    /**
+     * Spending with no category: the row shows a quiet "Unlabelled" chip. Transfers, refunds,
+     * holds and income are labelled by what they are, so they never show it.
+     */
+    val unlabelled: Boolean get() = category == null && treatment == TreatmentUi.SPENDING
+
     /** True when the engine counts this entry in the month's money in or money out. */
     val countedInOrOut: Boolean get() = Figure.MONEY_IN in figures || Figure.MONEY_OUT in figures
 
@@ -336,22 +342,50 @@ data class CategoryUi(val id: String, val name: String, val parent: String? = nu
     val path: String get() = if (parent == null) name else "$parent › $name"
 }
 
+/** A heading of the category list. [id] is the top-level category ID ("food"). */
 @Immutable
-data class CategoryGroupUi(val name: String, val children: List<CategoryUi>)
+data class CategoryGroupUi(val name: String, val children: List<CategoryUi>, val id: String = name)
 
 /** Whether an answer for a person applies from now on, or the app asks again next time. */
 enum class PersonRule { ALWAYS, ASK_EACH_TIME }
 
+/** What "what was this for?" is being asked about: one transaction, or a whole group in the first-run pass. */
+@Immutable
+sealed interface PickerSubject {
+    data class Transaction(val row: TransactionRowUi) : PickerSubject {
+        override fun toString(): String = "Transaction(hidden)"
+    }
+
+    data class Group(val group: FirstRunGroupUi) : PickerSubject {
+        override fun toString(): String = "Group(hidden)"
+    }
+}
+
 @Immutable
 data class CategoryPickerUi(
-    val transaction: TransactionRowUi,
-    /** The three likeliest categories, likeliest first. One tap answers. */
+    val subject: PickerSubject,
+    /** The likeliest categories, likeliest first, at most three. One tap answers. */
     val suggestions: List<CategoryUi>,
-    val groups: List<CategoryGroupUi>,
+    val groups: List<CategoryGroupUi> = Categories.groups,
     /** True when the counterparty is a person, so the app also asks "always this?". */
     val isPerson: Boolean = false,
     val selectedId: String? = null,
+    /** For a person: the "always this?" answer to start from (the one chosen before, or "always" for a first answer). */
+    val personRule: PersonRule? = if (isPerson) PersonRule.ALWAYS else null,
+    /** For a person: no answer was given for them yet, so "always this?" is asked for the first time. */
+    val firstAnswerForPerson: Boolean = isPerson,
 ) {
+    constructor(
+        transaction: TransactionRowUi,
+        suggestions: List<CategoryUi>,
+        groups: List<CategoryGroupUi> = Categories.groups,
+        isPerson: Boolean = false,
+        selectedId: String? = null,
+    ) : this(PickerSubject.Transaction(transaction), suggestions, groups, isPerson, selectedId)
+
+    /** The transaction being labelled, or null for a group. */
+    val transaction: TransactionRowUi? get() = (subject as? PickerSubject.Transaction)?.row
+
     override fun toString(): String = "CategoryPickerUi(hidden)"
 }
 
@@ -456,4 +490,6 @@ enum class FailureReason(@StringRes val title: Int, @StringRes val body: Int) {
     READ_FAILED(R.string.error_read_title, R.string.error_read_body),
     /** See [ScanProblem.KEY_UNAVAILABLE]. Trying again does not help, so its action opens settings. */
     KEY_UNAVAILABLE(R.string.error_key_title, R.string.error_key_body),
+    /** No data layer source for insights is wired into this build. */
+    INSIGHTS_UNAVAILABLE(R.string.insights_unavailable_title, R.string.insights_unavailable_body),
 }

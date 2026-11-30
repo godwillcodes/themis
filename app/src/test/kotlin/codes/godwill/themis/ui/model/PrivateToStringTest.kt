@@ -101,6 +101,49 @@ class PrivateToStringTest {
         assertHidden("MessagePreviewUi.Found", MessagePreviewUi.Found(listOf(name, phone)))
     }
 
+    @Test fun `phase 6 and 7 models print no names, notes, keys or amounts`() {
+        val money = ValueUi.Money(amount, figureId = txKey)
+        val group = FirstRunGroupUi(id = txKey, name = name, isPerson = true, total = amount, count = 3, suggestions = listOf(category))
+        val firstRun = FirstRunUi(listOf(group), coveredBp = 7_200, moreToTarget = 31, reachableBp = 9_500, spending = amount)
+        val observation = ObservationUi(
+            txKey, InsightSection.PEOPLE, "{subject} is the person you pay most: {amount} across {count}.",
+            mapOf("subject" to ValueUi.Subject(name, SubjectKind.PERSON), "amount" to money, "count" to ValueUi.Count(98765432, CountNounUi.PAYMENTS)),
+            ConfidenceUi.LOW, isComparison = false, daysOfHistory = 49,
+        )
+        val bar = BarUi(name, amount, 4_200, txKey, note = amount, count = 3, typical = amount)
+        val line = EntryLineUi(row, amount, 4_200)
+        val entryGroup = EntryGroupUi(EntryGroupLabel.CURRENT, amount, listOf(line))
+        val figure = EntryFigureUi(txKey, FigureTitle.Bar(BarListKind.PEOPLE, name), amount, derived = false, groups = listOf(entryGroup))
+        val section = InsightSectionUi(InsightSection.PEOPLE, listOf(observation), lists = listOf(BarListUi(BarListKind.PEOPLE, listOf(bar))))
+        val insights = InsightsUi(YearMonth.of(2026, 2), 49, listOf(observation), listOf(section), mapOf(txKey to figure))
+        val values = listOf(
+            money, ValueUi.Subject(name, SubjectKind.PERSON), ValueUi.Count(98765432, null), ValueUi.Share(98765432), ValueUi.Days(98765432),
+            ValueUi.Currency(label), ValueUi.Date(LocalDate.of(2026, 2, 1)), ValueUi.Messages(98765432),
+        )
+        values.forEach { assertHidden("ValueUi", it) }
+        assertHidden("FirstRunGroupUi", group)
+        assertHidden("FirstRunUi", firstRun)
+        assertHidden("ObservationUi", observation)
+        assertHidden("BarUi", bar)
+        assertHidden("EntryLineUi", line)
+        assertHidden("EntryGroupUi", entryGroup)
+        assertHidden("EntryFigureUi", figure)
+        assertHidden("FigureTitle.Bar", figure.title)
+        assertHidden("InsightSectionUi", section)
+        assertHidden("InsightsUi", insights)
+        assertHidden("UnlabelledUi", UnlabelledUi(listOf(row)))
+        assertHidden("PickerSubject.Group", PickerSubject.Group(group))
+        assertHidden("PickerSubject.Transaction", PickerSubject.Transaction(row))
+        assertHidden("CategoryPickerUi for a group", CategoryPickerUi(PickerSubject.Group(group), listOf(category)))
+        assertHidden("LoadState.Ready insights", LoadState.Ready(insights))
+        val rendered = codes.godwill.themis.ui.format.RenderedInsight(
+            listOf(codes.godwill.themis.ui.format.Segment.Text(name), codes.godwill.themis.ui.format.Segment.Value("amount", "987,654", "987654", txKey)),
+        )
+        assertHidden("RenderedInsight", rendered)
+        rendered.segments.forEach { assertHidden("Segment", it) }
+        assertHidden("MeaningData", codes.godwill.themis.ui.state.MeaningData())
+    }
+
     @Test fun `the app state and what it is built from print nothing private`() {
         val state = ThemisAppState(
             accounts = accounts,
@@ -110,6 +153,7 @@ class PrivateToStringTest {
             picker = picker,
             today = LocalDate.of(2026, 2, 3),
             aliases = mapOf(txKey to txKey),
+            unlabelled = UnlabelledUi(listOf(row)),
         )
         assertHidden("ThemisAppState", state)
         assertHidden("AppUi", AppUi(YearMonth.of(2026, 2), PermissionState.GRANTED, pickerKey = txKey))

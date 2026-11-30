@@ -23,6 +23,12 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- Only so the receiver hears that something arrived; it never reads the message. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!--
+      Android 13 and later: lets the app post the "what was this for?" prompts and the weekly
+      summary. Asked for once, after the first scan, with a plain explanation. Without it the
+      prompts collect in the in-app Unlabelled list. Posts on the phone only; sends nothing anywhere.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".ThemisApplication"
@@ -50,6 +56,14 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <!--
+          A tap on a prompt's category button. Not exported: only the app's own immutable
+          PendingIntents reach it, carrying an opaque token, never a transaction key.
+        -->
+        <receiver
+            android:name=".notify.PromptActionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

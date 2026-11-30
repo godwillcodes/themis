@@ -5,10 +5,12 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * The one database. Schema changes always come with a [Migration] in [MIGRATIONS] and a new
- * exported schema in app/schemas, tested by DatabaseMigrationTest. There is deliberately no
+ * exported schema in app/schemas, tested by DatabaseMigrationTest. An exported schema is never
+ * edited once committed: a change is a new version (the test pins version 1's identity hash). There is deliberately no
  * destructive fallback: a missing migration makes Room refuse to open the database, which is
  * recoverable, instead of wiping the owner's labels, which is not.
  */
@@ -37,6 +39,11 @@ import androidx.room.migration.Migration
         LinkEditRow::class,
         GapReasonEditRow::class,
         ReviewDismissalEditRow::class,
+        MerchantAnswerRow::class,
+        PersonAnswerRow::class,
+        AnswerHistoryRow::class,
+        PromptRow::class,
+        PromptTokenRow::class,
         MetaRow::class,
         ScanStatusRow::class,
     ],
@@ -46,13 +53,49 @@ abstract class ThemisDatabase : RoomDatabase() {
     abstract fun ledger(): LedgerDao
     abstract fun edits(): EditDao
     abstract fun status(): StatusDao
+    abstract fun memory(): MemoryDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val FILE_NAME = "themis.db"
 
+        /**
+         * Version 2 (phase 6): the category memory and the prompt record. Adds five tables and their
+         * indexes, exactly as Room exports them in schemas/.../2.json; no table of version 1 changes.
+         * Every new table starts empty: the owner has answered nothing yet on a version 1 install.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `memory_merchant` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`counterparty` TEXT NOT NULL, `category` TEXT, `made_at_ms` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_merchant_counterparty` ON `memory_merchant` (`counterparty`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `memory_person` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, " +
+                        "`direction` TEXT NOT NULL, `mode` TEXT NOT NULL, `category` TEXT, `made_at_ms` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_person_person_direction` ON `memory_person` (`person`, `direction`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `memory_answer_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`counterparty` TEXT NOT NULL, `category` TEXT NOT NULL, `made_at_ms` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memory_answer_history_counterparty` ON `memory_answer_history` (`counterparty`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `prompt_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tx_key` TEXT NOT NULL, " +
+                        "`merchant` TEXT, `person` TEXT, `person_direction` TEXT, `posted` INTEGER NOT NULL, `made_at_ms` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_prompt_history_tx_key` ON `prompt_history` (`tx_key`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `prompt_tokens` (`token` TEXT NOT NULL, `tx_key` TEXT NOT NULL, " +
+                        "`notification_id` INTEGER NOT NULL, `made_at_ms` INTEGER NOT NULL, PRIMARY KEY(`token`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_prompt_tokens_tx_key` ON `prompt_tokens` (`tx_key`)")
+            }
+        }
+
         /** Every migration, oldest first. The migration test runs each one against its exported schema. */
-        val MIGRATIONS: Array<Migration> = arrayOf()
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
 
         fun open(context: Context): ThemisDatabase =
             Room.databaseBuilder(context.applicationContext, ThemisDatabase::class.java, FILE_NAME)

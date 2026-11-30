@@ -22,8 +22,25 @@ import codes.godwill.themis.ui.model.OnboardingUi
 import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.model.ScanHealthUi
 import codes.godwill.themis.ui.model.ScanProblem
-import codes.godwill.themis.ui.model.StarterCategories
+import codes.godwill.themis.ui.model.Categories
+import codes.godwill.themis.ui.model.FirstRunUiMapper
+import codes.godwill.themis.ui.model.InsightUiMapper
+import codes.godwill.themis.ui.model.InsightsUi
+import codes.godwill.themis.ui.model.UnlabelledUi
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.CounterpartyKind
+import codes.godwill.themis.core.engine.LedgerEntry
+import codes.godwill.themis.core.insights.Dimension
+import codes.godwill.themis.core.insights.InsightValue
 import codes.godwill.themis.ui.model.UnknownMessageRef
+import codes.godwill.themis.core.categories.PersonMode
+import codes.godwill.themis.notify.QuietHours
+import codes.godwill.themis.ui.AppTab
+import codes.godwill.themis.ui.model.BackupStatusUi
+import codes.godwill.themis.ui.model.PersonRule
+import codes.godwill.themis.ui.model.PickerSubject
+import codes.godwill.themis.ui.model.QuietHoursUi
+import codes.godwill.themis.ui.model.SettingsUi
 import java.time.YearMonth
 
 /** What the data layer holds, as last read from the repository's flows. */
@@ -36,7 +53,18 @@ class AppData(
     val identityAsked: Boolean,
     /** The owner's saved accounts, to prefill "Your accounts" when it is opened again. */
     val identity: OwnIdentity? = null,
+    /** Categories, the first-run pass and insights, from the data layer's MeaningSource. */
+    val meaning: MeaningData = MeaningData(),
+    /** Quiet hours and the weekly summary; null where notifications are not wired. */
+    val quietHours: QuietHours? = null,
+    val weeklySummary: Boolean? = null,
 ) {
+    fun withMeaning(meaning: MeaningData): AppData =
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary)
+
+    fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary)
+
     override fun toString(): String = "AppData(hidden)"
 }
 
@@ -49,6 +77,13 @@ data class AppUi(
     val messagePreview: MessagePreviewUi? = null,
     /** "Your accounts" is open again, from the month screen. */
     val editingAccounts: Boolean = false,
+    /** A tab a notification asked for, until the screen has shown it. */
+    val openTab: AppTab? = null,
+    /** Whether a prompt would be shown now, as last checked by the activity. */
+    val notificationsAllowed: Boolean = false,
+    val backup: BackupStatusUi = BackupStatusUi.Idle,
+    /** A file to restore from is chosen and the passphrase is being asked. */
+    val restoreAwaitingPassphrase: Boolean = false,
 ) {
     override fun toString(): String = "AppUi($month, $permission, hidden)"
 }
@@ -69,7 +104,11 @@ object AppStateBuilder {
 
     fun senderName(normalised: String): String = SENDER_NAMES[normalised] ?: normalised
 
-    fun build(data: AppData, ui: AppUi, allowedSenders: Set<String>, nowMs: Long): ThemisAppState {
+    /**
+     * [insightsCache] keeps the mapped insights screen while its inputs are unchanged; the view
+     * model passes one it holds, so a change the insights do not read does not map them again.
+     */
+    fun build(data: AppData, ui: AppUi, allowedSenders: Set<String>, nowMs: Long, insightsCache: InsightsUiCache = InsightsUiCache()): ThemisAppState {
         val today = TimeFormat.date(nowMs)
         val onboarding = if (ui.permission == PermissionState.GRANTED) {
             null
@@ -88,9 +127,20 @@ object AppStateBuilder {
         }
 
         val ledger = data.ledger
-        val categories: Map<TransactionKey, String> = ledger.entries
-            .mapNotNull { e -> data.edits.categoryOf(e)?.let { e.key to StarterCategories.display(it) } }
-            .toMap()
+        val meaning = data.meaning
+        // The data layer's category for each entry of the month (rules and answers), or for an
+        // entry behind an insight outside it (last month's side of a comparison), from the same
+        // memory the insights used; otherwise the owner's own label. Every stored ID goes through the tree.
+        val monthCategories = meaning.monthCategories
+        val insightCategories = meaning.insightCategories
+        val categoryOf: (LedgerEntry) -> String? = { e ->
+            when {
+                monthCategories != null && e.key in monthCategories -> monthCategories[e.key]?.let(::categoryName)
+                insightCategories != null && e.key in insightCategories -> insightCategories[e.key]?.let(::categoryName)
+                else -> data.edits.categoryOf(e)?.let(Categories::display)
+            }
+        }
+        val categories: Map<TransactionKey, String> = ledger.entries.mapNotNull { e -> categoryOf(e)?.let { e.key to it } }.toMap()
 
         val unknownShown = data.unknown.filter { !data.edits.isDismissed(LedgerUiMapper.unknownId(it.key)) }
         val hidden = ledger.review.filter { data.edits.resolves(it) }.map { it.id.value }.toSet()
@@ -114,10 +164,13 @@ object AppStateBuilder {
             if (sides.any { it in monthKeys || it in reviewKeys }) sides else emptyList()
         }
         val refunded = (monthKeys + reviewKeys).mapNotNull { byKey[it]?.refundOf }
-        val wanted = (monthKeys + reviewKeys + partners + refunded).distinct()
-        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }) { e ->
-            data.edits.categoryOf(e)?.let(StarterCategories::display)
-        }
+        // And every entry behind an insight, and every unlabelled one, so each opens.
+        val insightKeys = meaning.insights?.let { InsightUiMapper.keys(it, meaning.headline.orEmpty()) }.orEmpty()
+        val unlabelledKeys = meaning.unlabelled.orEmpty()
+        // And the entry a notification asked to label, whatever its month.
+        val pickerKeys = listOfNotNull(ui.pickerKey?.let { runCatching { TransactionKey.restore(it) }.getOrNull() })
+        val wanted = (monthKeys + reviewKeys + partners + refunded + insightKeys + unlabelledKeys + pickerKeys).distinct()
+        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, categoryOf)
         // An entry's earlier keys, so a selection made before a rebuild (a settlement that has since
         // merged into its hold, say) still opens it.
         val aliases = ledger.entries
@@ -128,17 +181,51 @@ object AppStateBuilder {
         val picker = ui.pickerKey?.let { key ->
             val detail = details[key] ?: return@let null
             val entry = byKey[TransactionKey.restore(detail.row.key)]
-            val used = data.edits.categoryUse().entries.sortedByDescending { it.value }.mapNotNull { StarterCategories.byId(it.key) }
-            val suggestions = (used + StarterCategories.groups.flatMap { it.children }).distinct().take(3)
-            CategoryPickerUi(
-                transaction = detail.row,
-                suggestions = suggestions,
-                groups = StarterCategories.groups,
-                isPerson = entry?.kind == EventKind.SEND_TO_PERSON ||
-                    (entry?.kind == EventKind.RECEIPT && entry.counterpartyNumber != null),
-                selectedId = entry?.let { data.edits.categoryOf(it) },
-            )
+            val result = meaning.picker
+            if (result != null) {
+                val isPerson = result.counterparty?.kind == CounterpartyKind.PERSON
+                CategoryPickerUi(
+                    PickerSubject.Transaction(detail.row),
+                    suggestions = Categories.suggestions(result.suggestions),
+                    isPerson = isPerson,
+                    selectedId = result.category?.value,
+                    // The mode chosen before, so a quick tap keeps it; "always this" for a first answer.
+                    personRule = if (isPerson) meaning.pickerPersonMode?.let(::personRule) ?: PersonRule.ALWAYS else null,
+                    firstAnswerForPerson = isPerson && meaning.pickerPersonMode == null,
+                )
+            } else {
+                // No data layer answer yet: the owner's most used categories, then the list's first.
+                val used = data.edits.categoryUse().entries.sortedByDescending { it.value }.mapNotNull { Categories.byId(it.key) }
+                CategoryPickerUi(
+                    transaction = detail.row,
+                    suggestions = (used + Categories.groups.flatMap { it.children }).distinctBy { it.id }.take(Categories.LIMIT),
+                    isPerson = entry?.kind == EventKind.SEND_TO_PERSON ||
+                        (entry?.kind == EventKind.RECEIPT && entry.counterpartyNumber != null),
+                    selectedId = entry?.let { data.edits.categoryOf(it) }?.let { Categories.byId(it)?.id },
+                )
+            }
         }
+
+        val firstRun = meaning.firstRun?.let { plan ->
+            FirstRunUiMapper.map(plan, idOf = meaning.groupIdOf, nameOf = { g ->
+                val dimension = if (g.counterparty.kind == CounterpartyKind.PERSON) Dimension.PERSON else Dimension.MERCHANT
+                meaning.subjectName(InsightValue.Subject(dimension, g.counterparty.value))
+            })
+        }
+        val insights: LoadState<InsightsUi> = when {
+            meaning.insights != null -> LoadState.Ready(
+                insightsCache.get(
+                    meaning.insights, meaning.headline, ui.month,
+                    rowsFrom = listOf(ledger, data.edits, meaning.monthCategories, meaning.insightCategories, data.templates),
+                    rowOf = { k -> details[k.value]?.row },
+                    subjectName = meaning.subjectName,
+                ),
+            )
+            meaning.available -> LoadState.Loading
+            else -> LoadState.Failed(FailureReason.INSIGHTS_UNAVAILABLE)
+        }
+        // Newest first; an entry the ledger no longer has is left out.
+        val unlabelled = UnlabelledUi(unlabelledKeys.mapNotNull { details[it.value]?.row }.sortedByDescending { it.occurredAtMs })
 
         val problem = problemOf(data.status.lastResult)
         val loadState: LoadState<MonthOverviewUi> = when {
@@ -170,8 +257,32 @@ object AppStateBuilder {
             scan = scan,
             aliases = aliases,
             accountsEditable = onboarding == null,
+            insights = insights,
+            firstRun = firstRun,
+            unlabelled = unlabelled,
+            openTab = ui.openTab,
+            settings = SettingsUi(
+                notificationsAllowed = ui.notificationsAllowed,
+                quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },
+                weeklySummary = data.weeklySummary,
+                backup = ui.backup,
+                restoreAwaitingPassphrase = ui.restoreAwaitingPassphrase,
+            ),
         )
     }
+
+    fun personRule(mode: PersonMode): PersonRule = when (mode) {
+        PersonMode.ALWAYS_THIS -> PersonRule.ALWAYS
+        PersonMode.ASK_EACH_TIME -> PersonRule.ASK_EACH_TIME
+    }
+
+    fun personMode(rule: PersonRule): PersonMode = when (rule) {
+        PersonRule.ALWAYS -> PersonMode.ALWAYS_THIS
+        PersonRule.ASK_EACH_TIME -> PersonMode.ASK_EACH_TIME
+    }
+
+    /** A category's name from the tree, or its ID when the tree does not have it. */
+    private fun categoryName(id: CategoryId): String = Categories.of(id)?.name ?: Categories.display(id.value)
 
     /** Outcomes that are a failure of the scan itself. No permission is handled by onboarding. */
     private val FAILURES = setOf(

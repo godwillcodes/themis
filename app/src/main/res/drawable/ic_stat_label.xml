@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The status-bar icon of Themis notifications: a price tag, for "what was this for?". Android
+  draws a notification's small icon from its alpha channel only, so it is one solid white shape
+  on transparent, with the tag's hole cut out (even-odd fill).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M2.6,11.3 L10.9,3 C11.3,2.6 11.8,2.4 12.3,2.4 L19.6,2.4 C20.7,2.4 21.6,3.3 21.6,4.4 L21.6,11.7 C21.6,12.2 21.4,12.7 21,13.1 L12.7,21.4 C11.9,22.2 10.7,22.2 9.9,21.4 L2.6,14.1 C1.8,13.3 1.8,12.1 2.6,11.3 Z M17,5.2 C15.9,5.2 15,6.1 15,7.2 C15,8.3 15.9,9.2 17,9.2 C18.1,9.2 19,8.3 19,7.2 C19,6.1 18.1,5.2 17,5.2 Z" />
+</vector>

@@ -288,4 +288,27 @@ class AppStateTest {
             assertFalse(key in text)
         }
     }
+
+    @Test
+    fun `an insight entry's category arriving later re-maps the insights, and its row shows it`() {
+        seed()
+        val all = runBlocking { h.repository.insights(february).first() }
+        val d = data()
+        val cache = InsightsUiCache()
+        val ui = AppUi(february, PermissionState.GRANTED)
+        fun insightsWith(meaning: MeaningData) =
+            assertIs<LoadState.Ready<codes.godwill.themis.ui.model.InsightsUi>>(
+                AppStateBuilder.build(d.withMeaning(meaning), ui, h.ingestor.allowedSenders, h.clock.now, cache).insights,
+            ).value
+        val before = insightsWith(MeaningData(insights = all, available = true))
+        val line = before.figures.values.flatMap { it.groups }.flatMap { it.lines }.first()
+        assertNull(line.row.category)
+        val key = codes.godwill.themis.core.TransactionKey.restore(line.row.key)
+        val groceries = codes.godwill.themis.core.categories.CategoryTree.of("food.groceries")
+        // The same insights, ledger and edits: only the categories of the insight entries are new.
+        val after = insightsWith(MeaningData(insights = all, insightCategories = mapOf(key to groceries), available = true))
+        val shown = after.figures.values.flatMap { it.groups }.flatMap { it.lines }.filter { it.row.key == line.row.key }
+        assertTrue(shown.isNotEmpty())
+        shown.forEach { assertEquals("Groceries", it.row.category) }
+    }
 }

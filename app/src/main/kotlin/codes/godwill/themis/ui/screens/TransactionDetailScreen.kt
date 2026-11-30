@@ -3,6 +3,7 @@ package codes.godwill.themis.ui.screens
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,6 +45,7 @@ import codes.godwill.themis.R
 import codes.godwill.themis.ui.components.AmountText
 import codes.godwill.themis.ui.components.SemanticAvatar
 import codes.godwill.themis.ui.components.TransactionRow
+import codes.godwill.themis.ui.components.UnlabelledChip
 import codes.godwill.themis.ui.components.TreatmentChip
 import codes.godwill.themis.ui.components.VerificationBadge
 import codes.godwill.themis.ui.components.amountColor
@@ -154,12 +156,16 @@ fun TransactionDetailScreen(
             ) {
                 Icon(ThemisIcons.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(Spacing.x2))
-                Text(
-                    row.category ?: stringResource(R.string.detail_category_none),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (row.category == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
+                if (row.unlabelled) {
+                    Box(Modifier.weight(1f)) { UnlabelledChip() }
+                } else {
+                    Text(
+                        row.category ?: stringResource(R.string.detail_category_none),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (row.category == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Text(
                     stringResource(if (row.category == null) R.string.detail_category_set else R.string.detail_category_change),
                     style = MaterialTheme.typography.labelLarge,

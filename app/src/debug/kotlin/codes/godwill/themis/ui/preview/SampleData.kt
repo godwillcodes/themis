@@ -15,7 +15,6 @@ import codes.godwill.themis.core.engine.ReviewItem
 import codes.godwill.themis.core.engine.ReviewReason
 import codes.godwill.themis.core.engine.Transfer
 import codes.godwill.themis.core.engine.Treatment
-import codes.godwill.themis.ui.model.CategoryGroupUi
 import codes.godwill.themis.ui.model.CategoryPickerUi
 import codes.godwill.themis.ui.model.CategoryUi
 import codes.godwill.themis.ui.model.LedgerUiMapper
@@ -158,20 +157,10 @@ internal object SampleData {
     private val eatingOut = CategoryUi("food.eating_out", "Eating out", "Food")
     private val household = CategoryUi("home.household", "Household", "Home")
 
-    val categoryGroups = listOf(
-        CategoryGroupUi("Food", listOf(groceries, eatingOut)),
-        CategoryGroupUi("Transport", listOf(CategoryUi("transport.ride_hailing", "Ride-hailing", "Transport"), CategoryUi("transport.fuel", "Fuel", "Transport"), CategoryUi("transport.matatu", "Matatu", "Transport"))),
-        CategoryGroupUi("Home", listOf(household, CategoryUi("home.rent", "Rent", "Home"), CategoryUi("home.electricity", "Electricity", "Home"))),
-        CategoryGroupUi("Entertainment", listOf(CategoryUi("fun.alcohol", "Alcohol", "Entertainment"), CategoryUi("fun.streaming", "Streaming", "Entertainment"))),
-        CategoryGroupUi("Health", listOf(CategoryUi("health.pharmacy", "Pharmacy", "Health"))),
-        CategoryGroupUi("People", listOf(CategoryUi("people.family", "Family", "People"), CategoryUi("people.gift", "Gift", "People"))),
-    )
-
     val picker by lazy {
         CategoryPickerUi(
             transaction = rows.first { it.title == "EXAMPLE SUPERMARKET" },
             suggestions = listOf(groceries, household, eatingOut),
-            groups = categoryGroups,
         )
     }
 
@@ -179,7 +168,6 @@ internal object SampleData {
         CategoryPickerUi(
             transaction = rows.first { it.title == "JANE EXAMPLE" },
             suggestions = listOf(CategoryUi("people.family", "Family", "People"), CategoryUi("home.rent", "Rent", "Home"), CategoryUi("people.gift", "Gift", "People")),
-            groups = categoryGroups,
             isPerson = true,
         )
     }

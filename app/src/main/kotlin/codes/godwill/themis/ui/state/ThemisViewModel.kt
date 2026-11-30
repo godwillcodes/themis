@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import codes.godwill.themis.core.MessageKey
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.insights.AllInsights
+import codes.godwill.themis.core.insights.Insight
 import codes.godwill.themis.core.engine.GapId
 import codes.godwill.themis.data.LedgerRepository
 import codes.godwill.themis.data.MessageText
@@ -18,7 +21,26 @@ import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.model.ReviewAction
 import codes.godwill.themis.ui.model.ReviewItemUi
 import codes.godwill.themis.ui.model.ReviewKind
+import codes.godwill.themis.core.categories.CategoryTree
+import android.content.ContentResolver
+import android.net.Uri
+import codes.godwill.themis.data.DeepLink
+import codes.godwill.themis.export.ImportResult
+import codes.godwill.themis.notify.QuietHours
+import codes.godwill.themis.ui.AppTab
+import codes.godwill.themis.ui.model.BackupProblem
+import codes.godwill.themis.ui.model.BackupStatusUi
+import codes.godwill.themis.ui.model.InsightUiMapper
+import codes.godwill.themis.ui.screens.SettingsActions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow as KFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,15 +57,22 @@ import java.time.YearMonth
  * built from the repository's flows through [AppStateBuilder]; every action goes to the repository.
  * The permission state comes from the activity, which owns the permission request.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ThemisViewModel(
     private val repository: LedgerRepository,
     private val allowedSenders: Set<String>,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Categories, the first-run pass and insights. Null until the data layer provides it. */
+    private val meaning: MeaningSource? = null,
+    /** Builds the insights screen; kept while its inputs are unchanged. Tests count its calls. */
+    insightsMapper: InsightsMapper = InsightsMapper(InsightUiMapper::map),
 ) : ViewModel() {
 
     private val ui = MutableStateFlow(
         AppUi(month = YearMonth.from(TimeFormat.date(clock())), permission = PermissionState.NOT_ASKED),
     )
+
+    private val insightsCache = InsightsUiCache(insightsMapper)
 
     private val data = combine(
         combine(repository.ledger(), repository.edits(), repository.unknownMessages()) { l, e, u -> Triple(l, e, u) },
@@ -55,14 +84,93 @@ class ThemisViewModel(
         AppData(ledger, edits, unknown, templates, status, asked, identity)
     }
 
-    val state: StateFlow<ThemisAppState> = combine(data, ui) { d, u -> AppStateBuilder.build(d, u, allowedSenders, clock()) }
+    /** Quiet hours and the weekly summary, where notifications are wired. */
+    private val settings: KFlow<Pair<QuietHours?, Boolean?>> = repository.notifications?.let { c ->
+        combine(c.quietHours, c.weeklySummary) { q, w -> Pair<QuietHours?, Boolean?>(q, w) }.orNull().map { it ?: Pair(null, null) }
+    } ?: flowOf(Pair(null, null))
+
+    /** Each source starts as null, so a slow calculation never holds the rest of the app back. */
+    private fun <T> KFlow<T>.orNull(): KFlow<T?> = map<T, T?> { it }.onStart { emit(null) }
+
+    private val meaningData: KFlow<MeaningData> = if (meaning == null) {
+        flowOf(MeaningData())
+    } else {
+        val monthly = ui.map { it.month }.distinctUntilChanged().flatMapLatest { month ->
+            val insights = meaning.insights(month).orNull()
+            val headline = meaning.headline(month).orNull()
+            // The entries behind the insights, some outside this month, categorised from the same memory.
+            val insightCategories = combine(insights, headline) { i, h -> i?.let { InsightUiMapper.keys(it, h.orEmpty()) }.orEmpty() }
+                .distinctUntilChanged()
+                .flatMapLatest { keys -> meaning.categoriesFor(keys).orNull() }
+            combine(meaning.monthCategories(month).orNull(), insights, headline, insightCategories) { c, i, h, ic ->
+                MonthMeaning(c, i, h, ic)
+            }
+        }
+        val picker = ui.map { it.pickerKey }.distinctUntilChanged().flatMapLatest { key ->
+            if (key == null) {
+                flowOf(null to null)
+            } else {
+                val tx = TransactionKey.restore(key)
+                combine(meaning.categoryFor(tx).orNull(), meaning.personModeFor(tx).orNull()) { r, m -> r to m }
+            }
+        }
+        combine(monthly, picker, meaning.firstRun().orNull(), meaning.unlabelled().orNull()) { m, (p, mode), f, u ->
+            MeaningData(
+                monthCategories = m.categories, insightCategories = m.insightCategories, picker = p, pickerPersonMode = mode,
+                firstRun = f, insights = m.insights, headline = m.headline, unlabelled = u,
+                subjectName = meaning::subjectName, groupIdOf = meaning::groupIdOf, available = true,
+            )
+        }
+    }
+
+    val state: StateFlow<ThemisAppState> = combine(data.combine(meaningData) { d, m -> d.withMeaning(m) }, settings, ui) { d, (q, w), u ->
+        AppStateBuilder.build(d.withSettings(q, w), u, allowedSenders, clock(), insightsCache)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ThemisAppState(today = TimeFormat.date(clock())))
 
+    /** The backup passphrase, between the passphrase dialog and the system's "save as" picker. Never in saved state. */
+    private var pendingBackup: CharArray? = null
+
+    /** The file chosen to restore from, until its passphrase is entered. */
+    private var pendingRestore: Uri? = null
+
+    init {
+        // A notification's deep link: the picker for its entry, or the insights. Consumed once shown in the state.
+        viewModelScope.launch {
+            repository.deepLinks.pending.collect { link ->
+                when (link) {
+                    null -> return@collect
+                    is DeepLink.Label -> ui.update { it.copy(pickerKey = link.key.value) }
+                    DeepLink.Insights -> ui.update { it.copy(openTab = AppTab.INSIGHTS, pickerKey = null) }
+                }
+                repository.deepLinks.consume(link)
+            }
+        }
+    }
+
     fun setPermission(permission: PermissionState) = ui.update { it.copy(permission = permission) }
 
-    /** The actions the screens call. The two permission actions belong to the activity. */
-    fun actions(onAllowSms: () -> Unit, onOpenSettings: () -> Unit) = ThemisActions(
+    /** Reads again whether prompts would be shown; the activity calls it on resume and after the permission dialog. */
+    fun refreshNotifications() {
+        val allowed = repository.notifications?.canPost() ?: false
+        ui.update { it.copy(notificationsAllowed = allowed) }
+    }
+
+    /**
+     * The actions the screens call. The permission actions and the system's file pickers belong
+     * to the activity: [onAllowNotifications], [onCreateBackupFile] (after the passphrase is
+     * chosen) and [onOpenBackupFile]; their results come back through [backupFileChosen] and
+     * [restoreFileChosen]. [resolver] opens the chosen documents.
+     */
+    fun actions(
+        onAllowSms: () -> Unit,
+        onOpenSettings: () -> Unit,
+        onAllowNotifications: () -> Unit = {},
+        onCreateBackupFile: () -> Unit = {},
+        onOpenBackupFile: () -> Unit = {},
+        resolver: () -> ContentResolver? = { null },
+    ) = ThemisActions(
         onAllowSms = onAllowSms,
         onOpenSettings = onOpenSettings,
         onRetry = { launch { repository.scanNow(ScanTrigger.MANUAL) } },
@@ -79,9 +187,19 @@ class ThemisViewModel(
             ui.update { it.copy(pickerKey = null) }
             launch {
                 val tx = TransactionKey.restore(key)
-                repository.setCategory(tx, answer.category.id)
-                if (answer.note.isNotBlank()) repository.setNote(tx, answer.note)
+                val id = CategoryTree.resolve(answer.category.id)
+                if (meaning != null && id != null) {
+                    // For a person the picker always says which: "always this" or "ask each time".
+                    meaning.answerCategory(tx, id, answer.rule?.let(AppStateBuilder::personMode), answer.note.ifBlank { null })
+                } else {
+                    repository.setCategory(tx, answer.category.id)
+                    if (answer.note.isNotBlank()) repository.setNote(tx, answer.note)
+                }
             }
+        },
+        onGroupAnswer = { groupId, answer ->
+            val id = CategoryTree.resolve(answer.category.id)
+            if (meaning != null && id != null) launch { meaning.answerGroup(groupId, id, answer.rule?.let(AppStateBuilder::personMode)) }
         },
         onDismissPicker = { ui.update { it.copy(pickerKey = null) } },
         onSaveAccounts = { absa, airtel ->
@@ -96,7 +214,96 @@ class ThemisViewModel(
             launch { repository.confirmTransferLink(TransactionKey.restore(out), TransactionKey.restore(into), true) }
         },
         onDismissMessage = { ui.update { it.copy(messagePreview = null) } },
+        onTabOpened = { ui.update { it.copy(openTab = null) } },
+        settings = SettingsActions(
+            onAllowNotifications = onAllowNotifications,
+            onQuietHours = { q ->
+                repository.notifications?.setQuietHours(QuietHours(q.enabled, q.startMinute, q.endMinute))
+            },
+            onWeeklySummary = { on -> repository.notifications?.setWeeklySummary(on) },
+            onBackup = { passphrase ->
+                clearPending()
+                pendingBackup = passphrase
+                onCreateBackupFile()
+            },
+            onChooseRestore = {
+                clearPending()
+                onOpenBackupFile()
+            },
+            onRestore = { passphrase -> restore(resolver(), passphrase) },
+            onCancelRestore = {
+                pendingRestore = null
+                ui.update { it.copy(restoreAwaitingPassphrase = false) }
+            },
+            onDismissStatus = { ui.update { if (it.backup.busy) it else it.copy(backup = BackupStatusUi.Idle) } },
+        ),
     )
+
+    /** The system's "save as" picker came back: [uri] is where the owner chose to save, null when they cancelled. */
+    fun backupFileChosen(resolver: ContentResolver, uri: Uri?) {
+        val passphrase = pendingBackup
+        pendingBackup = null
+        if (uri == null || passphrase == null) {
+            passphrase?.fill('\u0000')
+            // A picker result without a passphrase: the process was restarted in between.
+            if (uri != null) ui.update { it.copy(backup = BackupStatusUi.Failed(BackupProblem.NOT_SAVED)) }
+            return
+        }
+        ui.update { it.copy(backup = BackupStatusUi.Saving) }
+        launch {
+            val status = try {
+                val result = repository.exportLabelsTo(resolver, uri, passphrase)
+                BackupStatusUi.Saved(result.rows, result.includesKey)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                BackupStatusUi.Failed(BackupProblem.NOT_SAVED)
+            } finally {
+                passphrase.fill('\u0000')
+            }
+            ui.update { it.copy(backup = status) }
+        }
+    }
+
+    /** The system's file picker came back with a backup to restore ([uri]), or null when cancelled. Asks for its passphrase next. */
+    fun restoreFileChosen(uri: Uri?) {
+        pendingRestore = uri
+        ui.update { it.copy(restoreAwaitingPassphrase = uri != null) }
+    }
+
+    private fun restore(resolver: ContentResolver?, passphrase: CharArray) {
+        val uri = pendingRestore
+        pendingRestore = null
+        ui.update { it.copy(restoreAwaitingPassphrase = false) }
+        if (uri == null || resolver == null) {
+            passphrase.fill('\u0000')
+            return
+        }
+        ui.update { it.copy(backup = BackupStatusUi.Restoring) }
+        launch {
+            val status = try {
+                restoreStatus(repository.importLabelsFrom(resolver, uri, passphrase))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                BackupStatusUi.Failed(BackupProblem.NOT_A_LABEL_FILE)
+            } finally {
+                passphrase.fill('\u0000')
+            }
+            ui.update { it.copy(backup = status) }
+        }
+    }
+
+    private fun clearPending() {
+        pendingBackup?.fill('\u0000')
+        pendingBackup = null
+        pendingRestore = null
+    }
+
+    override fun onCleared() {
+        clearPending()
+        super.onCleared()
+    }
 
     private fun showMessages(keys: List<String>) {
         if (keys.isEmpty()) return
@@ -121,13 +328,25 @@ class ThemisViewModel(
     class Factory(
         private val repository: LedgerRepository,
         private val allowedSenders: Set<String>,
+        private val meaning: MeaningSource? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = ThemisViewModel(repository, allowedSenders) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            ThemisViewModel(repository, allowedSenders, meaning = meaning) as T
     }
 
-    private companion object {
-        const val STOP_TIMEOUT_MS = 5_000L
+    companion object {
+        private const val STOP_TIMEOUT_MS = 5_000L
+
+        /** What the settings page says about an import. */
+        fun restoreStatus(result: ImportResult): BackupStatusUi = when (result) {
+            is ImportResult.Imported -> BackupStatusUi.Restored(result.added, result.alreadyPresent, result.keyRestored)
+            ImportResult.NotALabelFile -> BackupStatusUi.Failed(BackupProblem.NOT_A_LABEL_FILE)
+            ImportResult.NewerVersion -> BackupStatusUi.Failed(BackupProblem.NEWER_VERSION)
+            ImportResult.WrongPassphraseOrDamaged -> BackupStatusUi.Failed(BackupProblem.WRONG_PASSPHRASE)
+            ImportResult.DifferentInstall -> BackupStatusUi.Failed(BackupProblem.DIFFERENT_INSTALL)
+            ImportResult.NotRestored -> BackupStatusUi.Failed(BackupProblem.NOT_RESTORED)
+        }
     }
 }
 
@@ -168,3 +387,11 @@ object ReviewAnswers {
         }
     }
 }
+
+/** The selected month's flows from a [MeaningSource], as last emitted. */
+private class MonthMeaning(
+    val categories: Map<TransactionKey, CategoryId?>?,
+    val insights: AllInsights?,
+    val headline: List<Insight>?,
+    val insightCategories: Map<TransactionKey, CategoryId?>?,
+)

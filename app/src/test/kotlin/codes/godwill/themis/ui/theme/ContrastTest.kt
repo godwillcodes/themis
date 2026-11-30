@@ -49,6 +49,16 @@ class ContrastTest {
         // surfaceContainerLow card: the bar colour must stand out from its track.
         out += Pair("$theme money-in bar on track", p.swatch(SemanticRole.MONEY_IN).fg, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
         out += Pair("$theme money-out bar on track", p.swatch(SemanticRole.MONEY_OUT).fg, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
+        // Insights charts and coverage bars: brand bars on the same track, the muted bar for
+        // spending with no category, and the target tick on the coverage bar.
+        out += Pair("$theme chart bar on track", s.primary, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
+        out += Pair("$theme muted bar on track", s.outline, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
+        out += Pair("$theme target tick on track", s.onSurfaceVariant, s.surfaceContainerHighest, Contrast.AA_NON_TEXT)
+        out += Pair("$theme target tick on card", s.onSurfaceVariant, s.surfaceContainerLow, Contrast.AA_NON_TEXT)
+        // The calm confirmation: a check on primary inside a primaryContainer panel.
+        out += Pair("$theme check circle on primaryContainer", s.primary, s.primaryContainer, Contrast.AA_NON_TEXT)
+        // The unlabelled chip's border (its text colour, onSurfaceVariant, checked above as text).
+        surfaces.forEach { (bn, bg) -> out += Pair("$theme unlabelled border on $bn", s.onSurfaceVariant, bg, Contrast.AA_NON_TEXT) }
         return out
     }
 

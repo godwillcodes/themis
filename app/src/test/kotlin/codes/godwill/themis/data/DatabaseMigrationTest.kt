@@ -59,6 +59,35 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `an exported schema is never edited in place`() {
+        // Version 1 as committed in phase 5. A change to its tables is a new version with a migration.
+        val v1 = File("schemas/${ThemisDatabase::class.java.name}/1.json").readText()
+        val hash = Regex("\"identityHash\"\\s*:\\s*\"([0-9a-f]+)\"").find(v1)!!.groupValues[1]
+        assertEquals("837834cadd38b233ab6bbc879f0ac01c", hash)
+    }
+
+    @Test
+    fun `version 1 migrates to 2 with every memory and prompt table, empty and writable`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 1).use { db -> insertMessage(db) }
+        helper.runMigrationsAndValidate(name, 2, true, ThemisDatabase.MIGRATION_1_2).use { db ->
+            for (table in listOf("memory_merchant", "memory_person", "memory_answer_history", "prompt_history", "prompt_tokens")) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0), table) }
+            }
+            db.execSQL("INSERT INTO memory_merchant (counterparty, category, made_at_ms) VALUES ('m:example shop', 'food.groceries', 1)")
+            db.execSQL("INSERT INTO prompt_tokens (token, tx_key, notification_id, made_at_ms) VALUES ('${"a".repeat(32)}', 'msg:x', 1, 1)")
+            db.query("SELECT COUNT(*) FROM messages").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+        // The app opens the migrated file with its own schema.
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            assertEquals(1, runBlocking { db.memory().allMerchants() }.size)
+        } finally {
+            db.close()
+        }
+    }
+
     private fun insertMessage(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             "INSERT INTO messages (message_key, sender, received_at_ms, sent_at_ms, first_seen_at_ms, parser_version, outcome, " +

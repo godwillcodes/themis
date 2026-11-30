@@ -22,6 +22,7 @@ import codes.godwill.themis.data.db.toRow
 import codes.godwill.themis.data.db.toRows
 import codes.godwill.themis.data.keys.KeySecretUnavailable
 import codes.godwill.themis.data.keys.MessageKeySecretStore
+import codes.godwill.themis.data.keys.ReplaceableSecret
 import codes.godwill.themis.data.keys.SecretSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,8 @@ data class ScanResult(
  *
  *  - a message is identified by its key, so a message already stored is never stored again;
  *  - messages and events are never deleted, so a message deleted from the phone keeps its
- *    transaction;
+ *    transaction (the one exception, [restoreSecret], clears them only when every one is still
+ *    in the inbox and reads them again at once);
  *  - a stored message whose parser is now newer is read again, if it is still in the inbox;
  *  - the ledger is rebuilt from all stored events by the core engine and replaced in one
  *    transaction. The owner's edits live in their own tables and are never touched; the
@@ -90,6 +92,11 @@ class Ingestor(
     private val engineSettings: EngineSettings = EngineSettings(),
     /** The moment pending holds are aged against; null ages them against the latest message, as a one-off import does. */
     private val asOf: () -> Long? = clock,
+    /**
+     * Runs after every successful rebuild, still inside the scan lock: the "what was this for?"
+     * pass, which must see merged entries only, never one SMS at a time. It must not throw.
+     */
+    private val afterRebuild: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -101,6 +108,24 @@ class Ingestor(
     val allowedSenders: Set<String> = versions.keys
 
     suspend fun scan(trigger: ScanTrigger): ScanResult = mutex.withLock { tracked(trigger) { scanLocked() } }
+
+    /**
+     * Settles a secret change a crash interrupted (see [ReplaceableSecret]): a staged secret whose
+     * fingerprint the database holds was committed and is made current; any other never was and
+     * is discarded. Runs, under the scan lock, before anything reads the secret, so the first
+     * scan after a restart sees the secret and the database agreeing. Failing here only leaves the
+     * staged secret for the next try; the key check then reports any mismatch.
+     */
+    private suspend fun reconcileStagedSecret() {
+        val store = secrets as? ReplaceableSecret ?: return
+        try {
+            val staged = store.stagedFingerprint() ?: return
+            if (staged == db.status().meta(META_KEY_FINGERPRINT)) store.promote() else store.discardStaged()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
 
     /**
      * Rebuilds the ledger from stored events without reading the inbox: after the owner's
@@ -145,6 +170,7 @@ class Ingestor(
     internal fun classifier(secret: ByteArray) = Classifier(parsers, KeyMaker(secret))
 
     private suspend fun scanLocked(): ScanResult {
+        reconcileStagedSecret()
         val secret = try {
             secrets.secret()
         } catch (cancelled: CancellationException) {
@@ -234,11 +260,146 @@ class Ingestor(
             engine.build(events, own, engineSettings.copy(asOfMs = engineSettings.asOfMs ?: asOf()), decisions)
         }
         db.ledger().replace(ledger.toRows())
+        afterRebuild()
         null
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
         ScanResult(ScanResult.Kind.LEDGER_FAILED, errorType = error::class.simpleName)
+    }
+
+    // ---- The secret in a label backup -------------------------------------------------------------
+
+    /**
+     * The secret the stored keys were made with, for a label backup: null when it cannot be
+     * read, or is not the one the database was built with (a backup of it would not match).
+     */
+    suspend fun secretForBackup(): ByteArray? = mutex.withLock {
+        reconcileStagedSecret()
+        val secret = currentSecretOrNull() ?: return@withLock null
+        val stored = db.status().meta(META_KEY_FINGERPRINT)
+        secret.takeIf { stored == null || stored == MessageKeySecretStore.fingerprint(it) }
+    }
+
+    /** How [restoreSecret] ended. */
+    enum class SecretRestore {
+        /** The backup's secret is this install's already; [restoreSecret]'s write ran and the ledger was rebuilt. */
+        SAME,
+        /** The backup's secret is now this install's; the write ran and the inbox was read again with it. */
+        ADOPTED,
+        /** This install has data of its own under another secret. Nothing was changed. */
+        REFUSED,
+        /** The secret could not be saved, or the inbox could not be checked. Nothing was changed. */
+        FAILED,
+    }
+
+    /**
+     * Makes [secret], from the owner's label backup, this install's message-key secret, so that
+     * labels on keys made from it (every "msg:" key, such as an Absa alert's) match again after
+     * a reinstall, then runs [write] (the import's merge) in the same transaction.
+     *
+     * Allowed when nothing would be lost or mixed:
+     *  - the database was built with [secret] already, or holds no messages: the secret is saved
+     *    (when it differs) and nothing else changes;
+     *  - otherwise the stored messages were made with another secret. They are replaced only when
+     *    [hasOwnerData] is false (nothing the owner made in this install refers to them) and every
+     *    one is still in the inbox, read with the current secret, so reading the inbox again with
+     *    [secret] stores each of them once more. The messages, their events and the derived
+     *    ledger are cleared in the transaction, and the inbox is read again right after.
+     *
+     * Anything else is [SecretRestore.REFUSED], and nothing is written: two secrets are never mixed
+     * in one database. Holds the scan lock throughout, so no scan stores a message in between.
+     *
+     * Crash-safe: the new secret is staged first, the transaction then records its fingerprint
+     * with the write, and only after the commit is the staged secret made current. A crash before
+     * the commit leaves the old secret and the old database (the staged one is discarded on the
+     * next start); a crash after it leaves a staged secret the database names, promoted on the
+     * next start (see [reconcileStagedSecret]).
+     */
+    suspend fun restoreSecret(
+        secret: ByteArray,
+        hasOwnerData: suspend () -> Boolean,
+        write: suspend (clearedMessages: Boolean) -> Unit,
+    ): SecretRestore = mutex.withLock {
+        if (secret.size != MessageKeySecretStore.SECRET_BYTES) return@withLock SecretRestore.FAILED
+        reconcileStagedSecret()
+        val incoming = MessageKeySecretStore.fingerprint(secret)
+        val current = currentSecretOrNull()
+        val currentFingerprint = current?.let(MessageKeySecretStore::fingerprint)
+        val stored = db.status().meta(META_KEY_FINGERPRINT)
+        val clear = db.messages().count() > 0 && stored != incoming
+        if (clear) {
+            if (hasOwnerData()) return@withLock SecretRestore.REFUSED
+            // Only messages whose keys this install can make again can be checked against the inbox.
+            if (current == null || currentFingerprint != stored) return@withLock SecretRestore.REFUSED
+            when (allStoredStillInInbox(current)) {
+                null -> return@withLock SecretRestore.FAILED
+                false -> return@withLock SecretRestore.REFUSED
+                true -> Unit
+            }
+        }
+        val replace = currentFingerprint != incoming
+        val store = secrets as? ReplaceableSecret
+        if (replace && store == null) return@withLock SecretRestore.FAILED
+        val written = withContext(NonCancellable) {
+            try {
+                if (replace) store!!.stage(secret)
+            } catch (_: Exception) {
+                return@withContext false
+            }
+            try {
+                db.withTransaction {
+                    if (clear) {
+                        db.ledger().clear()
+                        db.messages().clearAllEventsForNewSecret()
+                        db.messages().clearAllForNewSecret()
+                    }
+                    db.status().putMeta(MetaRow(META_KEY_FINGERPRINT, incoming))
+                    write(clear)
+                }
+            } catch (_: Exception) {
+                // Nothing was committed: the old secret is still the current one.
+                if (replace) runCatching { store!!.discardStaged() }
+                return@withContext false
+            }
+            // Committed. If this fails, the next scan promotes the staged secret (the database names it).
+            if (replace) {
+                try {
+                    store!!.promote()
+                } catch (_: Exception) {
+                }
+            }
+            true
+        }
+        if (!written) return@withLock SecretRestore.FAILED
+        if (clear || replace) {
+            tracked(ScanTrigger.SETTINGS_CHANGED) { scanLocked() }
+            SecretRestore.ADOPTED
+        } else {
+            tracked(ScanTrigger.OWNER_EDIT) { rebuildOrFailure() ?: ScanResult(ScanResult.Kind.OK) }
+            SecretRestore.SAME
+        }
+    }
+
+    private fun currentSecretOrNull(): ByteArray? = try {
+        secrets.secret()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /** True when every stored message is in the inbox now, by its key under [secret]; null when the inbox cannot be read. */
+    private suspend fun allStoredStillInInbox(secret: ByteArray): Boolean? {
+        val rows = when (val read = withContext(Dispatchers.IO) { inbox.readAllowed(allowedSenders) }) {
+            is InboxRead.Rows -> read.rows
+            else -> return null
+        }
+        val inInbox = withContext(Dispatchers.Default) {
+            val classifier = classifier(secret)
+            rows.mapNotNullTo(HashSet()) { row -> classifier.classify(row.toRawMessage())?.key?.value }
+        }
+        return inInbox.containsAll(db.messages().allKeys())
     }
 
     /** Refuses a secret other than the one the stored keys were made with. Null when it matches. */

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strings for notifications, the notification permission and the label backup. Kept apart from
+  the screens' strings.xml. None of them carries an amount or a name: those come from the ledger
+  and fill the placeholders.
+-->
+<resources>
+    <!-- Channels, as the owner sees them in the system's notification settings. -->
+    <string name="notify_channel_prompts">What was this for?</string>
+    <string name="notify_channel_prompts_description">Asks what a new payment was for, once per new merchant or person. Nothing shows on the lock screen, and questions stay on this phone, never on a watch.</string>
+    <string name="notify_channel_weekly">Weekly summary</string>
+    <string name="notify_channel_weekly_description">Once a week, when there is something new in your insights. Off until you turn it on. The lock screen shows only that it is ready.</string>
+
+    <!-- The prompt. The title is who was paid; this is the title when the messages name nobody. -->
+    <string name="notify_prompt_untitled">A payment</string>
+    <!-- The prompt's public stand-in: no name, no amount. The lock screen shows nothing (VISIBILITY_SECRET), so this is never expected to appear. -->
+    <string name="notify_prompt_public_title">A payment to label</string>
+    <string name="notify_prompt_other">Other…</string>
+    <!-- The prompt's line, unlocked only: the amount and who it went to or came from. -->
+    <string name="notify_prompt_text_out">%1$s to %2$s</string>
+    <string name="notify_prompt_text_in">%1$s from %2$s</string>
+    <!-- The same, when the messages name nobody. -->
+    <string name="notify_prompt_text_out_unnamed">%1$s paid</string>
+    <string name="notify_prompt_text_in_unnamed">%1$s received</string>
+
+    <string name="notify_weekly_title">Your weekly summary is ready</string>
+
+    <!-- Asked once, after the first scan, on Android 13 and later. -->
+    <string name="notify_permission_title">Ask what payments were for?</string>
+    <string name="notify_permission_body">When a payment reaches a merchant or person Themis does not know yet, it can ask you what it was for, with one-tap answers. Nothing shows on the lock screen, questions stay on this phone (never on a watch), and quiet hours hold them overnight. If you say no, new payments wait for you in the Unlabelled list instead.</string>
+    <string name="notify_permission_allow">Continue</string>
+    <string name="notify_permission_not_now">Not now</string>
+
+    <!-- Label backup file. -->
+    <string name="export_file_name">themis-labels.themis</string>
+</resources>

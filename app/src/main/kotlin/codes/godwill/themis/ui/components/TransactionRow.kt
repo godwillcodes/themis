@@ -57,6 +57,8 @@ fun TransactionRow(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     amountModifier: Modifier = Modifier,
+    /** A line under the title, such as an entry's share of the figure it is listed under. */
+    caption: String? = null,
 ) {
     val title = row.title ?: stringResource(row.kind.label)
     val time = TimeFormat.time(row.occurredAtMs)
@@ -70,8 +72,9 @@ fun TransactionRow(
     val share = row.share
     val flow = if (share?.figure == Figure.UNEXPLAINED) Flow.NONE else row.flow
     val amountTint = share?.figure?.role?.let { Themis.semantic[it].fg } ?: amountColor(row.treatment, row.flow)
-    val shareText = share?.let { shareCaption(it, MoneyFormat.format(it.of)) }
-    val shareSpoken = share?.let { shareCaption(it, SpokenMoney.amount(it.of)) }
+    val shareText = listOfNotNull(share?.let { shareCaption(it, MoneyFormat.format(it.of)) }, caption).joinToString(" · ").ifEmpty { null }
+    val shareSpoken = listOfNotNull(share?.let { shareCaption(it, SpokenMoney.amount(it.of)) }, caption).joinToString(", ").ifEmpty { null }
+    val unlabelledSpoken = stringResource(R.string.row_unlabelled_spoken)
 
     val description = buildList {
         add(title)
@@ -81,6 +84,7 @@ fun TransactionRow(
         add(account)
         if (!row.treatment.quiet) add(treatmentLabel)
         row.category?.let(::add)
+        if (row.unlabelled) add(unlabelledSpoken)
         if (row.needsReview) add(reviewLabel)
     }.joinToString(", ")
 
@@ -150,10 +154,15 @@ fun TransactionRow(
                         modifier = Modifier.weight(1f, fill = !stacked),
                     )
                     if (!row.treatment.quiet && !stacked) TreatmentChip(row.treatment)
+                    if (row.unlabelled && !stacked) UnlabelledChip()
                 }
                 if (!row.treatment.quiet && stacked) {
                     Spacer(Modifier.size(Spacing.half))
                     TreatmentChip(row.treatment)
+                }
+                if (row.unlabelled && stacked) {
+                    Spacer(Modifier.size(Spacing.half))
+                    UnlabelledChip()
                 }
             }
         }

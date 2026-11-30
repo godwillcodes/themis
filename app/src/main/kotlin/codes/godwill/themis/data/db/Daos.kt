@@ -21,6 +21,21 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
 
+    @Query("SELECT message_key FROM messages")
+    suspend fun allKeys(): List<String>
+
+    /**
+     * Only for adopting the message-key secret of a label backup on a fresh install, where every
+     * stored message is still in the inbox and is read again at once (see Ingestor.restoreSecret).
+     * Nothing else ever deletes a message.
+     */
+    @Query("DELETE FROM messages")
+    suspend fun clearAllForNewSecret()
+
+    /** As [clearAllForNewSecret], for the events made from those messages. */
+    @Query("DELETE FROM events")
+    suspend fun clearAllEventsForNewSecret()
+
     /** Never replaces: a message already seen keeps its row. */
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(rows: List<MessageRow>)
@@ -49,6 +64,33 @@ interface MessageDao {
 
     @Query("SELECT message_key, template FROM messages")
     fun templates(): Flow<List<MessageTemplate>>
+
+    /**
+     * The first time the app saw each current ledger entry: the earliest first_seen_at_ms over the
+     * messages behind it. Kept with the message from the scan that first stored it.
+     */
+    @Query(
+        "SELECT em.tx_key AS tx_key, MIN(m.first_seen_at_ms) AS first_seen_at_ms FROM ledger_entry_messages em " +
+            "JOIN messages m ON m.message_key = em.message_key GROUP BY em.tx_key",
+    )
+    suspend fun firstSeenByEntry(): List<EntryFirstSeen>
+
+    @Query(
+        "SELECT em.tx_key AS tx_key, MIN(m.first_seen_at_ms) AS first_seen_at_ms FROM ledger_entry_messages em " +
+            "JOIN messages m ON m.message_key = em.message_key GROUP BY em.tx_key",
+    )
+    fun firstSeenByEntryFlow(): Flow<List<EntryFirstSeen>>
+
+    /** The first time any message was stored, or null before the first. */
+    @Query("SELECT MIN(first_seen_at_ms) FROM messages")
+    suspend fun firstMessageSeenAtMs(): Long?
+
+    /**
+     * Messages the parsers recognised and ignored as a failed attempt (a failed transaction, a
+     * wrong PIN): their keys and times only. [templates] names the templates.
+     */
+    @Query("SELECT message_key, received_at_ms FROM messages WHERE outcome = 'IGNORED' AND template IN (:templates) ORDER BY received_at_ms, message_key")
+    fun failedAttempts(templates: List<String>): Flow<List<MessageTime>>
 
     @Upsert
     suspend fun upsertEvents(rows: List<EventRow>)
@@ -90,6 +132,21 @@ data class MessageTemplate(
     override fun toString(): String = "MessageTemplate(hidden)"
 }
 
+data class EntryFirstSeen(
+    @androidx.room.ColumnInfo(name = "tx_key") val txKey: String,
+    @androidx.room.ColumnInfo(name = "first_seen_at_ms") val firstSeenAtMs: Long,
+) {
+    override fun toString(): String = "EntryFirstSeen(hidden)"
+}
+
+/** A message's key and the time it arrived. Never its text. */
+data class MessageTime(
+    @androidx.room.ColumnInfo(name = "message_key") val messageKey: String,
+    @androidx.room.ColumnInfo(name = "received_at_ms") val receivedAtMs: Long,
+) {
+    override fun toString(): String = "MessageTime(hidden)"
+}
+
 /** Everything a rebuild writes, replaced as a whole. */
 class DerivedLedger(
     val entries: List<LedgerEntryRow>,
@@ -129,6 +186,10 @@ abstract class LedgerDao {
         insertStaleDecisionKeys(ledger.staleDecisionKeys)
     }
 
+    /** Empties the derived ledger, for a new message-key secret; the rescan that follows rebuilds it. */
+    @Transaction
+    open suspend fun clear() = replace(DerivedLedger(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+
     /**
      * Emits whenever any derived ledger table changes (Room re-runs a query on every change to
      * the tables it reads, without comparing results). The value itself means nothing; readers
@@ -163,8 +224,18 @@ abstract class LedgerDao {
     )
     abstract fun entry(key: String): Flow<EntryWithParts?>
 
+    @Transaction
+    @Query(
+        "SELECT * FROM ledger_entries WHERE tx_key = :key OR tx_key IN " +
+            "(SELECT tx_key FROM ledger_entry_aliases WHERE alias_key = :key) ORDER BY (tx_key = :key) DESC, tx_key LIMIT 1",
+    )
+    abstract suspend fun entryNow(key: String): EntryWithParts?
+
     @Query("SELECT * FROM ledger_entry_aliases")
     abstract fun aliases(): Flow<List<LedgerEntryAliasRow>>
+
+    @Query("SELECT * FROM ledger_entry_aliases")
+    abstract suspend fun allAliases(): List<LedgerEntryAliasRow>
 
     @Query("SELECT * FROM transfers ORDER BY position")
     abstract suspend fun transfers(): List<TransferRow>
@@ -233,6 +304,39 @@ interface EditDao {
     @Query("SELECT * FROM edit_link ORDER BY id") suspend fun allLinks(): List<LinkEditRow>
     @Query("SELECT * FROM edit_transfer_mark ORDER BY id") suspend fun allTransferMarks(): List<TransferMarkEditRow>
     @Query("SELECT * FROM edit_gap_reason ORDER BY id") suspend fun allGapReasons(): List<GapReasonEditRow>
+
+    // One-off reads for the label export.
+    @Query("SELECT * FROM edit_category ORDER BY id") suspend fun allCategories(): List<CategoryEditRow>
+    @Query("SELECT * FROM edit_note ORDER BY id") suspend fun allNotes(): List<NoteEditRow>
+    @Query("SELECT * FROM edit_label ORDER BY id") suspend fun allLabels(): List<LabelEditRow>
+    @Query("SELECT * FROM edit_review_dismissal ORDER BY id") suspend fun allDismissals(): List<ReviewDismissalEditRow>
+}
+
+/** The owner's category memory and the prompt record. Only inserts, apart from the notification tokens. */
+@Dao
+interface MemoryDao {
+    @Insert suspend fun insert(row: MerchantAnswerRow)
+    @Insert suspend fun insert(row: PersonAnswerRow)
+    @Insert suspend fun insert(row: AnswerHistoryRow)
+    @Insert suspend fun insert(row: PromptRow)
+    @Insert suspend fun insert(row: PromptTokenRow)
+
+    @Query("SELECT * FROM memory_merchant ORDER BY id") fun merchants(): Flow<List<MerchantAnswerRow>>
+    @Query("SELECT * FROM memory_person ORDER BY id") fun people(): Flow<List<PersonAnswerRow>>
+    @Query("SELECT * FROM memory_answer_history ORDER BY id") fun history(): Flow<List<AnswerHistoryRow>>
+    @Query("SELECT * FROM prompt_history ORDER BY id") fun prompts(): Flow<List<PromptRow>>
+
+    @Query("SELECT * FROM memory_merchant ORDER BY id") suspend fun allMerchants(): List<MerchantAnswerRow>
+    @Query("SELECT * FROM memory_person ORDER BY id") suspend fun allPeople(): List<PersonAnswerRow>
+    @Query("SELECT * FROM memory_answer_history ORDER BY id") suspend fun allHistory(): List<AnswerHistoryRow>
+    @Query("SELECT * FROM prompt_history ORDER BY id") suspend fun allPrompts(): List<PromptRow>
+
+    @Query("SELECT * FROM prompt_tokens WHERE token = :token") suspend fun token(token: String): PromptTokenRow?
+    @Query("SELECT * FROM prompt_tokens WHERE tx_key IN (:keys)") suspend fun tokensFor(keys: List<String>): List<PromptTokenRow>
+    @Query("SELECT COALESCE(MAX(notification_id), 0) FROM prompt_tokens") suspend fun maxNotificationId(): Int
+
+    /** Forgets every notification token: after the message-key secret changed, none stands for an entry any more. */
+    @Query("DELETE FROM prompt_tokens") suspend fun clearTokens()
 }
 
 @Dao
@@ -251,4 +355,7 @@ interface StatusDao {
 
     @Upsert
     suspend fun putMeta(row: MetaRow)
+
+    @Query("DELETE FROM meta WHERE name = :name")
+    suspend fun deleteMeta(name: String)
 }

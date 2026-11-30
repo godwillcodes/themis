@@ -7,7 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /*
- * The database has three kinds of table.
+ * The database has four kinds of table.
  *
  *  1. Inputs, append-only: [MessageRow] and [EventRow]. A message row is never deleted, so a
  *     message the owner deletes from the phone keeps its place. Its classification columns are
@@ -19,6 +19,9 @@ import androidx.room.PrimaryKey
  *     stable TransactionKey (or the engine's stable GapId or ReviewId), so they survive every
  *     rebuild. The latest row for a key wins. Every rebuild passes the decisions among them
  *     (transfer and refund links, transfer marks, gap reasons) to the engine as OwnerDecisions.
+ *  4. The owner's category memory and prompt record, append-only: tables whose names start with
+ *     memory_ and prompt_history, keyed by stable counterparty and transaction keys. prompt_tokens
+ *     is bookkeeping for notifications and is never exported.
  *
  * No table holds message text. Enum values are stored by name.
  */
@@ -324,6 +327,88 @@ data class ReviewDismissalEditRow(
     @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
 ) {
     override fun toString(): String = "ReviewDismissalEditRow(hidden)"
+}
+
+// ---- Category memory (append-only, the owner's own) ---------------------------------------------
+// Keyed by the core's stable CounterpartyId text ("m:" merchant identity, "p:" person), never by a
+// message. Order is the AUTOINCREMENT id, as for the edit tables: the latest row for a key wins.
+// Category text is read through CategoryTree.resolve, so an answer stored under an earlier ID still
+// applies after the list changes; text that resolves to nothing is ignored, never guessed.
+
+/** The owner's category for a merchant identity, or cleared (null). Applies to every entry with it. */
+@Entity(tableName = "memory_merchant", indices = [Index("counterparty")])
+data class MerchantAnswerRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "counterparty") val counterparty: String,
+    @ColumnInfo(name = "category") val category: String?,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "MerchantAnswerRow(hidden)"
+}
+
+/**
+ * The owner's answer for a person in one direction (core PersonKey): "always this" with a
+ * category, or "ask each time" (category null). Only "always this" ever categorises anything.
+ */
+@Entity(tableName = "memory_person", indices = [Index("person", "direction")])
+data class PersonAnswerRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "person") val person: String,
+    /** One of the core MoneyDirection. */
+    @ColumnInfo(name = "direction") val direction: String,
+    /** One of the core PersonMode. */
+    @ColumnInfo(name = "mode") val mode: String,
+    @ColumnInfo(name = "category") val category: String?,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "PersonAnswerRow(hidden)"
+}
+
+/** One answer given for a counterparty, counted to put the owner's usual categories first in suggestions. */
+@Entity(tableName = "memory_answer_history", indices = [Index("counterparty")])
+data class AnswerHistoryRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "counterparty") val counterparty: String,
+    @ColumnInfo(name = "category") val category: String,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "AnswerHistoryRow(hidden)"
+}
+
+/**
+ * One "what was this for?" prompt the app raised: a posted notification, or (without the
+ * notification permission) an entry put on the unlabelled list. Feeds the core PromptHistory:
+ * the entry, plus its merchant or its person and direction, are never asked about again.
+ */
+@Entity(tableName = "prompt_history", indices = [Index("tx_key")])
+data class PromptRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    @ColumnInfo(name = "tx_key") val txKey: String,
+    /** The merchant asked about ("m:..."), or null for a person or an entry that names nobody. */
+    @ColumnInfo(name = "merchant") val merchant: String?,
+    /** The person asked about ("p:..."), with [personDirection]; null otherwise. */
+    @ColumnInfo(name = "person") val person: String?,
+    @ColumnInfo(name = "person_direction") val personDirection: String?,
+    /** True when a notification was posted; false when the prompt went to the unlabelled list only. */
+    @ColumnInfo(name = "posted") val posted: Boolean,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "PromptRow(hidden)"
+}
+
+/**
+ * The opaque token a notification carries instead of a transaction key: random, made once per
+ * prompt, and only meaningful to this database. Never exported.
+ */
+@Entity(tableName = "prompt_tokens", indices = [Index("tx_key")])
+data class PromptTokenRow(
+    @PrimaryKey @ColumnInfo(name = "token") val token: String,
+    @ColumnInfo(name = "tx_key") val txKey: String,
+    /** The notification's id, so an answer given anywhere can take the notification away. */
+    @ColumnInfo(name = "notification_id") val notificationId: Int,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "PromptTokenRow(hidden)"
 }
 
 // ---- Bookkeeping -------------------------------------------------------------------------------

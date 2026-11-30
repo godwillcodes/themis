@@ -10,12 +10,16 @@ import codes.godwill.themis.core.SenderParser
 import codes.godwill.themis.core.parsers.Parsers
 import codes.godwill.themis.data.AppGraph
 import codes.godwill.themis.data.GraphOwner
+import codes.godwill.themis.data.NotifyParts
 import codes.godwill.themis.data.db.ThemisDatabase
 import codes.godwill.themis.data.keys.MessageKeySecretStore
 import codes.godwill.themis.data.keys.SecretSource
 import codes.godwill.themis.data.keys.SecretWrapper
 import codes.godwill.themis.data.settings.OwnIdentityStore
 import codes.godwill.themis.ingest.TelephonyInbox
+import codes.godwill.themis.notify.AndroidPromptPoster
+import codes.godwill.themis.notify.NotificationSettings
+import codes.godwill.themis.notify.PromptScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +50,14 @@ class SoftwareWrapper(private val key: SecretKey = KeyGenerator.getInstance("AES
             .doFinal(wrapped.ciphertext)
 }
 
+/** Records every prompt re-check asked for, instead of scheduling WorkManager. */
+class RecordingScheduler : PromptScheduler {
+    val requests = mutableListOf<Long>()
+    override fun checkAt(atMs: Long, nowMs: Long) {
+        requests += atMs
+    }
+}
+
 /** A fixed, settable clock. */
 class TestClock(var now: Long = 1_800_000_000_000L) : () -> Long {
     override fun invoke(): Long = now
@@ -61,13 +73,22 @@ class Harness(
     secrets: SecretSource = MessageKeySecretStore(File(folder, "secret"), SoftwareWrapper()),
     val database: ThemisDatabase = inMemoryDatabase(context),
     val identityStore: OwnIdentityStore = identityStore(folder),
+    /** Wires the "what was this for?" prompts, with the real poster and a recording scheduler. */
+    val notify: Boolean = false,
 ) {
-    val graph = AppGraph(database, TelephonyInbox(context), secrets, identityStore, parsers, clock)
+    val scheduler = RecordingScheduler()
+    val notificationSettings = NotificationSettings(context.getSharedPreferences("test-notify-${System.nanoTime()}", Context.MODE_PRIVATE))
+    val weeklySwitches = mutableListOf<Boolean>()
+    val poster = AndroidPromptPoster(context)
+    val graph = AppGraph(
+        database, TelephonyInbox(context), secrets, identityStore, parsers, clock,
+        notify = if (notify) NotifyParts(poster, scheduler, notificationSettings) { weeklySwitches += it } else null,
+    )
     val ingestor get() = graph.ingestor
     val repository get() = graph.repository
 
     fun withParsers(parsers: List<SenderParser>) =
-        Harness(context, provider, folder, clock, parsers, graph.secrets, database, identityStore)
+        Harness(context, provider, folder, clock, parsers, graph.secrets, database, identityStore, notify)
 
     fun close() {
         database.close()
@@ -89,6 +110,12 @@ class Harness(
 
         fun denySms(context: Context = ApplicationProvider.getApplicationContext()) =
             shadowOf(context as Application).denyPermissions(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+
+        fun grantNotifications(context: Context = ApplicationProvider.getApplicationContext()) =
+            shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        fun denyNotifications(context: Context = ApplicationProvider.getApplicationContext()) =
+            shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 

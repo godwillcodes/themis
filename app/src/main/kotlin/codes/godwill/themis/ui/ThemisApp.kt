@@ -65,6 +65,17 @@ import codes.godwill.themis.ui.model.ReviewQueueUi
 import codes.godwill.themis.ui.model.ScanHealthUi
 import codes.godwill.themis.ui.state.SelectionToken
 import codes.godwill.themis.ui.model.TransactionDetailUi
+import codes.godwill.themis.ui.model.FirstRunUi
+import codes.godwill.themis.ui.model.InsightsUi
+import codes.godwill.themis.ui.model.PickerSubject
+import codes.godwill.themis.ui.model.UnlabelledUi
+import codes.godwill.themis.ui.screens.EntryListScreen
+import codes.godwill.themis.ui.screens.FirstRunScreen
+import codes.godwill.themis.ui.screens.InsightsScreen
+import codes.godwill.themis.ui.screens.UnlabelledScreen
+import codes.godwill.themis.ui.screens.SettingsActions
+import codes.godwill.themis.ui.screens.SettingsScreen
+import codes.godwill.themis.ui.model.SettingsUi
 import codes.godwill.themis.ui.screens.AccountsScreen
 import codes.godwill.themis.ui.screens.CategoryAnswer
 import codes.godwill.themis.ui.screens.ChooseTransferDialog
@@ -109,6 +120,16 @@ data class ThemisAppState(
     val aliases: Map<String, String> = emptyMap(),
     /** The owner can open "Your accounts" to set or change their accounts. True once SMS access is granted. */
     val accountsEditable: Boolean = false,
+    /** The insights for the month on screen. */
+    val insights: LoadState<InsightsUi> = LoadState.Loading,
+    /** The first-run pass, once the data layer has worked it out. */
+    val firstRun: FirstRunUi? = null,
+    /** Spending without a label, for when notifications are off. */
+    val unlabelled: UnlabelledUi = UnlabelledUi(emptyList()),
+    /** A tab a notification asked for (the weekly summary opens Insights), until the screen shows it. */
+    val openTab: AppTab? = null,
+    /** The settings page. */
+    val settings: SettingsUi = SettingsUi(),
 ) {
     /** The detail for [key], current or earlier. Null when the transaction is no longer there. */
     fun detailFor(key: String?): TransactionDetailUi? {
@@ -144,10 +165,17 @@ data class ThemisActions(
     /** The owner picked which out and in entries of an ambiguous group are the transfer. */
     val onChooseTransfer: (out: String, into: String) -> Unit = { _, _ -> },
     val onDismissMessage: () -> Unit = {},
+    /** The owner's answer for a whole first-run group, by its opaque ID. */
+    val onGroupAnswer: (groupId: String, CategoryAnswer) -> Unit = { _, _ -> },
+    /** The screen has shown [ThemisAppState.openTab]. */
+    val onTabOpened: () -> Unit = {},
+    /** The settings page's own actions. */
+    val settings: SettingsActions = SettingsActions(),
 )
 
 enum class AppTab(val label: Int, val icon: ImageVector) {
     MONTH(R.string.nav_overview, ThemisIcons.Overview),
+    INSIGHTS(R.string.nav_insights, ThemisIcons.Insights),
     REVIEW(R.string.nav_review, ThemisIcons.Review),
 }
 
@@ -206,6 +234,14 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     )
 
     var tab by rememberSaveable { mutableStateOf(AppTab.MONTH) }
+    // A page over the list pane: the first-run pass, the unlabelled list, or the entries behind an
+    // insight's figure (saved as a one-way token of the figure's ID).
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // The first-run pass: groups hidden on screen (answered, or skipped), and the one being
+    // answered with the full list. Saved as tokens; resolved against the current groups.
+    var hiddenGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var skippedGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var groupPickerToken by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedToken by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf<Figure?>(null) }
     val selectable = state.selectableKeys
@@ -222,9 +258,19 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         }
     }
     val select: (String?) -> Unit = { key -> selectedToken = key?.let(SelectionToken::of) }
+    // A notification asked for a tab (the weekly summary opens Insights): show it, then say so.
+    LaunchedEffect(state.openTab) {
+        state.openTab?.let { asked ->
+            tab = asked
+            page = null
+            selectedToken = null
+            actions.onTabOpened()
+        }
+    }
     // Hoisted above the layout switch so a fold or unfold keeps each list's scroll position.
     val monthList = rememberLazyListState()
     val reviewList = rememberLazyListState()
+    val insightsList = rememberLazyListState()
 
     val panes = Panes(
         state = state,
@@ -234,20 +280,32 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         filter = filter,
         monthList = monthList,
         reviewList = reviewList,
+        insightsList = insightsList,
         onSelect = select,
         onFilter = { filter = it },
-        onTab = { tab = it },
+        onTab = { tab = it; page = null },
+        page = page,
+        onPage = { page = it },
+        hiddenGroups = hiddenGroups.toSet(),
+        skippedCount = skippedGroups.size,
+        onHideGroup = { id, skipped ->
+            val token = SelectionToken.of(id)
+            hiddenGroups = hiddenGroups + token
+            if (skipped) skippedGroups = skippedGroups + token
+        },
+        onShowSkipped = { hiddenGroups = hiddenGroups - skippedGroups.toSet(); skippedGroups = emptyList() },
+        onGroupPicker = { groupPickerToken = SelectionToken.of(it) },
     )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val twoPane = maxWidth >= Spacing.twoPaneMinWidth
         Scaffold(
-            bottomBar = { if (!twoPane) BottomBar(tab, state.review.count) { tab = it; select(null) } },
+            bottomBar = { if (!twoPane) BottomBar(tab, state.review.count) { tab = it; page = null; select(null) } },
         ) { padding ->
             val inner = Modifier.padding(padding).consumeWindowInsets(padding)
             if (twoPane) {
                 Row(inner.fillMaxSize()) {
-                    Rail(tab, state.review.count) { tab = it }
+                    Rail(tab, state.review.count) { tab = it; page = null }
                     Box(Modifier.weight(1f).fillMaxHeight()) { panes.List() }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Box(Modifier.weight(1f).fillMaxHeight()) { panes.Detail(onBack = null) }
@@ -261,8 +319,21 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     state.picker?.let { picker ->
         CategoryPickerSheet(
             picker,
-            onAnswer = { actions.onCategoryAnswer(picker.transaction.key, it) },
+            onAnswer = { answer -> picker.transaction?.let { actions.onCategoryAnswer(it.key, answer) } },
             onDismiss = actions.onDismissPicker,
+        )
+    }
+    val groups = state.firstRun?.groups.orEmpty()
+    val pickerGroup = SelectionToken.resolve(groupPickerToken, groups.map { it.id })?.let { id -> groups.first { it.id == id } }
+    if (pickerGroup != null) {
+        CategoryPickerSheet(
+            CategoryPickerUi(PickerSubject.Group(pickerGroup), pickerGroup.suggestions, isPerson = pickerGroup.isPerson),
+            onAnswer = { answer ->
+                groupPickerToken = null
+                hiddenGroups = hiddenGroups + SelectionToken.of(pickerGroup.id)
+                actions.onGroupAnswer(pickerGroup.id, answer)
+            },
+            onDismiss = { groupPickerToken = null },
         )
     }
     val gapItem = SelectionToken.resolve(gapToken, reviewItems.map { it.id })?.let { id -> reviewItems.first { it.id == id } }
@@ -318,12 +389,21 @@ private class Panes(
     val filter: Figure?,
     val monthList: LazyListState,
     val reviewList: LazyListState,
+    val insightsList: LazyListState,
     val onSelect: (String?) -> Unit,
     val onFilter: (Figure?) -> Unit,
     val onTab: (AppTab) -> Unit,
+    val page: String?,
+    val onPage: (String?) -> Unit,
+    val hiddenGroups: Set<String>,
+    val skippedCount: Int,
+    val onHideGroup: (id: String, skipped: Boolean) -> Unit,
+    val onShowSkipped: () -> Unit,
+    val onGroupPicker: (String) -> Unit,
 ) {
     @Composable
     fun List() {
+        if (page != null && Page()) return
         when (tab) {
             AppTab.MONTH -> when (val o = state.overview) {
                 LoadState.Loading -> LoadingSkeleton()
@@ -358,7 +438,34 @@ private class Panes(
                     filter = filter,
                     selectedKey = selected,
                     listState = monthList,
+                    firstRun = state.firstRun,
+                    onOpenFirstRun = { onPage(PAGE_FIRST_RUN) },
+                    unlabelledCount = state.unlabelled.count,
+                    onOpenUnlabelled = { onPage(PAGE_UNLABELLED) },
+                    onSettings = if (state.accountsEditable) ({ onPage(PAGE_SETTINGS) }) else null,
                 )
+            }
+            AppTab.INSIGHTS -> when (val i = state.insights) {
+                LoadState.Loading -> LoadingSkeleton(rows = 4)
+                is LoadState.Failed -> EmptyState(ThemisIcons.Insights, stringResource(i.reason.title), stringResource(i.reason.body))
+                is LoadState.Ready -> {
+                    val overview = (state.overview as? LoadState.Ready)?.value
+                    InsightsScreen(
+                        state = i.value,
+                        today = state.today,
+                        onOpenFigure = { onPage(PAGE_FIGURE + SelectionToken.of(it)) },
+                        onPreviousMonth = { onFilter(null); actions.onPreviousMonth() },
+                        onNextMonth = { onFilter(null); actions.onNextMonth() },
+                        canGoBack = overview?.canGoBack ?: false,
+                        canGoForward = overview?.canGoForward ?: false,
+                        onLabelRest = when {
+                            state.firstRun?.let { !it.reached && it.groups.isNotEmpty() } == true -> ({ onPage(PAGE_FIRST_RUN) })
+                            state.unlabelled.count > 0 -> ({ onPage(PAGE_UNLABELLED) })
+                            else -> null
+                        },
+                        listState = insightsList,
+                    )
+                }
             }
             AppTab.REVIEW -> ReviewQueueScreen(
                 queue = state.review,
@@ -368,6 +475,50 @@ private class Panes(
                 listState = reviewList,
             )
         }
+    }
+
+    /** The page over the list pane. False when it no longer resolves (its figure changed), so the tab shows. */
+    @Composable
+    private fun Page(): Boolean {
+        val p = page ?: return false
+        BackHandler { onPage(null) }
+        when {
+            p == PAGE_FIRST_RUN -> {
+                val firstRun = state.firstRun ?: return false
+                val hidden = firstRun.groups.map { it.id }.filter { SelectionToken.of(it) in hiddenGroups }.toSet()
+                FirstRunScreen(
+                    firstRun,
+                    onAnswer = { g, c ->
+                        onHideGroup(g.id, false)
+                        // A one-tap answer asks nothing more: a person keeps the mode chosen before
+                        // ("ask each time" stays), and a first answer is "always this". "Other…" asks.
+                        actions.onGroupAnswer(g.id, CategoryAnswer(c, "", null))
+                    },
+                    onOther = { onGroupPicker(it.id) },
+                    onSkipGroup = { onHideGroup(it.id, true) },
+                    onShowSkipped = onShowSkipped,
+                    onClose = { onPage(null) },
+                    hidden = hidden,
+                    skippedCount = skippedCount,
+                )
+            }
+            p == PAGE_SETTINGS -> SettingsScreen(state.settings, actions.settings, onBack = { onPage(null) })
+            p == PAGE_UNLABELLED -> UnlabelledScreen(state.unlabelled, onBack = { onPage(null) }, onLabel = actions.onRequestCategory)
+            p.startsWith(PAGE_FIGURE) -> {
+                val insights = (state.insights as? LoadState.Ready)?.value ?: return false
+                val id = SelectionToken.resolve(p.removePrefix(PAGE_FIGURE), insights.figures.keys) ?: return false
+                EntryListScreen(
+                    insights.figures.getValue(id),
+                    insights,
+                    today = state.today,
+                    onBack = { onPage(null) },
+                    onRowClick = { onSelect(it) },
+                    selectedKey = selected,
+                )
+            }
+            else -> return false
+        }
+        return true
     }
 
     @Composable
@@ -392,6 +543,11 @@ private class Panes(
         }
     }
 }
+
+private const val PAGE_FIRST_RUN = "first_run"
+private const val PAGE_UNLABELLED = "unlabelled"
+private const val PAGE_SETTINGS = "settings"
+private const val PAGE_FIGURE = "figure:"
 
 @Composable
 private fun BottomBar(tab: AppTab, reviewCount: Int, onTab: (AppTab) -> Unit) {

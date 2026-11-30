@@ -49,7 +49,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import androidx.compose.foundation.clickable
+import codes.godwill.themis.ui.components.CoverageBar
 import codes.godwill.themis.ui.components.EmptyState
+import codes.godwill.themis.ui.format.PercentFormat
+import codes.godwill.themis.ui.model.FirstRunUi
 import codes.godwill.themis.ui.components.MonthSummaryCard
 import codes.godwill.themis.ui.components.SectionHeader
 import codes.godwill.themis.ui.components.TransactionRow
@@ -87,17 +91,25 @@ fun MonthOverviewScreen(
     onOpenSettings: () -> Unit = {},
     /** Opens "Your accounts". Null hides the menu item. */
     onEditAccounts: (() -> Unit)? = null,
+    /** Opens the settings page (notifications, quiet hours, label backup); null leaves it out of the menu. */
+    onSettings: (() -> Unit)? = null,
     filter: Figure? = null,
     selectedKey: String? = null,
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(),
+    /** The first-run pass, offered until 90% of spending is labelled. Null hides it. */
+    firstRun: FirstRunUi? = null,
+    onOpenFirstRun: () -> Unit = {},
+    /** Spending without a label, for when notifications are off. */
+    unlabelledCount: Int = 0,
+    onOpenUnlabelled: () -> Unit = {},
 ) {
     val days = state.filtered(filter)
     val now by rememberNow()
     val banner = scan.banner(now)
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "header") {
-            MonthHeader(state, onPreviousMonth, onNextMonth, onEditAccounts)
+            MonthHeader(state, onPreviousMonth, onNextMonth, onEditAccounts, onSettings)
         }
         item(key = "updated") { UpdatedLine(scan, now) }
         if (banner != null) {
@@ -112,6 +124,12 @@ fun MonthOverviewScreen(
                 onFigureClick = onFigureClick,
                 modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
             )
+        }
+        if (firstRun != null && !firstRun.reached && firstRun.groups.isNotEmpty() && filter == null) {
+            item(key = "first-run") { FirstRunCard(firstRun, onOpenFirstRun) }
+        }
+        if (unlabelledCount > 0 && filter == null) {
+            item(key = "unlabelled") { UnlabelledLine(unlabelledCount, onOpenUnlabelled) }
         }
         if (filter != null) {
             item(key = "filter") {
@@ -169,7 +187,13 @@ private fun rememberNow(): State<Long> = produceState(System.currentTimeMillis()
 private const val TICK_MS = 60_000L
 
 @Composable
-private fun MonthHeader(state: MonthOverviewUi, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, onEditAccounts: (() -> Unit)?) {
+private fun MonthHeader(
+    state: MonthOverviewUi,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onEditAccounts: (() -> Unit)?,
+    onSettings: (() -> Unit)?,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.x1, vertical = Spacing.x1),
         verticalAlignment = Alignment.CenterVertically,
@@ -187,18 +211,27 @@ private fun MonthHeader(state: MonthOverviewUi, onPreviousMonth: () -> Unit, onN
         IconButton(onClick = onNextMonth, enabled = state.canGoForward) {
             Icon(ThemisIcons.ChevronRight, contentDescription = stringResource(R.string.overview_next_month))
         }
-        if (onEditAccounts != null) {
+        if (onEditAccounts != null || onSettings != null) {
             var open by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { open = true }) {
                     Icon(ThemisIcons.More, contentDescription = stringResource(R.string.overview_more))
                 }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.overview_your_accounts)) },
-                        onClick = { open = false; onEditAccounts() },
-                        leadingIcon = { Icon(ThemisIcons.Lock, contentDescription = null) },
-                    )
+                    if (onEditAccounts != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.overview_your_accounts)) },
+                            onClick = { open = false; onEditAccounts() },
+                            leadingIcon = { Icon(ThemisIcons.Lock, contentDescription = null) },
+                        )
+                    }
+                    if (onSettings != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.overview_settings)) },
+                            onClick = { open = false; onSettings() },
+                            leadingIcon = { Icon(ThemisIcons.Settings, contentDescription = null) },
+                        )
+                    }
                 }
             }
         }
@@ -290,6 +323,58 @@ private fun ScanBannerCard(banner: ScanBanner, now: Long, running: Boolean, onRe
                 }
             }
         }
+    }
+}
+
+/** An invitation to the first-run pass: the labelled share now, to scale, and one action. */
+@Composable
+private fun FirstRunCard(state: FirstRunUi, onOpen: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Column(Modifier.padding(start = Spacing.x2, end = Spacing.x1, top = Spacing.x2, bottom = Spacing.x1)) {
+            Text(
+                stringResource(R.string.firstrun_card_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(Spacing.half))
+            Text(
+                stringResource(R.string.firstrun_card_body, PercentFormat.progress(state.coveredBp)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = Spacing.x1),
+            )
+            Spacer(Modifier.height(Spacing.x1_5))
+            CoverageBar(state.coveredBp, state.targetBp, Modifier.padding(end = Spacing.x1))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
+                    Text(stringResource(R.string.firstrun_card_action))
+                }
+            }
+        }
+    }
+}
+
+/** "12 payments without a label", quietly: a row, not a warning. */
+@Composable
+private fun UnlabelledLine(count: Int, onOpen: () -> Unit) {
+    val text = pluralStringResource(R.plurals.overview_unlabelled, count, count)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = stringResource(R.string.overview_unlabelled_action), onClick = onOpen)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(ThemisIcons.Label, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(Spacing.x1_5))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.overview_unlabelled_action), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -86,6 +86,26 @@ fun VerificationBadge(verification: Verification, modifier: Modifier = Modifier,
     )
 }
 
+/**
+ * "Unlabelled": a quiet outlined pill in the neutral text colour. Not a warning: an entry
+ * without a category is normal until the owner answers, so it never takes a semantic colour.
+ */
+@Composable
+fun UnlabelledChip(modifier: Modifier = Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    StatusPill(
+        label = stringResource(codes.godwill.themis.R.string.row_unlabelled),
+        icon = ThemisIcons.Label,
+        container = Color.Transparent,
+        content = muted,
+        // The text colour, at 1 dp: neutral and quiet, and it holds 3:1 on every surface a row
+        // sits on, including a selected row (the outline colour does not, in dark).
+        border = BorderStroke(1.dp, muted),
+        shape = ThemisShape.pill,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun StatusPill(
     label: String,

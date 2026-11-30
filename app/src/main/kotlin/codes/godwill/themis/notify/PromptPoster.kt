@@ -1,0 +1,207 @@
+package codes.godwill.themis.notify
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import codes.godwill.themis.MainActivity
+import codes.godwill.themis.R
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.CategoryTree
+import codes.godwill.themis.core.categories.MoneyDirection
+
+/**
+ * One "what was this for?" notification. Carries the prompt's opaque [token], never the
+ * transaction key. Holds a name and an amount, so [toString] hides them.
+ */
+data class PromptNotification(
+    val id: Int,
+    val token: String,
+    /** Who was paid or who paid, as printed; null when the messages name nobody. */
+    val title: String?,
+    val amount: Money,
+    val suggestions: List<CategoryId>,
+    /** Whether the money went out ("KSh 500 to …") or came in ("KSh 500 from …"). */
+    val direction: MoneyDirection = MoneyDirection.OUT,
+) {
+    override fun toString(): String = "PromptNotification(id=$id, suggestions=$suggestions)"
+}
+
+/** Posts and removes prompts. The app uses [AndroidPromptPoster]; tests may record instead. */
+interface PromptPoster {
+    /** True when a posted notification would be shown: the permission is granted and notifications are on. */
+    fun canPost(): Boolean
+
+    fun post(notification: PromptNotification)
+
+    fun cancel(ids: Collection<Int>)
+
+    /** Takes away every prompt on show, whatever its id: their tokens no longer stand for anything. */
+    fun cancelAllPrompts()
+}
+
+/**
+ * Posts prompts on the "What was this for?" channel.
+ *
+ * Android shows at most three action buttons on a notification (developer.android.com,
+ * "Create a notification", Add action buttons), so a prompt carries the two most likely
+ * categories and "Other…", which opens the full picker; tapping the notification opens it too.
+ * "Other" itself is never one of the two buttons: "Other…" already leads to every category.
+ *
+ * Unlocked, a prompt shows who and how much, with the direction ("KSh 500 to JANE EXAMPLE").
+ * On the lock screen it shows nothing at all: both the channel's lock-screen visibility and each
+ * prompt's visibility are [NotificationCompat.VISIBILITY_SECRET], so not even "a payment to
+ * label" appears (the public version is kept only as a stand-in that holds no name and no
+ * amount). Each prompt is local only ([NotificationCompat.Builder.setLocalOnly]), so it is never
+ * bridged to a watch or another paired device.
+ */
+class AndroidPromptPoster(context: Context) : PromptPoster {
+    private val context = context.applicationContext
+    private val manager = NotificationManagerCompat.from(this.context)
+
+    override fun canPost(): Boolean = manager.areNotificationsEnabled() && permitted() &&
+        manager.getNotificationChannel(CHANNEL_PROMPTS)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    private fun permitted(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    override fun post(notification: PromptNotification) {
+        ensureChannels(context)
+        if (!permitted()) return
+        manager.notify(notification.id, build(notification))
+    }
+
+    override fun cancel(ids: Collection<Int>) {
+        ids.forEach { manager.cancel(it) }
+    }
+
+    override fun cancelAllPrompts() {
+        val system = context.getSystemService(NotificationManager::class.java) ?: return
+        system.activeNotifications.filter { it.notification.channelId == CHANNEL_PROMPTS }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    internal fun build(n: PromptNotification): android.app.Notification {
+        val public = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
+            .setSmallIcon(SMALL_ICON)
+            .setContentTitle(context.getString(R.string.notify_prompt_public_title))
+            .setLocalOnly(true)
+            .build()
+        val builder = NotificationCompat.Builder(context, CHANNEL_PROMPTS)
+            .setSmallIcon(SMALL_ICON)
+            .setContentTitle(n.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.notify_prompt_untitled))
+            .setContentText(NotificationText.line(context, n))
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setPublicVersion(public)
+            .setLocalOnly(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPicker(n))
+        buttons(n.suggestions).forEachIndexed { i, id ->
+            val name = CategoryTree.byId(id)?.name ?: return@forEachIndexed
+            builder.addAction(0, name, answer(n, id, i))
+        }
+        builder.addAction(0, context.getString(R.string.notify_prompt_other), openPicker(n))
+        return builder.build()
+    }
+
+    private fun answer(n: PromptNotification, category: CategoryId, index: Int): PendingIntent {
+        val intent = Intent(context, PromptActionReceiver::class.java)
+            .setAction(PromptActionReceiver.ACTION_ANSWER)
+            .putExtra(PromptActionReceiver.EXTRA_TOKEN, n.token)
+            .putExtra(PromptActionReceiver.EXTRA_CATEGORY, category.value)
+            .putExtra(PromptActionReceiver.EXTRA_NOTIFICATION_ID, n.id)
+        return PendingIntent.getBroadcast(context, requestCode(n.id, index), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun openPicker(n: PromptNotification): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_LABEL)
+            .putExtra(EXTRA_LABEL_TOKEN, n.token)
+            .putExtra(EXTRA_NOTIFICATION_ID, n.id)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(context, requestCode(n.id, OPEN_SLOT), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    companion object {
+        const val CHANNEL_PROMPTS = "prompts"
+        const val CHANNEL_WEEKLY = "weekly_summary"
+        const val ACTION_LABEL = "codes.godwill.themis.action.LABEL"
+        const val ACTION_INSIGHTS = "codes.godwill.themis.action.INSIGHTS"
+        const val EXTRA_LABEL_TOKEN = "codes.godwill.themis.extra.LABEL_TOKEN"
+        const val EXTRA_NOTIFICATION_ID = "codes.godwill.themis.extra.NOTIFICATION_ID"
+        const val SUGGESTION_BUTTONS = 2
+        private const val OPEN_SLOT = 7
+
+        /** The app's monochrome status-bar icon: a white tag on transparent (res/drawable/ic_stat_label.xml). */
+        val SMALL_ICON: Int = R.drawable.ic_stat_label
+
+        /** The categories offered as buttons: the likeliest named ones, never "Other" (the "Other…" button covers it). */
+        internal fun buttons(suggestions: List<CategoryId>): List<CategoryId> =
+            suggestions.filter { it != CategoryTree.OTHER && CategoryTree.byId(it) != null }.take(SUGGESTION_BUTTONS)
+
+        /** Each prompt's pending intents get their own request code, so one never replaces another's extras. */
+        internal fun requestCode(id: Int, slot: Int): Int = id * 8 + slot
+
+        /** Creates both channels; safe to call again (Android keeps the owner's changes to a channel). */
+        fun ensureChannels(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_PROMPTS, context.getString(R.string.notify_channel_prompts), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = context.getString(R.string.notify_channel_prompts_description)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+                },
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_WEEKLY, context.getString(R.string.notify_channel_weekly), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = context.getString(R.string.notify_channel_weekly_description)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+                },
+            )
+        }
+    }
+}
+
+/** Plain text for notifications. Locale-free, as on the screens: "KSh 1,250", "USD 12.50". */
+object NotificationText {
+    /** The prompt's line: "KSh 500 to JANE EXAMPLE", "KSh 500 from JANE EXAMPLE", or "KSh 500 paid" / "received" with no name. */
+    fun line(context: Context, n: PromptNotification): String {
+        val amount = amount(n.amount)
+        val name = n.title?.trim()?.takeIf { it.isNotEmpty() }
+        return when (n.direction) {
+            MoneyDirection.OUT -> name?.let { context.getString(R.string.notify_prompt_text_out, amount, it) }
+                ?: context.getString(R.string.notify_prompt_text_out_unnamed, amount)
+            MoneyDirection.IN -> name?.let { context.getString(R.string.notify_prompt_text_in, amount, it) }
+                ?: context.getString(R.string.notify_prompt_text_in_unnamed, amount)
+        }
+    }
+
+    private const val NBSP = ' '
+
+    fun amount(money: Money): String {
+        val minor = money.minorUnits
+        val magnitude = if (minor < 0) -minor else minor
+        val whole = magnitude / 100
+        val cents = (magnitude % 100).toInt()
+        val digits = whole.toString()
+        val grouped = buildString {
+            val first = digits.length % 3
+            digits.forEachIndexed { i, c ->
+                if (i > 0 && (i - first) % 3 == 0) append(',')
+                append(c)
+            }
+        }
+        val prefix = if (money.currency == "KES") "KSh" else money.currency
+        val sign = if (minor < 0) "−" else ""
+        return sign + prefix + NBSP + grouped + if (cents != 0) "." + cents.toString().padStart(2, '0') else ""
+    }
+}

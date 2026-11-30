@@ -99,6 +99,45 @@ object ThemisIcons {
         }
     }
 
+    /** A rising line through points over a baseline: insights. */
+    val Insights: ImageVector by lazy {
+        icon("Insights") {
+            line(4f, 20f, 20f, 20f)
+            poly(4f to 15f, 9f to 10f, 13f to 13f, 20f to 5f)
+            circle(9f, 10f, 0.5f); circle(13f, 13f, 0.5f)
+        }
+    }
+    /** Three sliders: the settings page. */
+    val Settings: ImageVector by lazy {
+        icon("Settings") {
+            line(4f, 6f, 20f, 6f); line(4f, 12f, 20f, 12f); line(4f, 18f, 20f, 18f)
+            circle(9f, 6f, 2f); circle(15f, 12f, 2f); circle(8f, 18f, 2f)
+        }
+    }
+    /** A box with an arrow out of it: saving a copy elsewhere. */
+    val Backup: ImageVector by lazy {
+        icon("Backup") { poly(4f to 13f, 4f to 20f, 20f to 20f, 20f to 13f); line(12f, 16f, 12f, 4f); poly(7.5f to 8.5f, 12f to 4f, 16.5f to 8.5f) }
+    }
+    /** A box with an arrow into it: putting a saved copy back. */
+    val Restore: ImageVector by lazy {
+        icon("Restore") { poly(4f to 13f, 4f to 20f, 20f to 20f, 20f to 13f); line(12f, 4f, 12f, 16f); poly(7.5f to 11.5f, 12f to 16f, 16.5f to 11.5f) }
+    }
+    /** A bell: notifications. */
+    val Bell: ImageVector by lazy {
+        icon("Bell") {
+            moveTo(6f, 16f); lineTo(6f, 10.5f); curveTo(6f, 7f, 8.7f, 4.5f, 12f, 4.5f); curveTo(15.3f, 4.5f, 18f, 7f, 18f, 10.5f); lineTo(18f, 16f); lineTo(19.5f, 17.5f); lineTo(4.5f, 17.5f); close()
+            line(10f, 20.5f, 14f, 20.5f)
+        }
+    }
+    val Search: ImageVector by lazy { icon("Search") { circle(10.5f, 10.5f, 6f); line(15f, 15f, 20f, 20f) } }
+    /** A label tag with a plus: something still to label. */
+    val Label: ImageVector by lazy {
+        icon("Label") {
+            moveTo(3.5f, 12f); lineTo(12f, 3.5f); lineTo(20.5f, 3.5f); lineTo(20.5f, 12f); lineTo(12f, 20.5f); close()
+            line(16f, 6f, 16f, 10f); line(14f, 8f, 18f, 8f)
+        }
+    }
+
     private fun icon(name: String, autoMirror: Boolean = false, draw: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(
             name = "Themis.$name",

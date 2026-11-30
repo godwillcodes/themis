@@ -421,7 +421,7 @@ abstract class VerifyReleaseDexTask : DefaultTask() {
 
 /*
  * The exact permissions each build may ask for. The app asks for the two SMS ones itself (the
- * release build only). The rest come from WorkManager, which runs the scans; why each is there
+ * release build only) and for POST_NOTIFICATIONS (both builds). The rest come from WorkManager, which runs the scans; why each is there
  * is written in src/main/AndroidManifest.xml. None of them lets the app send data anywhere.
  */
 val workManagerPermissions = listOf(
@@ -431,6 +431,12 @@ val workManagerPermissions = listOf(
     "android.permission.WAKE_LOCK",
 )
 val smsPermissions = listOf("android.permission.READ_SMS", "android.permission.RECEIVE_SMS")
+/*
+ * Asked for by the app itself, in both builds: posts the "what was this for?" prompts and the
+ * weekly summary (a runtime permission from Android 13). A notification is local to the phone;
+ * with no INTERNET permission it cannot carry anything off it. Added in phase 6, reviewed here.
+ */
+val notificationPermissions = listOf("android.permission.POST_NOTIFICATIONS")
 
 androidComponents {
     onVariants { variant ->
@@ -444,6 +450,7 @@ androidComponents {
             // asks for it, so that receivers it registers at run time are reachable from the app only.
             val ownReceiverPermission = variant.applicationId.map { "$it.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" }
             allowedPermissions.addAll(workManagerPermissions)
+            allowedPermissions.addAll(notificationPermissions)
             allowedPermissions.add(ownReceiverPermission)
             if (!isDebug) allowedPermissions.addAll(smsPermissions)
             mayBeDebuggable.set(isDebug)
