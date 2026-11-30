@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The activity theme. Compose draws everything; this only sets the window colour so there is
+    no white flash in dark mode before the first frame. DayNight parent follows the system setting.
+    To use it, set android:theme="@style/Theme.Themis" on the application in the manifest.
+-->
+<resources>
+    <style name="Theme.Themis" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/themis_window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

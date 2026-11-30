@@ -12,6 +12,8 @@ private-notes.*
 !core/src/test/resources/**/*.xml
 *.json
 !**/src/**/*.json
+# Room's exported database schemas: table shapes only, never data. Committed so migrations can be tested.
+!app/schemas/**/*.json
 *.txt
 *.csv
 *.tsv

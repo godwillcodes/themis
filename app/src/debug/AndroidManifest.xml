@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The debug (".dev") build holds only made-up data and never asks for SMS access, so the SMS
+  permissions and the receiver are removed from its merged manifest. The build checks this.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+
+    <application>
+        <receiver android:name=".ingest.SmsReceivedReceiver" tools:node="remove" />
+    </application>
+
+</manifest>

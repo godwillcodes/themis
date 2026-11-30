@@ -91,6 +91,7 @@ DIGITS = re.compile(r"\d+")
 PREFIXED_PHONE = re.compile(r"(?:2540?|0)[71]\d{8}")  # audit:pattern
 BARE_PHONE = re.compile(r"(?:7\d|1[01])\d{7}")  # audit:pattern
 PHONE_PREFIXES = {"254", "2540", "0"}
+CODE_LITERAL = re.compile(r"\d{1,3}(?:_\d{3})+")  # audit:pattern
 ENDING = re.compile(r"(?:\b[Xx]{2,}|\*{2,})[ \t\-]?(\d{3,10})(?!\d)")  # audit:pattern
 
 EXPORT_PATTERNS = [
@@ -149,6 +150,12 @@ def phone_tails(line):
             continue  # fewer than nine characters cannot hold nine digits
         groups = DIGITS.findall(run.group())
         before = line[run.start() - 1] if run.start() else ""
+        # 100_000_100 is a number written in code, not a phone number. Only bare
+        # numbers get this exemption; a 0- or 254-prefixed number is always checked.
+        after = line[run.end()] if run.end() < len(line) else ""
+        code_literal = bool(CODE_LITERAL.fullmatch(run.group())) and (
+            len(groups) >= 4 or after in "Ll" and after != ""
+            or len(set("".join(groups)[2:])) <= 2)
         # A 0- or 254-prefixed number may start at any group: a date, count or list
         # number often comes first. A bare nine-digit number may only start where the
         # run starts, right after a country or trunk prefix, or right after another
@@ -170,7 +177,7 @@ def phone_tails(line):
                 if PREFIXED_PHONE.fullmatch(digits):
                     starts.add(j + 1)
                     yield digits[-9:]
-                elif (free and BARE_PHONE.fullmatch(digits) and len(set(digits[2:])) > 1
+                elif (free and not code_literal and BARE_PHONE.fullmatch(digits) and len(set(digits[2:])) > 1
                       and (i > 0 or not (before.isalnum() or before == "_"))):
                     starts.add(j + 1)
                     yield digits
@@ -915,6 +922,8 @@ def self_test(private):
         ("phone after a list number", "1. " + " ".join([phone[:4], phone[4:7], phone[7:]])),
         ("254 phone after a count", "3 254" + tail),
         ("two phones joined by a slash", phone + " / " + phone[:-1] + "9"),
+        ("prefixed phone written like a code literal", "_".join([phone[:1], phone[1:4], phone[4:7], phone[7:]])),
+        ("bare phone written as a code literal", "val x = " + "_".join([tail[:3], tail[3:6], tail[6:]])),
     ]:
         expect("12a " + label, generic(text))
     expect("12a made-up phone numbers pass", generic("0700000012 and +254700000099 and 700000000"), False)
@@ -922,7 +931,8 @@ def self_test(private):
                         ("millisecond timestamp", "val t = 1800000000000L"),
                         ("round number", "val cap = 100_000_000"),
                         ("version and date", "version 1.10.2 on 2026-11-30, id 33608094"),
-                        ("grouped millisecond timestamp", "val sentAt = 1_" + tail[:3] + "_999_990_000L")]:
+                        ("grouped millisecond timestamp", "val sentAt = 1_" + tail[:3] + "_999_990_000L"),
+                        ("amount written as a code literal", "say(" + "_".join(["100", "000", "100"]) + ")")]:
         expect("12a " + label + " passes", generic(text), False)
 
     # 13: account endings

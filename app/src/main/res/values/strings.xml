@@ -1,3 +1,267 @@
 <resources>
     <string name="app_name">Themis</string>
+
+    <!-- Treatments: how a transaction counts. -->
+    <string name="treatment_spending">Spending</string>
+    <string name="treatment_income">Income</string>
+    <string name="treatment_transfer">Transfer</string>
+    <string name="treatment_probable_transfer">Probable transfer</string>
+    <string name="treatment_refund">Refund</string>
+    <string name="treatment_uncategorised_refund">Unlinked refund</string>
+    <string name="treatment_pending_hold">Pending</string>
+    <string name="treatment_unsettled_hold">Never settled</string>
+    <string name="treatment_debt_repayment">Loan repayment</string>
+    <string name="treatment_debt_disbursement">Loan received</string>
+
+    <!-- How an account's figures were checked. -->
+    <string name="verification_balance_checked">Balance-checked</string>
+    <string name="verification_balance_checked_explained">Every message prints a balance, and Themis checks that each one adds up.</string>
+    <string name="verification_from_alerts">From alerts</string>
+    <string name="verification_from_alerts_explained">These messages print no balance, so a missed or repeated alert cannot be detected. Figures are counted in full.</string>
+
+    <string name="account_airtel_money">Airtel Money</string>
+    <string name="account_absa">Absa</string>
+    <string name="account_pesalink">PesaLink</string>
+    <string name="account_kenya_power">Kenya Power</string>
+
+    <!-- Fallback titles when a message names nobody. -->
+    <string name="kind_send_to_person">Sent money</string>
+    <string name="kind_payment">Payment</string>
+    <string name="kind_receipt">Money received</string>
+    <string name="kind_bundle">Data bundle</string>
+    <string name="kind_airtime">Airtime</string>
+    <string name="kind_card_debit">Card payment</string>
+    <string name="kind_account_debit">Account debit</string>
+    <string name="kind_account_credit">Account credit</string>
+    <string name="kind_reversal">Reversal</string>
+    <string name="kind_merchant_refund">Merchant refund</string>
+    <string name="kind_evidence_sent">Transfer notice, sent</string>
+    <string name="kind_evidence_received">Transfer notice, received</string>
+    <string name="kind_electricity_token">Electricity token</string>
+
+    <!-- Month summary figures. -->
+    <string name="figure_money_in">Money in</string>
+    <string name="figure_money_out">Money out</string>
+    <string name="figure_pending">Pending</string>
+    <string name="figure_fees">Fees</string>
+    <string name="figure_pending_incoming">Money on its way</string>
+    <string name="figure_transfers_out">Moved to your other accounts</string>
+    <string name="figure_transfers_in">Arrived from your other accounts</string>
+    <string name="figure_probable_transfers_out">Probable transfers out</string>
+    <string name="figure_probable_transfers_in">Probable transfers in</string>
+    <string name="figure_refunds">Refunds</string>
+    <string name="figure_unlinked_refunds">Refunds not linked to a payment</string>
+    <string name="figure_loans_repaid">Loan repayments</string>
+    <string name="figure_loans_received">Loans received</string>
+    <string name="figure_unexplained">Unexplained balance change</string>
+    <string name="figure_foreign">Spent in other currencies</string>
+    <string name="summary_kept_apart">Kept out of in and out</string>
+    <string name="summary_includes_pending">Includes %1$s pending</string>
+    <string name="summary_accounts">How each account was checked</string>
+    <plurals name="summary_transaction_count">
+        <item quantity="one">%d transaction</item>
+        <item quantity="other">%d transactions</item>
+    </plurals>
+    <plurals name="summary_gap_count">
+        <item quantity="one">%d balance gap</item>
+        <item quantity="other">%d balance gaps</item>
+    </plurals>
+    <string name="summary_open_figure">Show these transactions</string>
+
+    <!-- Month overview. -->
+    <string name="overview_previous_month">Previous month</string>
+    <string name="overview_next_month">Next month</string>
+    <string name="overview_today">Today</string>
+    <string name="overview_yesterday">Yesterday</string>
+    <string name="overview_day_spent">%1$s spent</string>
+    <string name="overview_showing">Showing: %1$s</string>
+    <string name="overview_clear_filter">Show all</string>
+    <string name="overview_review_banner">%1$d to review</string>
+    <string name="overview_review_banner_action">Review</string>
+    <string name="overview_empty_title">No transactions this month</string>
+    <string name="overview_empty_body">Payments, transfers and money received from Airtel Money and Absa will appear here as their messages arrive.</string>
+    <string name="overview_filter_empty">Nothing in this figure this month.</string>
+    <string name="overview_more">More options</string>
+    <string name="overview_your_accounts">Your accounts</string>
+    <string name="overview_updated">Updated %1$s</string>
+    <string name="overview_checking">Checking for new messages</string>
+    <string name="ago_just_now">just now</string>
+    <plurals name="ago_minutes">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="ago_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <string name="ago_yesterday">yesterday at %1$s</string>
+    <string name="ago_on">%1$s at %2$s</string>
+
+    <!-- When the last check for new messages failed, or none has run for a day. -->
+    <string name="scan_failed_title">New messages could not be read</string>
+    <string name="scan_failed_body">The last check for new messages did not finish. Everything shown here is safe, but recent payments may be missing. Themis tries again on its own; you can also try now.</string>
+    <string name="scan_key_title">New messages are not being added</string>
+    <string name="scan_key_body">Your saved transactions are safe. Themis cannot add new ones because the key it uses to recognise messages on this phone no longer matches the one your history was built with. Trying again will not fix this. Installing the same build again over this one keeps everything as it is. Clearing the app\'s data in settings rebuilds your history from the messages still in your inbox, but your labels and answers are lost.</string>
+    <string name="scan_key_action">Open app settings</string>
+    <string name="scan_stale_title">Last updated %1$s</string>
+    <string name="scan_stale_body">Themis usually checks for new messages at least once a day, so recent payments may be missing.</string>
+    <string name="scan_stale_action">Check now</string>
+
+    <!-- Transaction row and detail. -->
+    <string name="row_approximate_time">About %1$s</string>
+    <string name="row_approximate_time_spoken">about %1$s, time from the phone</string>
+    <string name="row_needs_review">Needs review</string>
+    <string name="row_fee">Fee %1$s</string>
+    <string name="row_fee_of">Fee on %1$s</string>
+    <string name="row_gap_before">Unexplained change just before this %1$s</string>
+    <string name="row_part_of">Part of %1$s</string>
+    <string name="row_open">Open details</string>
+    <string name="detail_title">Transaction</string>
+    <string name="detail_back">Back</string>
+    <string name="detail_when">When</string>
+    <string name="detail_when_approximate">The message printed no time, so this is when the phone received it.</string>
+    <string name="detail_account">Account</string>
+    <string name="detail_how_it_counts">How it counts</string>
+    <string name="detail_counts_in_totals">Counted in this month\'s totals.</string>
+    <string name="detail_not_in_totals">Kept out of in and out.</string>
+    <string name="detail_category">What it was for</string>
+    <string name="detail_category_none">Not labelled yet</string>
+    <string name="detail_category_set">Label</string>
+    <string name="detail_category_change">Change</string>
+    <string name="detail_fee">Fee</string>
+    <string name="detail_balance_after">Balance after</string>
+    <string name="detail_number">Number</string>
+    <string name="detail_institution">Bank or network</string>
+    <string name="detail_reference">Account or reference</string>
+    <string name="detail_location">Where</string>
+    <string name="detail_energy">Electricity</string>
+    <string name="detail_energy_value">%1$s kWh</string>
+    <string name="detail_other_side">Other side of this transfer</string>
+    <string name="detail_refund_of">Refund of</string>
+    <string name="detail_built_from">Built from</string>
+    <plurals name="detail_message_count">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <string name="detail_templates_explained">Message types that matched. Message text is never stored.</string>
+    <string name="detail_needs_review">Waiting for you</string>
+    <string name="detail_select_prompt_title">Choose a transaction</string>
+    <string name="detail_select_prompt_body">Its details, and the messages it was built from, appear here.</string>
+
+    <!-- Review queue. -->
+    <string name="review_title">Review</string>
+    <string name="review_empty_title">Nothing to review</string>
+    <string name="review_empty_body">When Themis cannot settle something on its own, such as a transfer it cannot confirm or a balance that does not add up, it waits here for you.</string>
+    <string name="review_group_unknown">Messages Themis could not read</string>
+    <string name="review_group_unknown_explained">From an allowed sender, in a format Themis does not know yet. Not counted anywhere.</string>
+    <string name="review_group_probable_transfers">Probable transfers</string>
+    <string name="review_group_probable_transfers_explained">Same amount, close in time, nothing to confirm it. Kept out of totals until you decide.</string>
+    <string name="review_group_one_sided">Transfers with one side missing</string>
+    <string name="review_group_one_sided_explained">Money from or to your own account whose other message is not here.</string>
+    <string name="review_group_refunds">Refunds to confirm</string>
+    <string name="review_group_refunds_explained">Themis guessed which payment each refund undoes.</string>
+    <string name="review_group_gaps">Balances that do not add up</string>
+    <string name="review_group_gaps_explained">The printed balance moved by more than the messages explain. Usually a missing message.</string>
+    <string name="review_group_unsettled">Holds that never settled</string>
+    <string name="review_group_unsettled_explained">A card hold with no settlement within a week. Not counted.</string>
+    <string name="review_group_evidence">Notices with no matching alert</string>
+    <string name="review_group_evidence_explained">A transfer notice that fits no account movement, or fits more than one.</string>
+    <string name="review_unknown_message">Unread message</string>
+    <string name="review_ambiguous_transfer">Could be one of several transfers</string>
+    <string name="review_unconfirmed_transfer">Looks like a transfer</string>
+    <string name="review_one_sided_transfer">One side missing</string>
+    <string name="review_unconfirmed_refund">Refund link is a guess</string>
+    <string name="review_balance_gap">Balance gap</string>
+    <string name="review_unsettled_hold">Hold never settled</string>
+    <string name="review_ambiguous_evidence">Notice fits more than one payment</string>
+    <string name="review_evidence_without_alert">Notice with no account alert</string>
+    <string name="review_conflicting_merge">Messages disagree</string>
+    <string name="review_group_conflicting">Messages that disagree</string>
+    <string name="review_group_conflicting_explained">Two messages with the same transaction ID give a different amount or kind. Themis counted it once, from the message with the most detail.</string>
+    <string name="gap_reason_title">Why does this balance not add up?</string>
+    <string name="gap_reason_body">Your answer is kept with this gap. The amount stays in the unexplained line, so the month still adds up.</string>
+    <string name="gap_reason_missing_message">A message never arrived or was deleted</string>
+    <string name="gap_reason_no_message_sent">Money moved without a message, such as a charge or interest</string>
+    <string name="gap_reason_not_sure">Not sure</string>
+    <string name="choose_transfer_title">Which one is the transfer?</string>
+    <string name="choose_transfer_body">Each line is money that left one account and arrived in another. Choose the pair that is one move between your accounts.</string>
+    <string name="choose_transfer_pair">%1$s from %2$s, %3$s, into %4$s, %5$s</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_close">Close</string>
+    <string name="message_title">Message as it is on your phone</string>
+    <string name="message_loading">Reading the message from your inbox</string>
+    <string name="message_gone">This message is no longer on your phone, or is a one-time code, which Themis never shows. Its transaction is kept.</string>
+    <string name="message_no_permission">Themis needs SMS access to show the message.</string>
+    <string name="message_unavailable">The message could not be read right now. Try again in a moment.</string>
+    <string name="message_not_stored">Read live from your inbox. Themis does not keep message text.</string>
+    <string name="review_from_sender">From %1$s, %2$s</string>
+    <string name="review_gap_amount">%1$s unexplained</string>
+    <plurals name="review_message_count">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <string name="action_confirm_transfer">It\'s a transfer</string>
+    <string name="action_not_transfer">Not a transfer</string>
+    <string name="action_confirm_link">Confirm</string>
+    <string name="action_not_linked">Not this payment</string>
+    <string name="action_explain_gap">Add a reason</string>
+    <string name="action_show_message">Show message</string>
+    <string name="action_choose_entry">Choose</string>
+    <string name="action_leave_as_is">Leave as is</string>
+
+    <!-- Category picker. -->
+    <string name="picker_title">What was this for?</string>
+    <string name="picker_likely">Likely</string>
+    <string name="picker_all">All categories</string>
+    <string name="picker_note_label">Note (optional)</string>
+    <string name="picker_note_hint">Lunch with a client</string>
+    <string name="picker_person_question">Next time you pay this person</string>
+    <string name="picker_person_always">Always this</string>
+    <string name="picker_person_ask">Ask each time</string>
+    <string name="picker_save">Save</string>
+    <string name="picker_selected">Selected</string>
+
+    <!-- Onboarding and permission. -->
+    <string name="onboarding_title">Your money, from the messages you already get</string>
+    <string name="onboarding_body">Themis reads transaction alerts on this phone and turns them into a picture of where your money goes.</string>
+    <string name="onboarding_reads_title">What it reads</string>
+    <string name="onboarding_reads_body">Only incoming SMS from these senders. Every other conversation is filtered out before anything is loaded.</string>
+    <string name="onboarding_offline_title">No internet access</string>
+    <string name="onboarding_offline_body">The app has no permission to use the internet. Nothing it reads can leave this phone.</string>
+    <string name="onboarding_storage_title">What it keeps</string>
+    <string name="onboarding_storage_body">The amounts, names and times it needs. A message it cannot read is kept as a code only, never its text. Nothing is backed up to the cloud.</string>
+    <string name="onboarding_allow">Allow SMS access</string>
+    <string name="onboarding_denied">Themis cannot show anything without reading these messages. You can allow it at any time.</string>
+    <string name="onboarding_denied_permanently">Android may not show its prompt again. If nothing happens when you tap Allow, open settings, choose Permissions, then SMS, and allow it.</string>
+    <string name="onboarding_open_settings">Open settings</string>
+    <string name="onboarding_permission_note">Android will ask to let Themis read SMS. It never sends any.</string>
+    <string name="accounts_title">Which accounts are yours?</string>
+    <string name="accounts_body">With these, Themis can tell a move between your own accounts from spending. Both are optional and kept only on this phone. You can skip this and add them later from the menu on the month screen.</string>
+    <string name="accounts_edit_title">Your accounts</string>
+    <string name="accounts_edit_body">Themis uses these to tell a move between your own accounts from spending. Saving recounts every month with them. Leave both empty to remove them.</string>
+    <string name="accounts_cancel">Cancel</string>
+    <string name="accounts_absa_label">Absa account, last four digits</string>
+    <string name="accounts_absa_hint">The digits your Absa alerts show, such as 0000 in XX0000</string>
+    <string name="accounts_airtel_label">Your Airtel Money number</string>
+    <string name="accounts_airtel_hint">07XX XXX XXX</string>
+    <string name="accounts_save">Save</string>
+    <string name="accounts_skip">Skip for now</string>
+
+    <!-- Navigation and shared states. -->
+    <string name="nav_overview">Month</string>
+    <string name="nav_review">Review</string>
+    <string name="loading">Loading your transactions</string>
+    <string name="retry">Try again</string>
+    <string name="error_permission_title">SMS access is off</string>
+    <string name="error_permission_body">Themis needs to read alerts from your bank and wallet. Allow it in settings, then come back.</string>
+    <string name="error_read_title">Could not read your messages</string>
+    <string name="error_read_body">Nothing was changed. Try again, and if it keeps happening, restart the phone.</string>
+    <string name="error_key_title">Messages cannot be added</string>
+    <string name="error_key_body">The key Themis uses to recognise messages on this phone no longer matches the one its saved data was built with, so trying again will not help. Installing the same build again over this one keeps the saved data. Clearing the app\'s data in settings starts again from the messages in your inbox, but any labels and answers are lost.</string>
+
+    <!-- TalkBack words for direction and state. -->
+    <string name="a11y_money_in">money in</string>
+    <string name="a11y_money_out">money out</string>
+    <string name="a11y_pending">pending</string>
+    <string name="a11y_selected">selected</string>
 </resources>

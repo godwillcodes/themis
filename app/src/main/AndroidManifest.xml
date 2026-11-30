@@ -1,14 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission. Themis works entirely on the device until the AI digest phase. -->
+<!--
+  No INTERNET permission. Themis works entirely on the device. The final merged manifest must ask
+  for exactly the permissions on a list in app/build.gradle.kts (verify<Variant>MergedManifest),
+  so a library that adds INTERNET or anything else fails the build.
+  The debug build removes the SMS permissions and the receiver below (src/debug/AndroidManifest.xml).
+
+  The merged manifest also carries these, added by libraries, not by this file. None of them can
+  send data anywhere: there is no INTERNET permission, so no socket can be opened.
+   - ACCESS_NETWORK_STATE (WorkManager): lets it check network constraints on work. Themis sets
+     none; the permission only reads whether a network is connected.
+   - FOREGROUND_SERVICE (WorkManager): lets long-running work run as a foreground service.
+     Themis never asks for that; a scan is short.
+   - RECEIVE_BOOT_COMPLETED (WorkManager): reschedules the daily scan and any waiting scan after
+     the phone restarts.
+   - WAKE_LOCK (WorkManager): keeps the processor awake while a scan runs in the background.
+   - <application id>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (androidx.core): a signature
+     permission of the app's own, so receivers registered at run time accept only the app itself.
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Reads the inbox, filtered in the query to the allowed senders. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Only so the receiver hears that something arrived; it never reads the message. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+
     <application
+        android:name=".ThemisApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.Themis">
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -17,6 +40,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Only the system's SMS sender can deliver this broadcast (BROADCAST_SMS). -->
+        <receiver
+            android:name=".ingest.SmsReceivedReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

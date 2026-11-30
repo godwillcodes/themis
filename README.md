@@ -9,7 +9,7 @@ Named after the Greek goddess of the scales. The balance check is the heart of t
 [![CI](https://github.com/godwillcodes/themis/actions/workflows/ci.yml/badge.svg)](https://github.com/godwillcodes/themis/actions/workflows/ci.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
-![Status](https://img.shields.io/badge/status-phase%204%20of%2010-informational)
+![Status](https://img.shields.io/badge/status-phase%205%20of%2010-informational)
 
 Built in public at [godwill.codes](https://godwill.codes).
 
@@ -66,6 +66,50 @@ Every message ends up in exactly one ledger entry or one uncounted record with a
 
 Tests come from two directions: unit tests written with the engine, and scenario tests written independently from the rules, against the contract alone, and later adjusted only for recorded decisions and review findings (each adjustment is commented where it is made). A third set keeps every finding of the pre-commit review as a regression test, with one test for each code path a mutation once survived.
 
+## App
+
+The Android app (`app/`) turns the phone's inbox into the ledger and shows it. One path, every time:
+
+```mermaid
+flowchart LR
+    A[SMS inbox] -->|query filtered to allowed<br/>senders, inbound only| B[Classifier]
+    B -->|events, keys| C[(Room: messages,<br/>events, edits)]
+    C -->|all events +<br/>owner decisions| D[LedgerEngine]
+    D -->|replaced in one<br/>transaction| E[(Room: ledger)]
+    E -->|flows| F[totals and<br/>LedgerUiMapper]
+    F --> G[Screens]
+    G -->|edits, append-only| C
+```
+
+- **Reading.** A scan runs on first run, after SMS access is granted, on every app open, soon after each new SMS (the receiver never reads the message; it schedules the same query a few seconds later, and a second check about a minute after that in case the SMS app stores the message late), and once a day. Scans are idempotent: a message is stored once by its key, never deleted, and re-read only when its parser is newer.
+- **Storing.** Messages are kept as keys and metadata, never text. The ledger tables are derived and rebuilt from the stored events on every scan. The owner's edits live in their own append-only tables, keyed by stable transaction, gap and review IDs.
+- **Owner decisions.** Every rebuild passes the edits that are decisions (confirmed or rejected transfer pairs and refund links, transfers marked by hand, gap reasons) to the engine as `OwnerDecisions`, so an answer changes how entries count and survives every rescan.
+- **Figures.** Every number on screen is a figure from the engine's `totals(ledger, month)`, and tapping it lists exactly the entries the engine lists behind it.
+
+| Screen | What it shows |
+|---|---|
+| Onboarding | What is read (the allowed senders only), what is kept, and that the app has no internet access; then asks for SMS access. Once granted, one optional, skippable question: the owner's Absa account ending and Airtel Money number. |
+| Month | Money out first, then money in and fees, then everything kept out of in and out (transfers each way, probable transfers, money on its way, refunds, loans, unexplained balance change, other currencies), how each account was checked, and the month's transactions by day. Every figure opens its transactions. |
+| Transaction | Amount, how it counts, the other side of a transfer or the payment a refund undoes, the message types it was built from (never their text), and the owner's label. |
+| Review | Unread messages, probable and one-sided transfers, guessed refund links, balance gaps, holds that never settled, notices with no alert, and messages that disagree, each with one primary answer. A message's text is read live from the inbox when asked for, and never stored. |
+
+The release build is signed, not debuggable, blocks screenshots and the recent-apps preview, and asks for SMS access. The debug build (`.dev`) is a separate app that never asks for SMS access and allows screenshots.
+
+### Installing the release build on a phone over USB
+
+1. On the phone, turn on Developer options (Settings, About phone, tap Build number seven times), then turn on USB debugging. Connect the phone and accept the computer's key.
+2. Put the signing settings in a file outside the repository (four lines: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and point the build at it. Without it the release build comes out unsigned and cannot be installed.
+
+   ```sh
+   source scripts/env.sh
+   export THEMIS_KEYSTORE_PROPERTIES=/path/to/signing.properties   # or -PTHEMIS_KEYSTORE_PROPERTIES=...
+   ./gradlew :app:assembleRelease
+   adb devices                                                     # the phone is listed as "device"
+   adb install -r app/build/outputs/apk/release/app-release.apk
+   ```
+
+3. `-r` keeps the app's data across updates. Always sign with the same key: a different key forces an uninstall, which erases every label.
+
 ## Design principles
 
 - **Logic before screens.** Parsing, merging and matching live in a pure Kotlin module with no Android dependency, tested in seconds on any JVM.
@@ -79,7 +123,7 @@ Tests come from two directions: unit tests written with the engine, and scenario
 
 ```
 core/      Pure Kotlin domain: money, keys, events, classifier, ledger types
-app/       Android application (Jetpack Compose)
+app/       Android application (Jetpack Compose, Room, WorkManager)
 spike/     Throwaway app used to prove SMS access on the target device
 scripts/   Toolchain environment, private-data setup, leak audit
 .githooks/ pre-commit, commit-msg and pre-push safety checks
@@ -139,7 +183,7 @@ Real financial data is handled as a hazard, not a convenience.
 | 2 | Domain model, stable keys, private test harness, leak audit | Done |
 | 3 | Parsers for Airtel Money, Absa, PesaLink and Kenya Power | Done |
 | 4 | Merge, match, pair and reconcile | Done, except statement reconciliation (needs a statement) and gap reason codes (owner review) |
-| 5 | App foundation: ingestion, storage, review | Next |
+| 5 | App foundation: ingestion, storage, review | Built, device checks pending |
 | 6 | Categories and the "what was this for?" prompt | |
 | 7 | Insights | |
 | 8 | Bank statement reconciliation | |

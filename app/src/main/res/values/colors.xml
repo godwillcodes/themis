@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Window colours only, so the first frame matches the Compose theme. Every other colour lives in ui/theme/Palette.kt. -->
+<resources>
+    <color name="themis_window">#FFF9F9FC</color>
+</resources>
