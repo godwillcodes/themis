@@ -2,9 +2,87 @@
 # Checks everything being pushed, commit by commit: each added or changed file with
 # its path, each message, author and committer, ref names, annotated tags, and the
 # full contents of each pushed tip. Git supplies the refs on standard input.
-# Fails closed: if Git or python3 cannot run, or the self-test fails, the push is refused.
+#
+# Then builds and tests each pushed tip commit in a clean checkout of exactly that
+# commit, so uncommitted changes in the working tree can never make a broken commit
+# look green: core tests, app unit tests for both flavors, and both release builds with
+# their manifest, DEX and network-config checks. Like CI, only tips are built; the
+# commit hook has already run the core tests on every commit. The release builds here
+# are always unsigned and never read the signing key. This stands in for CI while CI
+# cannot run, and stays as a second line after it can.
+#
+# Fails closed: if Git, python3 or the build cannot run, or the self-test fails, the
+# push is refused. On a failed build the test reports are kept and their folder named.
 root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$root" ] \
   || { echo "Push refused: could not find the repository root."; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "Push refused: python3 is needed for the audit."; exit 1; }
+
+refs=$(cat) || { echo "Push refused: could not read the refs being pushed."; exit 1; }
+
 python3 "$root/scripts/audit.py" --self-test </dev/null || { echo "Push refused: the audit self-test failed."; exit 1; }
-python3 "$root/scripts/audit.py" --push || { echo "Push refused: the audit failed."; exit 1; }
+printf '%s\n' "$refs" | python3 "$root/scripts/audit.py" --push || { echo "Push refused: the audit failed."; exit 1; }
+
+# Each pushed object peeled to its commit, once. Deletions are skipped; a pushed tree
+# or blob has nothing to build; anything else that will not resolve refuses the push.
+zero=0000000000000000000000000000000000000000
+tips=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$local_sha" ] && continue
+  [ "$local_sha" = "$zero" ] && continue
+  case $(git cat-file -t "$local_sha" 2>/dev/null) in
+    tree|blob) continue ;;
+  esac
+  commit=$(git rev-parse --verify -q "$local_sha^{commit}") \
+    || { echo "Push refused: could not resolve $local_sha to a commit."; exit 1; }
+  case " $tips " in *" $commit "*) ;; *) tips="$tips $commit" ;; esac
+done <<EOF
+$refs
+EOF
+
+[ -z "$tips" ] && exit 0
+
+# A fixed base without spaces: the Room schema processor rejects paths with spaces.
+base=/tmp
+dir=""
+cleanup() {
+  if [ -n "$dir" ]; then
+    git -C "$root" worktree remove --force "$dir/tree" >/dev/null 2>&1
+    rm -rf "$dir"
+    git -C "$root" worktree prune >/dev/null 2>&1
+    dir=""
+  fi
+}
+trap 'cleanup; echo "Push refused: interrupted."; exit 1' INT TERM HUP
+trap cleanup EXIT
+
+for sha in $tips; do
+  short=$(git log -1 --format=%h "$sha")
+  dir=$(mktemp -d "$base/themis-push.XXXXXX") \
+    || { echo "Push refused: could not make a checkout folder."; exit 1; }
+  git worktree add --quiet --detach "$dir/tree" "$sha" \
+    || { echo "Push refused: could not check out $short."; exit 1; }
+  echo "pre-push: building and testing $short in a clean checkout"
+  (
+    cd "$dir/tree" || exit 1
+    [ -x ./gradlew ] || { echo "pre-push: $short has no gradlew."; exit 1; }
+    [ -f ./scripts/env.sh ] || { echo "pre-push: $short has no scripts/env.sh."; exit 1; }
+    . ./scripts/env.sh >/dev/null || { echo "pre-push: could not set up the toolchain from scripts/env.sh."; exit 1; }
+    unset THEMIS_KEYSTORE_PROPERTIES
+    ./gradlew --console=plain -q -PTHEMIS_KEYSTORE_PROPERTIES= \
+      :core:test :app:testOfflineDebugUnitTest :app:testConnectedDebugUnitTest \
+      :app:assembleDebug :app:assembleRelease </dev/null
+  )
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    kept=$(mktemp -d "$base/themis-push-reports.XXXXXX") && (
+      cd "$dir/tree" && for r in */build/reports; do
+        [ -d "$r" ] && mkdir -p "$kept/$(dirname "$r")" && cp -R "$r" "$kept/$(dirname "$r")/"
+      done
+    )
+    echo "Push refused: build or tests failed for $short."
+    [ -n "$kept" ] && echo "Test reports kept in $kept"
+    exit 1
+  fi
+  cleanup
+done
+exit 0
