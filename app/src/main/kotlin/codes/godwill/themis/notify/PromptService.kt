@@ -1,6 +1,7 @@
 package codes.godwill.themis.notify
 
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.CategoryCatalog
 import codes.godwill.themis.core.categories.MoneyDirection
 import codes.godwill.themis.core.categories.categorise
 import codes.godwill.themis.core.categories.prompts
@@ -72,6 +73,8 @@ class PromptService(
         val firstSeen = store.firstSeenLookup()
         val candidates = ledger.entries.filter { PromptRules.notifiable(it, seenAtMs(it, firstSeen), baseline) }
         val plan = prompts(candidates, memory, history, now, firstSeen)
+        // The buttons offer only categories the data gives a reason for, never an invented one.
+        val offered = CategoryCatalog.inEvidence(ledger.entries, memory, store.currentOwn())
         val quiet = settings()
         var next = plan.nextCheckAtMs
         var posted = 0
@@ -89,7 +92,7 @@ class PromptService(
                 val token = store.recordPrompt(prompt, posted = canPost)
                 if (canPost) {
                     poster.post(
-                        PromptNotification(token.notificationId, token.token, entry.counterpartyName, entry.amount, prompt.suggestions, MoneyDirection.of(entry)),
+                        PromptNotification(token.notificationId, token.token, entry.counterpartyName, entry.amount, offered.offered(prompt.suggestions), MoneyDirection.of(entry)),
                     )
                     posted++
                 } else {
@@ -115,13 +118,14 @@ class PromptService(
             val tokens = store.tokensForNotifications(ids)
             val byKey = store.currentLedger().entries.associateBy { it.key.value }
             val memory = store.currentMemory()
+            val offered = CategoryCatalog.inEvidence(byKey.values.toList(), memory, store.currentOwn())
             val gone = ids.toMutableSet()
             for (token in tokens) {
                 val entry = byKey[token.txKey] ?: continue
                 poster.post(
                     PromptNotification(
                         token.notificationId, token.token, entry.counterpartyName, entry.amount,
-                        categorise(entry, memory).suggestions, MoneyDirection.of(entry),
+                        offered.offered(categorise(entry, memory).suggestions), MoneyDirection.of(entry),
                     ),
                 )
                 gone -= token.notificationId

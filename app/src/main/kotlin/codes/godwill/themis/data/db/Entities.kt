@@ -376,6 +376,23 @@ data class AnswerHistoryRow(
 }
 
 /**
+ * One change to one of the owner's own categories (core OwnCategoryEdit): made or renamed (a
+ * name), or deleted (null). Append-only like every owner edit: the latest row for a category ID
+ * wins, and the first row is when it was made. The name is the owner's own text, so [toString]
+ * never prints it.
+ */
+@Entity(tableName = "own_category", indices = [Index("category_id")])
+data class OwnCategoryRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    /** The own category's stable ID ("own_..." or "group.own_..."), never changed by a rename. */
+    @ColumnInfo(name = "category_id") val categoryId: String,
+    @ColumnInfo(name = "name") val name: String?,
+    @ColumnInfo(name = "made_at_ms") val madeAtMs: Long,
+) {
+    override fun toString(): String = "OwnCategoryRow(hidden)"
+}
+
+/**
  * One "what was this for?" prompt the app raised: a posted notification, or (without the
  * notification permission) an entry put on the unlabelled list. Feeds the core PromptHistory:
  * the entry, plus its merchant or its person and direction, are never asked about again.

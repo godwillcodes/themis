@@ -17,6 +17,8 @@ object FirstRunUiMapper {
         plan: FirstRunPlan,
         idOf: (FirstRunGroup) -> String?,
         nameOf: (FirstRunGroup) -> String?,
+        /** The suggestions on offer, from the core's; by default every one that is a built-in category. */
+        offered: (List<codes.godwill.themis.core.categories.CategoryId>) -> List<CategoryUi> = { Categories.suggestions(it) },
         targetBp: Int = FirstRunUi.TARGET_BP,
     ): FirstRunUi {
         val groups = plan.groups.mapNotNull { g ->
@@ -27,7 +29,7 @@ object FirstRunUiMapper {
                 isPerson = g.counterparty.kind == CounterpartyKind.PERSON,
                 total = LedgerUiMapper.money(g.total),
                 count = g.entries.size,
-                suggestions = Categories.suggestions(g.suggestions),
+                suggestions = offered(g.suggestions),
             )
         }
         // The groups are biggest first, so coverage only rises with n: the first n that reaches it is the fewest.

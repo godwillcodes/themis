@@ -138,7 +138,7 @@ class AskPolicyTest {
         assertEquals(2173, plan.coverageAfter(0))
         assertEquals(6521, plan.coverageAfter(1))
         assertEquals(9130, plan.coverageAfter(20))
-        assertEquals(3, plan.groups[0].suggestions.size)
+        assertTrue(plan.groups[0].suggestions.size >= 3)
         // Labelling a group in memory takes it out of the pass.
         val labelled = CategoryMemory(merchants = mapOf(CounterpartyId.merchant("example shop") to id("food.groceries")))
         assertEquals(listOf(jane), firstRunPlan(entries, labelled).groups.map { it.counterparty })

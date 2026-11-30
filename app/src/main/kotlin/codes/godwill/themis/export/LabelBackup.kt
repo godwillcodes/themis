@@ -13,6 +13,9 @@ import codes.godwill.themis.data.db.LinkEditRow
 import codes.godwill.themis.data.db.LinkKind
 import codes.godwill.themis.data.db.MerchantAnswerRow
 import codes.godwill.themis.data.db.NoteEditRow
+import codes.godwill.themis.data.db.OwnCategoryRow
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.OwnCategories
 import codes.godwill.themis.data.db.PersonAnswerRow
 import codes.godwill.themis.data.db.PromptRow
 import codes.godwill.themis.data.db.ReviewDismissalEditRow
@@ -78,7 +81,8 @@ data class ExportResult(val rows: Int, val includesKey: Boolean)
  *
  * Contents: every owner edit table (categories, notes, labels, transfer marks, links, gap reasons,
  * review dismissals), the category memory (merchant and person answers and answer history), the
- * prompt history, each row keyed by stable keys (transaction keys, the engine's gap and review
+ * owner's own categories (their IDs and names, from payload version 3), the prompt history,
+ * each row keyed by stable keys (transaction keys, the engine's gap and review
  * ids, counterparty ids) with the time it was made, and the message-key secret. Never message
  * text; it does hold the names, numbers and provider transaction ids that the keys and
  * counterparty ids are made of (a person's id is "p:" with their name and number, a merchant's
@@ -126,7 +130,8 @@ data class ExportResult(val rows: Int, val includesKey: Boolean)
  * one for every table: a row identical to one already stored is skipped (so importing twice adds
  * nothing), and so is a row older than a row for the same thing already here or added before it
  * (the same entry's category, note or transfer mark, the same label on an entry, the same link,
- * gap or review item, the same merchant, the same person in the same direction), by the time each
+ * gap or review item, the same merchant, the same person in the same direction, the same own
+ * category's name or deletion), by the time each
  * was made. So restoring an older backup never overrides a newer answer: what the owner changed
  * here after the backup was made stays. Rows that only count (the answer history behind the
  * suggestions, the prompt history) have no such "same thing" and are all merged. The screens read
@@ -212,7 +217,8 @@ class LabelBackup(
         val m = db.memory()
         return e.allCategories().isNotEmpty() || e.allNotes().isNotEmpty() || e.allLabels().isNotEmpty() ||
             e.allTransferMarks().isNotEmpty() || e.allLinks().isNotEmpty() || e.allGapReasons().isNotEmpty() ||
-            e.allDismissals().isNotEmpty() || m.allMerchants().isNotEmpty() || m.allPeople().isNotEmpty() || m.allHistory().isNotEmpty()
+            e.allDismissals().isNotEmpty() || m.allMerchants().isNotEmpty() || m.allPeople().isNotEmpty() || m.allHistory().isNotEmpty() ||
+            m.allOwnCategories().isNotEmpty()
     }
 
     /** As [export], to a document the owner chose with ACTION_CREATE_DOCUMENT. */
@@ -250,6 +256,7 @@ class LabelBackup(
             categories = e.allCategories(), notes = e.allNotes(), labels = e.allLabels(), marks = e.allTransferMarks(),
             links = e.allLinks(), gapReasons = e.allGapReasons(), dismissals = e.allDismissals(),
             merchants = m.allMerchants(), people = m.allPeople(), history = m.allHistory(), prompts = m.allPrompts(),
+            own = m.allOwnCategories(),
         )
     }
 
@@ -311,6 +318,9 @@ class LabelBackup(
         ) { m.insert(it.copy(id = 0)) }
         mergeTable(rows.history, m.allHistory(), { listOf(it.counterparty, it.category, it.madeAtMs) }, { null }, { it.madeAtMs }) { m.insert(it.copy(id = 0)) }
         mergeTable(
+            rows.own, m.allOwnCategories(), { listOf(it.categoryId, it.name, it.madeAtMs) }, { listOf(it.categoryId) }, { it.madeAtMs },
+        ) { m.insert(it.copy(id = 0)) }
+        mergeTable(
             rows.prompts, m.allPrompts(), { listOf(it.txKey, it.merchant, it.person, it.personDirection, it.posted, it.madeAtMs) },
             { null }, { it.madeAtMs },
         ) { m.insert(it.copy(id = 0)) }
@@ -330,12 +340,14 @@ class LabelBackup(
         val people: List<PersonAnswerRow>,
         val history: List<AnswerHistoryRow>,
         val prompts: List<PromptRow>,
+        /** The owner's own categories, as their append-only edits. Empty in a payload before version 3. */
+        val own: List<OwnCategoryRow> = emptyList(),
     ) {
         override fun toString(): String = "LabelBackup.Rows(hidden)"
 
         val size: Int
             get() = categories.size + notes.size + labels.size + marks.size + links.size + gapReasons.size + dismissals.size +
-                merchants.size + people.size + history.size + prompts.size
+                merchants.size + people.size + history.size + prompts.size + own.size
 
         /** The payload; [secret] is the message-key secret, written as hex when known. */
         fun toJson(exportedAtMs: Long, secret: ByteArray? = null): JSONObject = JSONObject()
@@ -361,6 +373,7 @@ class LabelBackup(
                 o.put("tx_key", r.txKey).putOpt("merchant", r.merchant).putOpt("person", r.person)
                     .putOpt("person_direction", r.personDirection).put("posted", r.posted).put("at", r.madeAtMs)
             })
+            .put(OWN_FIELD, array(own) { o, r -> o.put("category_id", r.categoryId).putOpt("name", r.name).put("at", r.madeAtMs) })
 
         /** A parsed payload: its rows, and the message-key secret when the file holds one. */
         class Parsed(val rows: Rows, val secret: ByteArray?) {
@@ -370,8 +383,12 @@ class LabelBackup(
         companion object {
             const val FORMAT = "themis-labels"
 
-            /** 2 adds the message-key secret. Version 1 files (no secret) are still read. */
-            const val PAYLOAD_VERSION = 2
+            /**
+             * 2 adds the message-key secret; 3 adds the owner's own categories. Version 1 and 2
+             * files (no own categories) are still read.
+             */
+            const val PAYLOAD_VERSION = 3
+            const val OWN_FIELD = "own_category"
             const val SECRET_FIELD = "message_key_secret"
             private const val SECRET_HEX = 64
 
@@ -449,6 +466,11 @@ class LabelBackup(
                             personDirection = it.strOrNull("person_direction")?.let(::direction),
                             posted = it.getBoolean("posted"), madeAtMs = it.getLong("at"),
                         )
+                    },
+                    own = each(OWN_FIELD).map {
+                        val id = CategoryId(it.str("category_id")).also { id -> require(OwnCategories.valid(id)) }
+                        val name = it.strOrNull("name")?.also { n -> require(OwnCategories.problem(n) == null) }
+                        OwnCategoryRow(categoryId = id.value, name = name, madeAtMs = it.getLong("at"))
                     },
                 )
             }

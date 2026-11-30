@@ -101,6 +101,10 @@ class SettingsActions(
     val onLockDelay: (LockDelay) -> Unit = {},
     /** Android's security settings, where a screen lock is set. */
     val onOpenSecuritySettings: () -> Unit = {},
+    /** Renames the owner's own category (by ID). */
+    val onRenameCategory: (id: String, name: String) -> Unit = { _, _ -> },
+    /** Deletes the owner's own category (by ID), moving its labels to [moveTo] or, when null, leaving them unlabelled. */
+    val onDeleteCategory: (id: String, moveTo: String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -141,6 +145,11 @@ fun SettingsScreen(
             state.messageReading?.let { reading ->
                 SectionHeader(stringResource(R.string.settings_section_reading), modifier = Modifier.padding(horizontal = Spacing.x1))
                 MessageReadingRow(reading, onOpenMessageReading)
+                Spacer(Modifier.height(Spacing.x2))
+            }
+
+            state.ownCategories?.let { own ->
+                OwnCategoriesSection(own, actions.onRenameCategory, actions.onDeleteCategory)
                 Spacer(Modifier.height(Spacing.x2))
             }
 

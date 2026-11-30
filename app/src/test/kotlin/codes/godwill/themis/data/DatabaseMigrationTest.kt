@@ -88,6 +88,35 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `version 2 migrates to 3 with the own-category table, and every label and answer is kept`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 2).use { db ->
+            insertMessage(db)
+            db.execSQL("INSERT INTO edit_category (tx_key, category, made_at_ms) VALUES ('msg:x', 'food.groceries', 1)")
+            db.execSQL("INSERT INTO memory_merchant (counterparty, category, made_at_ms) VALUES ('m:example shop', 'home.electricity', 2)")
+            db.execSQL("INSERT INTO memory_person (person, direction, mode, category, made_at_ms) VALUES ('p:jane example|700000001', 'OUT', 'ALWAYS_THIS', 'people.family', 3)")
+            db.execSQL("INSERT INTO memory_answer_history (counterparty, category, made_at_ms) VALUES ('m:example shop', 'home.electricity', 2)")
+        }
+        helper.runMigrationsAndValidate(name, 3, true, ThemisDatabase.MIGRATION_2_3).use { db ->
+            db.query("SELECT COUNT(*) FROM own_category").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("INSERT INTO own_category (category_id, name, made_at_ms) VALUES ('own_aaaaaaaaaa', 'Synthetic', 4)")
+            for (table in listOf("messages", "edit_category", "memory_merchant", "memory_person", "memory_answer_history")) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0), table) }
+            }
+        }
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            val edits = runBlocking { db.edits().allCategories() }
+            assertEquals(listOf("msg:x" to "food.groceries"), edits.map { it.txKey to it.category })
+            assertEquals(listOf("home.electricity"), runBlocking { db.memory().allMerchants() }.map { it.category })
+            assertEquals(listOf("people.family"), runBlocking { db.memory().allPeople() }.map { it.category })
+            assertEquals(listOf("own_aaaaaaaaaa"), runBlocking { db.memory().allOwnCategories() }.map { it.categoryId })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun insertMessage(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             "INSERT INTO messages (message_key, sender, received_at_ms, sent_at_ms, first_seen_at_ms, parser_version, outcome, " +

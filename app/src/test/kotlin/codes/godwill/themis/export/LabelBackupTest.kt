@@ -356,7 +356,7 @@ class LabelBackupTest {
 
     @Test
     fun `a payload from a newer version is refused as newer, and a malformed one as not a label file`() {
-        assertEquals(ImportResult.NewerVersion, import(h, sealed("""{"format":"themis-labels","version":3}""")))
+        assertEquals(ImportResult.NewerVersion, import(h, sealed("""{"format":"themis-labels","version":${LabelBackup.Rows.PAYLOAD_VERSION + 1}}""")))
         val person = """{"person":"p:jane example|","direction":"SIDEWAYS","mode":"ALWAYS_THIS","category":"home.rent","at":1}"""
         val before = h.database.dump()
         assertEquals(ImportResult.NotALabelFile, import(h, sealed("""{"format":"themis-labels","version":1,"memory_person":[$person]}""")))

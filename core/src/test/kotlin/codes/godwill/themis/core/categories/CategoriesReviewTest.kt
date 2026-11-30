@@ -68,7 +68,8 @@ class CategoriesReviewTest {
         assertEquals(T0 + 2 * hour, prompts(listOf(generic), none, PromptHistory(), T0 + hour, seen).nextCheckAtMs)
         val asked = prompts(listOf(generic), none, PromptHistory(), T0 + 2 * hour + MINUTE, seen).prompts.single()
         assertNull(asked.counterparty)
-        assertEquals(3, asked.suggestions.size)
+        // The list is no longer cut to three in the core; the app keeps what is on offer, then shows three.
+        assertTrue(asked.suggestions.size >= 3)
         // Named, or a bank debit with no name, is not held.
         assertFalse(isUnnamedGenericTill(entry("n", kind = EventKind.PAYMENT, name = "EXAMPLE SHOP")))
         assertFalse(isUnnamedGenericTill(entry("b", kind = EventKind.ACCOUNT_DEBIT)))

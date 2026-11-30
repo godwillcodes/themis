@@ -1,7 +1,9 @@
 package codes.godwill.themis.ui.state
 
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.Catalog
 import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.OwnCategorySet
 import codes.godwill.themis.core.categories.CategoryResult
 import codes.godwill.themis.core.categories.FirstRunGroup
 import codes.godwill.themis.core.categories.FirstRunPlan
@@ -68,6 +70,21 @@ interface MeaningSource {
 
     /** Spending the app could not label and the owner has not answered. */
     fun unlabelled(): Flow<List<TransactionKey>>
+
+    /** What the picker offers: only categories the owner's data gives a reason for, and the owner's own. */
+    fun catalog(): Flow<Catalog> = flowOf(Catalog.EMPTY)
+
+    /** The owner's own categories. */
+    fun ownCategories(): Flow<OwnCategorySet> = flowOf(OwnCategorySet.EMPTY)
+
+    /** Makes an own category; its ID, or null when the name or parent was refused. */
+    suspend fun createOwnCategory(name: String, parent: CategoryId?): CategoryId? = null
+
+    /** Renames an own category; false when refused. */
+    suspend fun renameOwnCategory(id: CategoryId, name: String): Boolean = false
+
+    /** Deletes an own category, moving its labels to [moveTo] or leaving them unlabelled; false when nothing was deleted. */
+    suspend fun deleteOwnCategory(id: CategoryId, moveTo: CategoryId?): Boolean = false
 }
 
 /** The latest of each [MeaningSource] flow. Null until it first emits, so a slow one never holds the month screen back. */
@@ -88,6 +105,10 @@ class MeaningData(
     val groupIdOf: (FirstRunGroup) -> String? = { null },
     /** True when a source is wired; without one the insights screen says it is unavailable. */
     val available: Boolean = false,
+    /** What the picker offers; null until it is worked out (the picker then offers only "Add your own category"). */
+    val catalog: Catalog? = null,
+    /** The owner's own categories, for their names. */
+    val own: OwnCategorySet = OwnCategorySet.EMPTY,
 ) {
     override fun toString(): String = "MeaningData(hidden)"
 }

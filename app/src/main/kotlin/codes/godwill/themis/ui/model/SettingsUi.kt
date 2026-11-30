@@ -20,6 +20,8 @@ data class SettingsUi(
     val lock: LockSettingsUi? = null,
     /** How each sender's messages were read; null until the messages have been counted. */
     val messageReading: MessageReadingUi? = null,
+    /** The owner's own categories, to rename or delete; null where categories are not wired. */
+    val ownCategories: OwnCategoriesUi? = null,
 ) {
     override fun toString(): String = "SettingsUi(hidden)"
 }
@@ -98,4 +100,19 @@ object PassphraseRules {
     /** The two entries match and the passphrase is long enough to save with. */
     fun canSave(passphrase: CharSequence, again: CharSequence): Boolean =
         strength(passphrase) != PassphraseStrength.TOO_SHORT && passphrase.toString() == again.toString()
+}
+
+/**
+ * The owner's own categories on the settings page: [categories] in the order they were made, the
+ * offered [moveTargets] (for "move its labels to"), and the names a new one must differ from.
+ * Every name is the owner's: never printed.
+ */
+@Immutable
+data class OwnCategoriesUi(
+    val categories: List<CategoryUi> = emptyList(),
+    val moveTargets: List<CategoryGroupUi> = emptyList(),
+    /** Every built-in name and every own category's name. A rename must differ from all but the category's own. */
+    val takenNames: Set<String> = emptySet(),
+) {
+    override fun toString(): String = "OwnCategoriesUi(${categories.size}, hidden)"
 }

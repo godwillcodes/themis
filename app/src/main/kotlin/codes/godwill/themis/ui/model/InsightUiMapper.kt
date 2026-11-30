@@ -62,13 +62,20 @@ object InsightUiMapper {
         Cadence.MONTHLY -> CadenceUi.MONTHLY
     }
 
-    /** The name a subject shows: a category's name from the tree, or the owner's name for a merchant or person. */
+    /**
+     * The name a subject shows: a category's name from the tree (or, for one of the owner's own
+     * categories, the name [subjectName] gives), or the owner's name for a merchant or person.
+     */
     fun subject(s: InsightValue.Subject, subjectName: (InsightValue.Subject) -> String?): ValueUi.Subject = when (s.dimension) {
-        Dimension.TOP_CATEGORY -> ValueUi.Subject(Categories.groupName(s.id) ?: Categories.display(s.id), SubjectKind.CATEGORY)
-        Dimension.LEAF_CATEGORY -> ValueUi.Subject(Categories.display(s.id), SubjectKind.CATEGORY)
+        Dimension.TOP_CATEGORY -> ValueUi.Subject(topName(s.id, subjectName), SubjectKind.CATEGORY)
+        Dimension.LEAF_CATEGORY -> ValueUi.Subject(Categories.byId(s.id)?.name ?: subjectName(s) ?: Categories.display(s.id), SubjectKind.CATEGORY)
         Dimension.MERCHANT -> ValueUi.Subject(subjectName(s), SubjectKind.MERCHANT)
         Dimension.PERSON -> ValueUi.Subject(subjectName(s), SubjectKind.PERSON)
     }
+
+    /** A top-level category's name: a built-in group's, else (an own category on its own line) the data layer's. */
+    private fun topName(id: String, subjectName: (InsightValue.Subject) -> String?): String =
+        Categories.groupName(id) ?: subjectName(InsightValue.Subject(Dimension.TOP_CATEGORY, id)) ?: Categories.display(id)
 
     /** What a placeholder's figure is, when it is one of the figures a derived value comes from. */
     private val GROUP_LABELS = mapOf(
@@ -244,7 +251,7 @@ object InsightUiMapper {
 
         fun categories(): BarListUi? {
             val bars = all.whereItGoes.groups[Dimension.TOP_CATEGORY].orEmpty().filter { it.current.total.minorUnits > 0 }.map { g ->
-                bar(BarListKind.CATEGORIES, g.group?.let { Categories.groupName(it) ?: Categories.display(it) }, g.current, g.shareBp)
+                bar(BarListKind.CATEGORIES, g.group?.let { topName(it, subjectName) }, g.current, g.shareBp)
             }
             return BarListUi(BarListKind.CATEGORIES, bars).takeIf { bars.isNotEmpty() }
         }
@@ -273,7 +280,7 @@ object InsightUiMapper {
         fun purposes(): BarListUi? {
             val bars = all.purposes.byPurpose[Dimension.TOP_CATEGORY].orEmpty().filter { it.spent.total.minorUnits > 0 }.map { p ->
                 bar(
-                    BarListKind.PURPOSES, p.purpose?.let { Categories.groupName(it) ?: Categories.display(it) }, p.spent, p.shareBp,
+                    BarListKind.PURPOSES, p.purpose?.let { topName(it, subjectName) }, p.spent, p.shareBp,
                     note = p.noted.total.takeIf { it.minorUnits > 0 }?.money(),
                 )
             }

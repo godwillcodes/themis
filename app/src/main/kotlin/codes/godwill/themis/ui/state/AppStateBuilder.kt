@@ -25,6 +25,8 @@ import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.model.ScanHealthUi
 import codes.godwill.themis.ui.model.ScanProblem
 import codes.godwill.themis.ui.model.Categories
+import codes.godwill.themis.ui.model.CategoryChoicesUi
+import codes.godwill.themis.ui.model.OwnCategoriesUi
 import codes.godwill.themis.ui.model.FirstRunUiMapper
 import codes.godwill.themis.ui.model.InsightUiMapper
 import codes.godwill.themis.ui.model.InsightsUi
@@ -137,11 +139,13 @@ object AppStateBuilder {
         // memory the insights used; otherwise the owner's own label. Every stored ID goes through the tree.
         val monthCategories = meaning.monthCategories
         val insightCategories = meaning.insightCategories
+        val own = meaning.own
+        fun categoryName(id: CategoryId): String = Categories.of(id, own)?.name ?: Categories.display(id.value, own)
         val categoryOf: (LedgerEntry) -> String? = { e ->
             when {
                 monthCategories != null && e.key in monthCategories -> monthCategories[e.key]?.let(::categoryName)
                 insightCategories != null && e.key in insightCategories -> insightCategories[e.key]?.let(::categoryName)
-                else -> data.edits.categoryOf(e)?.let(Categories::display)
+                else -> data.edits.categoryOf(e)?.let { Categories.display(it, own) }
             }
         }
         val categories: Map<TransactionKey, String> = ledger.entries.mapNotNull { e -> categoryOf(e)?.let { e.key to it } }.toMap()
@@ -182,6 +186,13 @@ object AppStateBuilder {
             .flatMap { e -> e.aliases.map { it.value to e.key.value } }
             .toMap()
 
+        // What the pickers offer: the categories the data gives a reason for, and the owner's own. Nothing invented.
+        val catalog = meaning.catalog
+        val choices = CategoryChoicesUi(
+            groups = catalog?.let(Categories::offered).orEmpty(),
+            parents = catalog?.let(Categories::parents).orEmpty(),
+            takenNames = Categories.takenNames(own),
+        )
         val picker = ui.pickerKey?.let { key ->
             val detail = details[key] ?: return@let null
             val entry = byKey[TransactionKey.restore(detail.row.key)]
@@ -190,7 +201,10 @@ object AppStateBuilder {
                 val isPerson = result.counterparty?.kind == CounterpartyKind.PERSON
                 CategoryPickerUi(
                     PickerSubject.Transaction(detail.row),
-                    suggestions = Categories.suggestions(result.suggestions),
+                    suggestions = catalog?.let { Categories.suggestions(it.offered(result.suggestions), own) }.orEmpty(),
+                    groups = choices.groups,
+                    parents = choices.parents,
+                    takenNames = choices.takenNames,
                     isPerson = isPerson,
                     selectedId = result.category?.value,
                     // The mode chosen before, so a quick tap keeps it; "always this" for a first answer.
@@ -198,11 +212,15 @@ object AppStateBuilder {
                     firstAnswerForPerson = isPerson && meaning.pickerPersonMode == null,
                 )
             } else {
-                // No data layer answer yet: the owner's most used categories, then the list's first.
+                // No data layer answer yet: the owner's most used categories, never one the data gives no reason for.
                 val used = data.edits.categoryUse().entries.sortedByDescending { it.value }.mapNotNull { Categories.byId(it.key) }
                 CategoryPickerUi(
                     transaction = detail.row,
-                    suggestions = (used + Categories.groups.flatMap { it.children }).distinctBy { it.id }.take(Categories.LIMIT),
+                    suggestions = used.filter { u -> catalog == null || choices.groups.any { g -> g.children.any { it.id == u.id } } }
+                        .distinctBy { it.id }.take(Categories.LIMIT),
+                    groups = choices.groups,
+                    parents = choices.parents,
+                    takenNames = choices.takenNames,
                     isPerson = entry?.kind == EventKind.SEND_TO_PERSON ||
                         (entry?.kind == EventKind.RECEIPT && entry.counterpartyNumber != null),
                     selectedId = entry?.let { data.edits.categoryOf(it) }?.let { Categories.byId(it)?.id },
@@ -211,7 +229,7 @@ object AppStateBuilder {
         }
 
         val firstRun = meaning.firstRun?.let { plan ->
-            FirstRunUiMapper.map(plan, idOf = meaning.groupIdOf, nameOf = { g ->
+            FirstRunUiMapper.map(plan, idOf = meaning.groupIdOf, offered = { ids -> catalog?.let { Categories.suggestions(it.offered(ids), own) }.orEmpty() }, nameOf = { g ->
                 val dimension = if (g.counterparty.kind == CounterpartyKind.PERSON) Dimension.PERSON else Dimension.MERCHANT
                 meaning.subjectName(InsightValue.Subject(dimension, g.counterparty.value))
             })
@@ -220,7 +238,8 @@ object AppStateBuilder {
             meaning.insights != null -> LoadState.Ready(
                 insightsCache.get(
                     meaning.insights, meaning.headline, ui.month,
-                    rowsFrom = listOf(ledger, data.edits, meaning.monthCategories, meaning.insightCategories, data.templates),
+                    // The own categories too: a rename changes the names the insights show.
+                    rowsFrom = listOf(ledger, data.edits, meaning.monthCategories, meaning.insightCategories, data.templates, meaning.own),
                     rowOf = { k -> details[k.value]?.row },
                     subjectName = meaning.subjectName,
                 ),
@@ -265,6 +284,7 @@ object AppStateBuilder {
             firstRun = firstRun,
             unlabelled = unlabelled,
             openTab = ui.openTab,
+            choices = choices,
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },
@@ -275,6 +295,15 @@ object AppStateBuilder {
                     data.stamps, allowedSenders, nowMs, ::senderName,
                     unknownWaiting = unknownShown.groupingBy { it.sender }.eachCount(),
                 ),
+                ownCategories = if (meaning.available) {
+                    OwnCategoriesUi(
+                        categories = own.active.mapNotNull { Categories.of(it.id, own) },
+                        moveTargets = choices.groups,
+                        takenNames = choices.takenNames,
+                    )
+                } else {
+                    null
+                },
             ),
         )
     }
@@ -288,9 +317,6 @@ object AppStateBuilder {
         PersonRule.ALWAYS -> PersonMode.ALWAYS_THIS
         PersonRule.ASK_EACH_TIME -> PersonMode.ASK_EACH_TIME
     }
-
-    /** A category's name from the tree, or its ID when the tree does not have it. */
-    private fun categoryName(id: CategoryId): String = Categories.of(id)?.name ?: Categories.display(id.value)
 
     /** Outcomes that are a failure of the scan itself. No permission is handled by onboarding. */
     private val FAILURES = setOf(

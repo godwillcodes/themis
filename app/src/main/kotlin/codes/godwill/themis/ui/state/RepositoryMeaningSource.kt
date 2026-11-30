@@ -1,7 +1,10 @@
 package codes.godwill.themis.ui.state
 
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.Catalog
 import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.OwnCategorySet
+import codes.godwill.themis.data.CategoryStore
 import codes.godwill.themis.core.categories.CategoryResult
 import codes.godwill.themis.core.categories.FirstRunGroup
 import codes.godwill.themis.core.categories.FirstRunPlan
@@ -71,4 +74,16 @@ class RepositoryMeaningSource(private val repository: LedgerRepository) : Meanin
     override fun subjectName(subject: InsightValue.Subject): String? = repository.subjectName(subject)
 
     override fun unlabelled(): Flow<List<TransactionKey>> = repository.unlabelled()
+
+    override fun catalog(): Flow<Catalog> = repository.catalog()
+
+    override fun ownCategories(): Flow<OwnCategorySet> = repository.ownCategories()
+
+    override suspend fun createOwnCategory(name: String, parent: CategoryId?): CategoryId? =
+        (repository.createOwnCategory(name, parent) as? CategoryStore.OwnResult.Done)?.id
+
+    override suspend fun renameOwnCategory(id: CategoryId, name: String): Boolean =
+        repository.renameOwnCategory(id, name) is CategoryStore.OwnResult.Done
+
+    override suspend fun deleteOwnCategory(id: CategoryId, moveTo: CategoryId?): Boolean = repository.deleteOwnCategory(id, moveTo)
 }

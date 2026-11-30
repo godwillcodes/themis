@@ -73,6 +73,16 @@ class PromptNotificationTest {
         h.provider.add(sender, body, h.clock.now - minute)
     }
 
+    /**
+     * Payments to two well-known brands, so Groceries and Eating out are on offer: a prompt's
+     * buttons offer only categories the data gives a reason for. Both are categorised by the
+     * starter map, so neither is asked about.
+     */
+    private fun brandsInData() {
+        sms("AirtelMoney", airtelPay(71, "NAIVAS", 100, 5000))
+        sms("AirtelMoney", airtelPay(72, "JAVA HOUSE", 100, 4900))
+    }
+
     /** Lets the settle wait pass and runs the pass a scheduled re-check would run. */
     private fun later(ms: Long = settle): PromptPassResult {
         h.clock.now += ms
@@ -140,6 +150,7 @@ class PromptNotificationTest {
     @Test
     fun `on the lock screen the prompt shows nothing, unlocked it says who and how much`() {
         h.clock.now += minute
+        brandsInData()
         sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
         scan()
         later()
@@ -195,6 +206,7 @@ class PromptNotificationTest {
     @Test
     fun `a category button records the answer, and the next rebuild asks nothing for that merchant`() {
         h.clock.now += minute
+        brandsInData()
         sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
         scan()
         later()
@@ -391,6 +403,7 @@ class PromptNotificationTest {
     @Test
     fun `a button whose entry is gone takes its notification away`() {
         h.clock.now += minute
+        brandsInData()
         sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
         scan()
         later()
@@ -609,6 +622,7 @@ class PromptNotificationTest {
     fun `with the app lock on but no screen lock the prompt is in full, as the app is open`() {
         lockOn(secure = false)
         h.clock.now += minute
+        brandsInData()
         sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
         scan()
         later()
@@ -620,6 +634,7 @@ class PromptNotificationTest {
     @Test
     fun `turning the lock on and off posts the prompts on show again`() {
         h.clock.now += minute
+        brandsInData()
         sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
         scan()
         later()

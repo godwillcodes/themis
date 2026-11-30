@@ -22,6 +22,8 @@ import codes.godwill.themis.ui.model.ReviewAction
 import codes.godwill.themis.ui.model.ReviewItemUi
 import codes.godwill.themis.ui.model.ReviewKind
 import codes.godwill.themis.core.categories.CategoryTree
+import codes.godwill.themis.core.categories.OwnCategories
+import codes.godwill.themis.ui.screens.CategoryAnswer
 import android.content.ContentResolver
 import android.net.Uri
 import codes.godwill.themis.data.DeepLink
@@ -115,11 +117,13 @@ class ThemisViewModel(
                 combine(meaning.categoryFor(tx).orNull(), meaning.personModeFor(tx).orNull()) { r, m -> r to m }
             }
         }
-        combine(monthly, picker, meaning.firstRun().orNull(), meaning.unlabelled().orNull()) { m, (p, mode), f, u ->
+        val choices = combine(meaning.catalog().orNull(), meaning.ownCategories()) { c, o -> c to o }
+        combine(monthly, picker, meaning.firstRun().orNull(), meaning.unlabelled().orNull(), choices) { m, (p, mode), f, u, (catalog, own) ->
             MeaningData(
                 monthCategories = m.categories, insightCategories = m.insightCategories, picker = p, pickerPersonMode = mode,
                 firstRun = f, insights = m.insights, headline = m.headline, unlabelled = u,
                 subjectName = meaning::subjectName, groupIdOf = meaning::groupIdOf, available = true,
+                catalog = catalog, own = own,
             )
         }
     }
@@ -193,19 +197,24 @@ class ThemisViewModel(
             ui.update { it.copy(pickerKey = null) }
             launch {
                 val tx = TransactionKey.restore(key)
-                val id = CategoryTree.resolve(answer.category.id)
-                if (meaning != null && id != null) {
+                val id = meaning?.let { chosenId(it, answer) }
+                if (meaning != null && answer.newCategory != null && id == null) {
+                    // Making the category was refused (a name taken meanwhile, say): the sheet opens
+                    // again rather than the answer being lost without a word.
+                    ui.update { it.copy(pickerKey = key) }
+                } else if (meaning != null && id != null) {
                     // For a person the picker always says which: "always this" or "ask each time".
                     meaning.answerCategory(tx, id, answer.rule?.let(AppStateBuilder::personMode), answer.note.ifBlank { null })
-                } else {
+                } else if (answer.newCategory == null) {
                     repository.setCategory(tx, answer.category.id)
                     if (answer.note.isNotBlank()) repository.setNote(tx, answer.note)
                 }
             }
         },
         onGroupAnswer = { groupId, answer ->
-            val id = CategoryTree.resolve(answer.category.id)
-            if (meaning != null && id != null) launch { meaning.answerGroup(groupId, id, answer.rule?.let(AppStateBuilder::personMode)) }
+            if (meaning != null) {
+                launch { chosenId(meaning, answer)?.let { id -> meaning.answerGroup(groupId, id, answer.rule?.let(AppStateBuilder::personMode)) } }
+            }
         },
         onDismissPicker = { ui.update { it.copy(pickerKey = null) } },
         onSaveAccounts = { absa, airtel ->
@@ -245,8 +254,30 @@ class ThemisViewModel(
             onAppLock = onAppLock,
             onLockDelay = onLockDelay,
             onOpenSecuritySettings = onOpenSecuritySettings,
+            onRenameCategory = { id, name ->
+                val category = ownId(id)
+                if (meaning != null && category != null) launch { meaning.renameOwnCategory(category, name) }
+            },
+            onDeleteCategory = { id, moveTo ->
+                val category = ownId(id)
+                val target = moveTo?.let(::choiceId)
+                // A move target that is not a category is never read as "leave unlabelled".
+                if (meaning != null && category != null && (moveTo == null || target != null)) {
+                    launch { meaning.deleteOwnCategory(category, target) }
+                }
+            },
         ),
     )
+
+    /**
+     * The category an answer gives: a new own category, made now (null when refused), or the chosen
+     * built-in or own one. The data layer checks again that it is choosable.
+     */
+    private suspend fun chosenId(meaning: MeaningSource, answer: CategoryAnswer): CategoryId? {
+        val made = answer.newCategory ?: return choiceId(answer.category.id)
+        val parent = made.parentId?.let { runCatching { CategoryId(it) }.getOrNull() ?: return null }
+        return meaning.createOwnCategory(made.name, parent)
+    }
 
     /** The system's "save as" picker came back: [uri] is where the owner chose to save, null when they cancelled. */
     fun backupFileChosen(resolver: ContentResolver, uri: Uri?) {
@@ -329,6 +360,11 @@ class ThemisViewModel(
             ui.update { if (it.messagePreview == MessagePreviewUi.Loading) it.copy(messagePreview = preview) else it }
         }
     }
+
+    /** A built-in choice (an earlier ID read as its successor) or an own category's ID, else null. */
+    private fun choiceId(text: String): CategoryId? = CategoryTree.resolve(text) ?: ownId(text)
+
+    private fun ownId(text: String): CategoryId? = runCatching { CategoryId(text) }.getOrNull()?.takeIf(OwnCategories::valid)
 
     private fun launch(block: suspend CoroutineScope.() -> Unit) {
         viewModelScope.launch(block = block)

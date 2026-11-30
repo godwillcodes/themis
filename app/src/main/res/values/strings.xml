@@ -269,7 +269,7 @@
     <!-- Phase 6: the category picker on the full category list. -->
     <string name="picker_search_label">Search categories</string>
     <string name="picker_search_clear">Clear search</string>
-    <string name="picker_search_empty">No category matches “%1$s”. Try another word, or choose Other.</string>
+    <string name="picker_search_empty">No category matches “%1$s”. Try another word, or add your own below.</string>
     <string name="picker_note_explained">Add the note first, then choose a category.</string>
     <string name="picker_group_title">What are payments to %1$s for?</string>
     <string name="picker_group_body">One answer labels all %1$s, past and future.</string>
@@ -595,4 +595,40 @@
         <item quantity="other">Nothing from this sender for %d days, much longer than usual. Check that its alerts still reach this phone.</item>
     </plurals>
     <string name="reading_open_review">See them in Review</string>
+
+    <!-- The owner's own categories: the picker's add flow, its empty state and "Not sure yet". -->
+    <string name="picker_empty">Nothing to pick from yet. Categories show up here once your payments point to them. Or make your own below.</string>
+    <string name="picker_own_heading">Yours</string>
+    <string name="picker_add_own">Add your own category</string>
+    <string name="picker_add_own_title">Make one that fits</string>
+    <string name="picker_add_own_name">Name</string>
+    <string name="picker_add_own_hint">Boda rides</string>
+    <string name="picker_add_own_parent">Goes under</string>
+    <string name="picker_add_own_alone">On its own</string>
+    <string name="picker_add_own_save">Add and use it</string>
+    <string name="picker_add_own_count">%1$d of %2$d characters</string>
+    <string name="picker_name_empty">Give it a name first.</string>
+    <string name="picker_name_too_long">Keep it to %1$d characters or fewer.</string>
+    <string name="picker_name_control">That name has a character that can’t be shown. Try plain letters and numbers.</string>
+    <string name="picker_name_taken">That name’s already taken. Try another.</string>
+    <string name="picker_skip">Not sure yet</string>
+    <string name="picker_skip_description">Not sure yet. Leaves this one unlabelled for now.</string>
+
+    <!-- Settings: the owner's own categories. Deleting is serious, so that copy is plain. -->
+    <string name="settings_section_categories">Your categories</string>
+    <string name="settings_categories_empty">None yet. Make one from any “What was this for?” sheet.</string>
+    <string name="settings_category_under">Under %1$s</string>
+    <string name="settings_category_alone">On its own</string>
+    <string name="settings_category_rename">Rename</string>
+    <string name="settings_category_rename_description">Rename %1$s</string>
+    <string name="settings_category_delete">Delete</string>
+    <string name="settings_category_delete_description">Delete %1$s</string>
+    <string name="settings_category_rename_title">Rename “%1$s”</string>
+    <string name="settings_category_rename_body">Its labels stay put. Only the name changes.</string>
+    <string name="settings_category_save">Save</string>
+    <string name="settings_category_delete_title">Delete “%1$s”?</string>
+    <string name="settings_category_delete_body">Payments labelled with it need a new home. Move them to another category, or leave them unlabelled. Deleting can’t be undone.</string>
+    <string name="settings_category_move_to">Move its labels to</string>
+    <string name="settings_category_unlabel">Leave them unlabelled</string>
+    <string name="settings_category_delete_confirm">Delete</string>
 </resources>

@@ -15,6 +15,7 @@ import codes.godwill.themis.core.engine.ReviewItem
 import codes.godwill.themis.core.engine.ReviewReason
 import codes.godwill.themis.core.engine.Transfer
 import codes.godwill.themis.core.engine.Treatment
+import codes.godwill.themis.ui.model.Categories
 import codes.godwill.themis.ui.model.CategoryPickerUi
 import codes.godwill.themis.ui.model.CategoryUi
 import codes.godwill.themis.ui.model.LedgerUiMapper
@@ -161,6 +162,9 @@ internal object SampleData {
         CategoryPickerUi(
             transaction = rows.first { it.title == "EXAMPLE SUPERMARKET" },
             suggestions = listOf(groceries, household, eatingOut),
+            // A preview stands in for a ledger that shows every category.
+            groups = Categories.groups,
+            parents = Categories.groups.filter { g -> g.children.any { it.parent != null } }.map { it.copy(children = emptyList()) },
         )
     }
 
@@ -169,6 +173,7 @@ internal object SampleData {
             transaction = rows.first { it.title == "JANE EXAMPLE" },
             suggestions = listOf(CategoryUi("people.family", "Family", "People"), CategoryUi("home.rent", "Rent", "Home"), CategoryUi("people.gift", "Gift", "People")),
             isPerson = true,
+            groups = Categories.groups,
         )
     }
 }

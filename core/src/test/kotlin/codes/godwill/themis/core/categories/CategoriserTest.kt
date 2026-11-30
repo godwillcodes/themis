@@ -257,24 +257,26 @@ class CategoriserTest {
         )
         assertEquals(
             listOf(id("food.groceries"), id("home.household"), id("food.eating_out")),
-            categorise(entry("s", name = "EXAMPLE SHOP"), memory).suggestions,
+            categorise(entry("s", name = "EXAMPLE SHOP"), memory).suggestions.take(3),
         )
         // The rule's answer comes before the defaults.
         assertEquals(
             listOf(id("health.pharmacy"), id("food.groceries"), id("food.eating_out")),
-            categorise(entry("p", name = "EXAMPLE PHARMACY"), none).suggestions,
+            categorise(entry("p", name = "EXAMPLE PHARMACY"), none).suggestions.take(3),
         )
-        // A person and money in get their own defaults; transfers and fees are never offered.
+        // A person and money in get their own defaults; transfers and fees are never offered. "People"
+        // comes first: the data shows a person, not a relationship (the app keeps only what is on offer).
         assertEquals(
-            listOf(id("people.family"), id("people.friends"), id("people.gift")),
-            categorise(entry("q", kind = EventKind.SEND_TO_PERSON, name = "JANE EXAMPLE"), none).suggestions,
+            listOf(CategoryTree.PEOPLE, id("people.family"), id("people.friends")),
+            categorise(entry("q", kind = EventKind.SEND_TO_PERSON, name = "JANE EXAMPLE"), none).suggestions.take(3),
         )
         assertEquals(
             listOf(id("income.from_people"), id("income.salary"), id("income.business")),
-            categorise(entry("r", kind = EventKind.RECEIPT, treatment = Treatment.INCOME, name = "JANE EXAMPLE"), none).suggestions,
+            categorise(entry("r", kind = EventKind.RECEIPT, treatment = Treatment.INCOME, name = "JANE EXAMPLE"), none).suggestions.take(3),
         )
         val t = categorise(entry("t", treatment = Treatment.TRANSFER), none)
-        assertEquals(3, t.suggestions.size)
+        assertTrue(t.suggestions.size >= 3)
+        assertEquals(t.suggestions.distinct(), t.suggestions, "each once")
         assertFalse(id("transfers") in t.suggestions)
     }
 

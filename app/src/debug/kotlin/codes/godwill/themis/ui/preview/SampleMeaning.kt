@@ -129,6 +129,6 @@ internal object SampleMeaning {
 
     val groupPicker: CategoryPickerUi by lazy {
         val g = firstRun.groups.first()
-        CategoryPickerUi(PickerSubject.Group(g), g.suggestions, isPerson = g.isPerson)
+        CategoryPickerUi(PickerSubject.Group(g), g.suggestions, groups = Categories.groups, isPerson = g.isPerson)
     }
 }

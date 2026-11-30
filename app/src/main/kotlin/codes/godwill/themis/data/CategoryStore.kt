@@ -5,6 +5,12 @@ import codes.godwill.themis.core.MessageKey
 import codes.godwill.themis.core.NAIROBI
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.categories.AskDecision
+import codes.godwill.themis.core.categories.Catalog
+import codes.godwill.themis.core.categories.CategoryCatalog
+import codes.godwill.themis.core.categories.OwnCategories
+import codes.godwill.themis.core.categories.OwnCategorySet
+import codes.godwill.themis.data.db.OwnCategoryRow
+import codes.godwill.themis.data.db.ownCategorySet
 import codes.godwill.themis.core.categories.CategoryId
 import codes.godwill.themis.core.categories.CategoryMemory
 import codes.godwill.themis.core.categories.CategoryResult
@@ -69,17 +75,120 @@ class CategoryStore(
 ) {
     // ---- Memory and history ----------------------------------------------------------------------
 
-    /** The owner's category memory, rebuilt on every change to its tables or to the entries' aliases. */
+    /**
+     * The owner's category memory, rebuilt on every change to its tables, to the entries' aliases
+     * or to the owner's own categories (a label with a deleted own category is no label).
+     */
     fun memory(): Flow<CategoryMemory> {
         val m = db.memory()
-        return combine(db.edits().categories(), m.merchants(), m.people(), m.history(), db.ledger().aliases()) { c, mer, p, h, a ->
-            categoryMemory(c, mer, p, h, a)
+        val rows = combine(db.edits().categories(), m.merchants(), m.people(), m.history()) { c, mer, p, h -> MemoryRows(c, mer, p, h) }
+        return combine(rows, db.ledger().aliases(), ownCategories()) { r, a, own ->
+            categoryMemory(r.categories, r.merchants, r.people, r.history, a, own)
         }
+    }
+
+    private class MemoryRows(
+        val categories: List<CategoryEditRow>,
+        val merchants: List<MerchantAnswerRow>,
+        val people: List<PersonAnswerRow>,
+        val history: List<AnswerHistoryRow>,
+    ) {
+        override fun toString(): String = "MemoryRows(hidden)"
     }
 
     suspend fun currentMemory(): CategoryMemory = db.withTransaction {
         val m = db.memory()
-        categoryMemory(db.edits().allCategories(), m.allMerchants(), m.allPeople(), m.allHistory(), db.ledger().allAliases())
+        categoryMemory(db.edits().allCategories(), m.allMerchants(), m.allPeople(), m.allHistory(), db.ledger().allAliases(), currentOwn())
+    }
+
+    // ---- The owner's own categories and what is offered -----------------------------------------------
+
+    /** The owner's own categories, on every change. Also kept for [subjectName]. */
+    fun ownCategories(): Flow<OwnCategorySet> = db.memory().ownCategories().map { rows -> ownCategorySet(rows).also { own = it } }
+
+    suspend fun currentOwn(): OwnCategorySet = ownCategorySet(db.memory().allOwnCategories()).also { own = it }
+
+    @Volatile private var own: OwnCategorySet = OwnCategorySet.EMPTY
+
+    /**
+     * What the picker offers: the categories the ledger gives a reason for, the ones the owner has
+     * used, and the owner's own ([CategoryCatalog.inEvidence]). Worked out on the phone on every change.
+     */
+    fun catalog(): Flow<Catalog> = combine(ledger(), memory(), ownCategories()) { ledger, memory, own ->
+        CategoryCatalog.inEvidence(ledger.entries, memory, own)
+    }.flowOn(Dispatchers.Default)
+
+    suspend fun currentCatalog(): Catalog {
+        val ledger = currentLedger()
+        return CategoryCatalog.inEvidence(ledger.entries, currentMemory(), currentOwn())
+    }
+
+    /** What making or renaming an own category came to. */
+    sealed interface OwnResult {
+        data class Done(val id: CategoryId) : OwnResult
+        data class Refused(val problem: OwnCategories.NameProblem?) : OwnResult
+    }
+
+    /**
+     * Makes an own category named [name] (cleaned, see [OwnCategories.clean]) under [parent] (a
+     * built-in group with children, see [OwnCategories.parentAllowed]) or on its own. Refused when
+     * the name is empty, too long, holds control characters or is taken (any built-in name, or
+     * another own category's, ignoring case), or when the parent is not allowed.
+     */
+    suspend fun createOwn(name: String, parent: CategoryId?): OwnResult = db.withTransaction {
+        val current = currentOwn()
+        if (parent != null && !OwnCategories.parentAllowed(parent)) return@withTransaction OwnResult.Refused(null)
+        OwnCategories.problem(name, OwnCategories.takenNames(current))?.let { return@withTransaction OwnResult.Refused(it) }
+        val id = OwnCategories.newId(parent, current.known) { random.nextInt(it) }
+        db.memory().insert(OwnCategoryRow(categoryId = id.value, name = OwnCategories.clean(name), madeAtMs = clock()))
+        currentOwn()
+        OwnResult.Done(id)
+    }
+
+    /** Renames the active own category [id]. Its ID, and so every label with it, stays. */
+    suspend fun renameOwn(id: CategoryId, name: String): OwnResult = db.withTransaction {
+        val current = currentOwn()
+        if (id !in current) return@withTransaction OwnResult.Refused(null)
+        OwnCategories.problem(name, OwnCategories.takenNames(current, except = id))?.let { return@withTransaction OwnResult.Refused(it) }
+        db.memory().insert(OwnCategoryRow(categoryId = id.value, name = OwnCategories.clean(name), madeAtMs = clock()))
+        currentOwn()
+        OwnResult.Done(id)
+    }
+
+    /**
+     * Deletes the active own category [id]. Every answer whose latest category is [id] (one entry,
+     * a merchant, a person in one direction) gets a new answer: [moveTo], or none (unlabelled). The
+     * answers are added, never rewritten, like every owner edit. [moveTo] must be choosable and not
+     * [id]. Returns false when nothing was deleted.
+     */
+    suspend fun deleteOwn(id: CategoryId, moveTo: CategoryId?): Boolean {
+        val done = db.withTransaction {
+            val current = currentOwn()
+            if (id !in current || moveTo == id || (moveTo != null && !current.choosable(moveTo))) return@withTransaction false
+            val now = clock()
+            val target = moveTo?.value
+            val e = db.edits()
+            val m = db.memory()
+            val aliases = db.ledger().allAliases().groupBy { it.aliasKey }.mapValues { (_, rows) -> rows.minOf { it.txKey } }
+            val latestEntry = LinkedHashMap<String, String?>()
+            for (row in e.allCategories()) {
+                val key = aliases[row.txKey] ?: row.txKey
+                latestEntry[key] = row.category
+            }
+            latestEntry.filterValues { it == id.value }.keys.forEach { e.insert(CategoryEditRow(txKey = it, category = target, madeAtMs = now)) }
+            val latestMerchant = LinkedHashMap<String, String?>()
+            for (row in m.allMerchants()) latestMerchant[row.counterparty] = row.category
+            latestMerchant.filterValues { it == id.value }.keys.forEach { m.insert(MerchantAnswerRow(counterparty = it, category = target, madeAtMs = now)) }
+            val latestPerson = LinkedHashMap<Pair<String, String>, PersonAnswerRow>()
+            for (row in m.allPeople()) latestPerson[row.person to row.direction] = row
+            latestPerson.values.filter { it.category == id.value }.forEach {
+                m.insert(PersonAnswerRow(person = it.person, direction = it.direction, mode = it.mode, category = target, madeAtMs = now))
+            }
+            m.insert(OwnCategoryRow(categoryId = id.value, name = null, madeAtMs = now))
+            true
+        }
+        if (done) currentOwn()
+        return done
     }
 
     fun promptHistoryFlow(): Flow<PromptHistory> = db.memory().prompts().map(::promptHistory)
@@ -162,9 +271,9 @@ class CategoryStore(
         note: String?,
         personDefault: PersonMode = PersonMode.ALWAYS_THIS,
     ): CounterpartyId? {
-        require(CategoryTree.contains(category)) { "Not a choosable category." }
         val now = clock()
         return db.withTransaction {
+            require(currentOwn().choosable(category)) { "Not a choosable category." }
             val memory = currentMemory()
             val counterparty = categorise(entry, memory).counterparty
             val hasOverride = entry.key in memory.entries || entry.aliases.any { it in memory.entries }
@@ -225,7 +334,7 @@ class CategoryStore(
      * labelled, empty when no group has that id any more.
      */
     suspend fun answerGroup(groupId: String, category: CategoryId, personMode: PersonMode?): List<TransactionKey> {
-        require(CategoryTree.contains(category)) { "Not a choosable category." }
+        require(currentOwn().choosable(category)) { "Not a choosable category." }
         val ledger = currentLedger()
         val now = clock()
         val key = groupKey()
@@ -328,8 +437,11 @@ class CategoryStore(
     fun subjectName(subject: InsightValue.Subject): String? {
         val category = { runCatching { CategoryId(subject.id) }.getOrNull() }
         return when (subject.dimension) {
-            Dimension.TOP_CATEGORY -> category()?.let { CategoryTree.groupOf(it)?.name }
-            Dimension.LEAF_CATEGORY -> category()?.let { id -> CategoryTree.byId(id)?.name ?: CategoryTree.groupOf(id)?.takeIf { it.id == id }?.name }
+            // An own category that stands alone is its own top-level line.
+            Dimension.TOP_CATEGORY -> category()?.let { CategoryTree.groupOf(it)?.name ?: own.byId(it)?.name }
+            Dimension.LEAF_CATEGORY -> category()?.let { id ->
+                CategoryTree.byId(id)?.name ?: CategoryTree.groupOf(id)?.takeIf { it.id == id }?.name ?: own.byId(id)?.name
+            }
             Dimension.MERCHANT, Dimension.PERSON -> names[subject.id]
         }
     }

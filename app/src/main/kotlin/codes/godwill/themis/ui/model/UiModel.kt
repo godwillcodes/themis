@@ -337,14 +337,39 @@ data class ReviewQueueUi(val sections: List<ReviewSectionUi>) {
 }
 
 @Immutable
-data class CategoryUi(val id: String, val name: String, val parent: String? = null) {
+data class CategoryUi(val id: String, val name: String, val parent: String? = null, val isOwn: Boolean = false) {
     /** "Transport › Ride-hailing" */
     val path: String get() = if (parent == null) name else "$parent › $name"
+
+    /** An own category's name is the owner's text: never printed in a log or a failed test. */
+    override fun toString(): String = "CategoryUi($id${if (isOwn) ", own, hidden" else ", $name"})"
 }
 
-/** A heading of the category list. [id] is the top-level category ID ("food"). */
+/** A heading of the category list. [id] is the top-level category ID ("food"), or [Categories.OWN_GROUP_ID]. */
 @Immutable
-data class CategoryGroupUi(val name: String, val children: List<CategoryUi>, val id: String = name)
+data class CategoryGroupUi(val name: String, val children: List<CategoryUi>, val id: String = name) {
+    override fun toString(): String = "CategoryGroupUi($id, $children)"
+}
+
+/**
+ * What the pickers offer, shared by the transaction picker and the first-run group picker:
+ * [groups] on offer, the [parents] an own category can go under, and [takenNames] a new name must
+ * differ from (private: the owner's names are in it).
+ */
+@Immutable
+data class CategoryChoicesUi(
+    val groups: List<CategoryGroupUi> = emptyList(),
+    val parents: List<CategoryGroupUi> = emptyList(),
+    val takenNames: Set<String> = emptySet(),
+) {
+    override fun toString(): String = "CategoryChoicesUi(groups=${groups.size}, hidden)"
+}
+
+/** A category the owner is making in the picker: its [name] and the group it goes under ([parentId], null on its own). */
+@Immutable
+data class NewCategoryUi(val name: String, val parentId: String?) {
+    override fun toString(): String = "NewCategoryUi($parentId, hidden)"
+}
 
 /** Whether an answer for a person applies from now on, or the app asks again next time. */
 enum class PersonRule { ALWAYS, ASK_EACH_TIME }
@@ -366,7 +391,8 @@ data class CategoryPickerUi(
     val subject: PickerSubject,
     /** The likeliest categories, likeliest first, at most three. One tap answers. */
     val suggestions: List<CategoryUi>,
-    val groups: List<CategoryGroupUi> = Categories.groups,
+    /** What is on offer. Empty by default: the whole built-in list is never offered, only what the data shows. */
+    val groups: List<CategoryGroupUi> = emptyList(),
     /** True when the counterparty is a person, so the app also asks "always this?". */
     val isPerson: Boolean = false,
     val selectedId: String? = null,
@@ -374,14 +400,20 @@ data class CategoryPickerUi(
     val personRule: PersonRule? = if (isPerson) PersonRule.ALWAYS else null,
     /** For a person: no answer was given for them yet, so "always this?" is asked for the first time. */
     val firstAnswerForPerson: Boolean = isPerson,
+    /** The groups an own category can be made under ("Add your own category"). */
+    val parents: List<CategoryGroupUi> = emptyList(),
+    /** Names a new category must differ from. Private. */
+    val takenNames: Set<String> = emptySet(),
 ) {
     constructor(
         transaction: TransactionRowUi,
         suggestions: List<CategoryUi>,
-        groups: List<CategoryGroupUi> = Categories.groups,
+        groups: List<CategoryGroupUi> = emptyList(),
         isPerson: Boolean = false,
         selectedId: String? = null,
-    ) : this(PickerSubject.Transaction(transaction), suggestions, groups, isPerson, selectedId)
+        parents: List<CategoryGroupUi> = emptyList(),
+        takenNames: Set<String> = emptySet(),
+    ) : this(PickerSubject.Transaction(transaction), suggestions, groups, isPerson, selectedId, parents = parents, takenNames = takenNames)
 
     /** The transaction being labelled, or null for a group. */
     val transaction: TransactionRowUi? get() = (subject as? PickerSubject.Transaction)?.row

@@ -201,8 +201,10 @@ enum class CategoryRule {
 }
 
 /**
- * What [categorise] decided. [suggestions] are three likely categories for the picker, best
- * first, never including [category] twice; they are offered whether or not a category was found.
+ * What [categorise] decided. [suggestions] are likely categories for the picker, best first, each
+ * once; they are offered whether or not a category was found. The list is not cut short here: the
+ * app first keeps those on offer ([Catalog.offered]), then shows the first few, so a likely
+ * category the data shows is never pushed out by defaults it does not.
  */
 data class CategoryResult(
     val category: CategoryId?,
@@ -304,13 +306,14 @@ internal fun isMoneyIn(entry: LedgerEntry): Boolean =
 /** Never offered in the picker's buttons: the app works these out itself. */
 private val NOT_SUGGESTED = setOf(CategoryTree.TRANSFERS, CategoryTree.FEES)
 
-private val DEFAULTS_PERSON_OUT = listOf("people.family", "people.friends", "people.gift", "home.rent").map(CategoryTree::of)
+// "People" first: money to a person shows a person, not a relationship (the app offers only what the data shows).
+private val DEFAULTS_PERSON_OUT = listOf("people", "people.family", "people.friends", "people.gift", "home.rent").map(CategoryTree::of)
 private val DEFAULTS_IN = listOf("income.from_people", "income.salary", "income.business", "income.other").map(CategoryTree::of)
 private val DEFAULTS_MERCHANT = listOf("food.groceries", "food.eating_out", "transport.ride_hailing", "shopping.online").map(CategoryTree::of)
 private val DEFAULTS_ABSA_DEBIT = listOf("home.rent", "people.family", "work.school_fees", "finance.savings").map(CategoryTree::of)
 
 /**
- * Three suggestions: first the categories chosen most often for this counterparty, then the
+ * Suggestions, best first: the categories chosen most often for this counterparty, then the
  * category the rules found, then a default list for the kind of entry. Ties in frequency go to
  * the category ID, so the order is stable.
  */
@@ -327,5 +330,5 @@ private fun suggest(entry: LedgerEntry, memory: CategoryMemory, counterparty: Co
         else -> DEFAULTS_MERCHANT
     }
     out += defaults
-    return out.filter { it !in NOT_SUGGESTED }.take(3)
+    return out.filter { it !in NOT_SUGGESTED }
 }

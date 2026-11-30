@@ -51,6 +51,7 @@ import codes.godwill.themis.ui.components.LoadingSkeleton
 import codes.godwill.themis.ui.components.LocalSharedScopes
 import codes.godwill.themis.ui.components.SharedScopes
 import codes.godwill.themis.ui.model.AccountsPromptUi
+import codes.godwill.themis.ui.model.CategoryChoicesUi
 import codes.godwill.themis.ui.model.CategoryPickerUi
 import codes.godwill.themis.ui.model.FailureReason
 import codes.godwill.themis.ui.model.GapReasonUi
@@ -111,6 +112,8 @@ data class ThemisAppState(
     val details: Map<String, TransactionDetailUi> = emptyMap(),
     /** The open "what was this for?" sheet, if any. */
     val picker: CategoryPickerUi? = null,
+    /** What the pickers offer (the first-run group picker reads it; [picker] carries its own copy). */
+    val choices: CategoryChoicesUi = CategoryChoicesUi(),
     /** Nairobi's date today. */
     val today: LocalDate,
     /** How current the ledger is: the last check's problem, if any, and when one last succeeded. */
@@ -329,7 +332,10 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     val pickerGroup = SelectionToken.resolve(groupPickerToken, groups.map { it.id })?.let { id -> groups.first { it.id == id } }
     if (pickerGroup != null) {
         CategoryPickerSheet(
-            CategoryPickerUi(PickerSubject.Group(pickerGroup), pickerGroup.suggestions, isPerson = pickerGroup.isPerson),
+            CategoryPickerUi(
+                PickerSubject.Group(pickerGroup), pickerGroup.suggestions, groups = state.choices.groups, isPerson = pickerGroup.isPerson,
+                parents = state.choices.parents, takenNames = state.choices.takenNames,
+            ),
             onAnswer = { answer ->
                 groupPickerToken = null
                 hiddenGroups = hiddenGroups + SelectionToken.of(pickerGroup.id)

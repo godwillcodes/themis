@@ -36,6 +36,9 @@ import codes.godwill.themis.ui.model.LoadState
 import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.model.PersonRule
 import codes.godwill.themis.ui.screens.CategoryAnswer
+import codes.godwill.themis.ui.model.CategoryUi
+import codes.godwill.themis.ui.model.NewCategoryUi
+import codes.godwill.themis.core.categories.OwnCategories
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -166,6 +169,71 @@ class ThemisViewModelTest {
         val after = runBlocking { others.map { h.repository.categoryFor(it).first().category } }
         assertTrue(after.none { it == clothes }, "no other group was labelled")
         model.await("the answered group gone from the pass") { s -> s.firstRun?.takeIf { f -> f.groups.none { it.id == shown.id } } }
+    }
+
+    @Test
+    fun `the picker offers only what the data shows, and a category made in it labels the payment`() {
+        val model = model(RepositoryMeaningSource(h.repository))
+        val actions = model.actions(onAllowSms = {}, onOpenSettings = {})
+        model.await("the month") { s -> (s.overview as? LoadState.Ready)?.value }
+        val key = entryKey("EXAMPLE TRADERS")
+        actions.onRequestCategory(key.value)
+        val picker = model.await("the picker with what is on offer") { s -> s.picker?.takeIf { it.groups.isNotEmpty() } }
+        val catalog = runBlocking { h.repository.catalog().first() }
+        val offered = picker.groups.flatMap { g -> g.children.map { it.id } }
+        assertEquals(catalog.ids.map { it.value }.toSet(), offered.toSet())
+        assertTrue("people.family" !in offered && "other" !in offered, "nothing invented")
+        assertTrue(picker.suggestions.all { it.id in offered }, "suggestions only from what is on offer")
+
+        val made = NewCategoryUi("Shop stock", null)
+        actions.onCategoryAnswer(key.value, CategoryAnswer(CategoryUi("", made.name, null, isOwn = true), "", null, made))
+        val id = awaitData("the new category made and chosen") {
+            runBlocking { h.repository.categoryFor(key).first().category }?.takeIf { OwnCategories.isOwn(it) }
+        }
+        assertEquals("Shop stock", runBlocking { h.repository.ownCategories().first() }.byId(id)?.name)
+        // Both payments to the merchant carry it, and Settings lists it.
+        runBlocking { h.database.ledger().load() }.entries.filter { it.counterpartyName == "EXAMPLE TRADERS" }
+            .forEach { assertEquals(id, runBlocking { h.repository.categoryFor(it.key).first().category }) }
+        val listed = model.await("settings listing it") { s -> s.settings.ownCategories?.categories?.takeIf { it.isNotEmpty() } }
+        assertEquals(listOf(id.value), listed.map { it.id })
+
+        actions.settings.onRenameCategory(id.value, "Stock for the shop")
+        awaitData("renamed") { runBlocking { h.repository.ownCategories().first() }.byId(id)?.name?.takeIf { it == "Stock for the shop" } }
+        actions.settings.onDeleteCategory(id.value, null)
+        awaitData("deleted") { runBlocking { h.repository.ownCategories().first() }.active.takeIf { it.isEmpty() } }
+        awaitData("unlabelled") { runBlocking { h.repository.categoryFor(key).first() }.takeIf { it.category == null } }
+    }
+
+    @Test
+    fun `a category the data layer refuses to make reopens the picker, and nothing is written`() {
+        val model = model(RepositoryMeaningSource(h.repository))
+        val actions = model.actions(onAllowSms = {}, onOpenSettings = {})
+        model.await("the month") { s -> (s.overview as? LoadState.Ready)?.value }
+        val key = entryKey("EXAMPLE TRADERS")
+        actions.onRequestCategory(key.value)
+        model.await("the picker") { s -> s.picker?.takeIf { it.takenNames.isNotEmpty() } }
+        val made = NewCategoryUi("Eating out", null)
+        actions.onCategoryAnswer(key.value, CategoryAnswer(CategoryUi("", made.name, null, isOwn = true), "", null, made))
+        model.await("the picker open again") { s -> s.picker?.takeIf { it.transaction?.key == key.value } }
+        settle()
+        assertEquals(key.value, model.state.value.picker?.transaction?.key, "the sheet is open again after the refusal")
+        assertTrue(runBlocking { h.database.memory().allOwnCategories() }.isEmpty())
+        assertNull(runBlocking { h.repository.categoryFor(key).first().category })
+    }
+
+    @Test
+    fun `a first-run group can be answered with a category made in the picker`() {
+        val model = model(RepositoryMeaningSource(h.repository))
+        val actions = model.actions(onAllowSms = {}, onOpenSettings = {})
+        val firstRun = model.await("the first-run pass") { s -> s.firstRun?.takeIf { it.groups.isNotEmpty() } }
+        val group = firstRun.groups.first { it.name == "EXAMPLE TRADERS" }
+        val made = NewCategoryUi("Supplies", "shopping")
+        actions.onGroupAnswer(group.id, CategoryAnswer(CategoryUi("", made.name, "Shopping", isOwn = true), "", null, made))
+        val key = entryKey("EXAMPLE TRADERS")
+        val id = awaitData("the group labelled with the new category") {
+            runBlocking { h.repository.categoryFor(key).first().category }?.takeIf { OwnCategories.isOwn(it) }
+        }
+        assertEquals(CategoryId("shopping"), id.group)
     }
 
     @Test

@@ -345,6 +345,7 @@ interface MemoryDao {
     @Insert suspend fun insert(row: AnswerHistoryRow)
     @Insert suspend fun insert(row: PromptRow)
     @Insert suspend fun insert(row: PromptTokenRow)
+    @Insert suspend fun insert(row: OwnCategoryRow)
 
     @Query("SELECT * FROM memory_merchant ORDER BY id") fun merchants(): Flow<List<MerchantAnswerRow>>
     @Query("SELECT * FROM memory_person ORDER BY id") fun people(): Flow<List<PersonAnswerRow>>
@@ -355,6 +356,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_person ORDER BY id") suspend fun allPeople(): List<PersonAnswerRow>
     @Query("SELECT * FROM memory_answer_history ORDER BY id") suspend fun allHistory(): List<AnswerHistoryRow>
     @Query("SELECT * FROM prompt_history ORDER BY id") suspend fun allPrompts(): List<PromptRow>
+
+    @Query("SELECT * FROM own_category ORDER BY id") fun ownCategories(): Flow<List<OwnCategoryRow>>
+    @Query("SELECT * FROM own_category ORDER BY id") suspend fun allOwnCategories(): List<OwnCategoryRow>
 
     @Query("SELECT * FROM prompt_tokens WHERE token = :token") suspend fun token(token: String): PromptTokenRow?
     @Query("SELECT * FROM prompt_tokens WHERE tx_key IN (:keys)") suspend fun tokensFor(keys: List<String>): List<PromptTokenRow>

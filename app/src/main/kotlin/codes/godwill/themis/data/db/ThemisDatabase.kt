@@ -44,6 +44,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AnswerHistoryRow::class,
         PromptRow::class,
         PromptTokenRow::class,
+        OwnCategoryRow::class,
         MetaRow::class,
         ScanStatusRow::class,
     ],
@@ -56,7 +57,7 @@ abstract class ThemisDatabase : RoomDatabase() {
     abstract fun memory(): MemoryDao
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         const val FILE_NAME = "themis.db"
 
         /**
@@ -94,8 +95,23 @@ abstract class ThemisDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 3: the owner's own categories. Adds one table and its index, exactly as Room
+         * exports them in schemas/.../3.json; no table of version 2 changes, so every label, answer
+         * and prompt is kept as it was. The table starts empty.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `own_category` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`category_id` TEXT NOT NULL, `name` TEXT, `made_at_ms` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_own_category_category_id` ON `own_category` (`category_id`)")
+            }
+        }
+
         /** Every migration, oldest first. The migration test runs each one against its exported schema. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
         fun open(context: Context): ThemisDatabase =
             Room.databaseBuilder(context.applicationContext, ThemisDatabase::class.java, FILE_NAME)

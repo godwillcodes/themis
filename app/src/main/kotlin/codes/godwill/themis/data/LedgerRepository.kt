@@ -46,7 +46,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import codes.godwill.themis.core.categories.Catalog
 import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.OwnCategorySet
 import codes.godwill.themis.core.categories.CategoryResult
 import codes.godwill.themis.core.categories.CounterpartyId
 import codes.godwill.themis.core.categories.FirstRunGroup
@@ -419,6 +421,21 @@ class LedgerRepository(
         if (labelled.isNotEmpty()) onLabelled(labelled)
         return labelled.isNotEmpty()
     }
+
+    /** What the picker offers: categories the ledger gives a reason for, ones the owner used, and the owner's own. */
+    fun catalog(): Flow<Catalog> = categories.catalog()
+
+    /** The owner's own categories. */
+    fun ownCategories(): Flow<OwnCategorySet> = categories.ownCategories()
+
+    /** Makes an own category; see [CategoryStore.createOwn]. */
+    suspend fun createOwnCategory(name: String, parent: CategoryId?): CategoryStore.OwnResult = categories.createOwn(name, parent)
+
+    /** Renames an own category; its ID and labels stay. See [CategoryStore.renameOwn]. */
+    suspend fun renameOwnCategory(id: CategoryId, name: String): CategoryStore.OwnResult = categories.renameOwn(id, name)
+
+    /** Deletes an own category, moving its labels to [moveTo] or leaving them unlabelled; see [CategoryStore.deleteOwn]. */
+    suspend fun deleteOwnCategory(id: CategoryId, moveTo: CategoryId?): Boolean = categories.deleteOwn(id, moveTo)
 
     /** Every insight for [month]: as of now while the month runs, as of its last moment once it has ended. */
     fun insights(month: YearMonth): Flow<AllInsights> = monthInsights(month).map { it.all }

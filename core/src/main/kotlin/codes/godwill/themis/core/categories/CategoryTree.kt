@@ -91,10 +91,24 @@ object CategoryTree {
     /** Every choosable category, in list order. */
     val choices: List<Category> = groups.flatMap { it.choices }
 
-    private val byId: Map<CategoryId, Category> = choices.associateBy { it.id }
+    /**
+     * Headings that may also be chosen as they are. Money to or from a person shows a person, not a
+     * relationship, so "People" itself is an answer when the owner does not want to say more; its
+     * children (Family, Friends...) stay choosable too. Not in [choices], whose size and order are
+     * the generic list's.
+     */
+    val headingChoices: List<Category> = listOf(Category(CategoryId("people"), "People", "People"))
+
+    init {
+        // The owner's own categories end in "own_" plus a suffix (OwnCategories); no built-in ID may look like one.
+        require((choices + headingChoices).none { it.id.value.substringAfterLast('.').startsWith("own_") }) { "A built-in ID uses the own-category prefix." }
+        require(groups.none { it.id.value.startsWith("own_") }) { "A built-in group uses the own-category prefix." }
+    }
+
+    private val byId: Map<CategoryId, Category> = (choices + headingChoices).associateBy { it.id }
     private val groupById: Map<CategoryId, CategoryGroup> = groups.associateBy { it.id }
 
-    /** The choosable category with this ID, or null. A heading with children is not choosable. */
+    /** The choosable category with this ID, or null. A heading with children is not choosable, except one in [headingChoices]. */
     fun byId(id: CategoryId): Category? = byId[id]
 
     /** The top-level group a category belongs to, or null when its group is not in this list. */
@@ -140,4 +154,6 @@ object CategoryTree {
     val ELECTRICITY: CategoryId = of("bills.electricity")
     val DIGITAL: CategoryId = of("subscriptions.digital")
     val ONLINE_SHOPPING: CategoryId = of("shopping.online")
+    val PEOPLE: CategoryId = of("people")
+    val FROM_PEOPLE: CategoryId = of("income.from_people")
 }
