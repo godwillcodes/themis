@@ -518,7 +518,7 @@ class DigestPayloadTest {
         assertEquals("up.h1", headline(p).single()["change"])
         val r = assertIs<DigestReplyResult.Accepted>(DigestReply.validate("""{"observations":["Spending on {cat.entertainment.betting} rose by {up.h1}."]}""", p))
         assertEquals("Spending on Betting rose by KSh 250.", DigestReply.fill(r.observations.single(), p))
-        assertTrue(DigestPrompt.SYSTEM.contains("You may say how much went to any category, by placeholder; never advise about it or name a product, lender or bookmaker."))
+        assertTrue(DigestPrompt.SYSTEM.contains("You may say how much went anywhere, by placeholder; never advise about it or name a product, lender or bookmaker."))
     }
 
     @Test

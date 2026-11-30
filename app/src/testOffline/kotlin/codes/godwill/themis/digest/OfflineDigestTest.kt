@@ -37,6 +37,9 @@ class OfflineDigestTest {
             "codes.godwill.themis.digest.net.AnthropicDigestClient",
             "codes.godwill.themis.digest.net.HttpsTransport",
             "codes.godwill.themis.digest.key.ApiKeyStore",
+            "codes.godwill.themis.digest.key.AiKeyRing",
+            "codes.godwill.themis.digest.MorningWorker",
+            "codes.godwill.themis.digest.MorningRunner",
         )) {
             val found = runCatching { Class.forName(name) }.isSuccess
             assertFalse(found, name)
@@ -46,17 +49,23 @@ class OfflineDigestTest {
     @Test fun `the offline build deletes everything the connected build kept, keystore key included`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val noBackup = app.noBackupFilesDir
-        val files = listOf(DigestStorage.KEY_FILE, DigestStorage.DIGEST_FILE).flatMap { listOf(it, it + DigestStorage.TEMP_SUFFIX) }
+        val names = listOf(
+            DigestStorage.KEY_FILE, DigestStorage.DIGEST_FILE, DigestStorage.KEYS_INDEX, DigestStorage.HISTORY_FILE, DigestStorage.MORNING_STATE_FILE,
+            DigestStorage.KEY_ENTRY_PREFIX + "abcdefabcdefabcd" + DigestStorage.KEY_ENTRY_SUFFIX,
+        )
+        val files = names.flatMap { listOf(it, it + DigestStorage.TEMP_SUFFIX) }
             .map { File(noBackup, it).apply { writeText("made up") } }
         app.getSharedPreferences(DigestStorage.PREFERENCES, Context.MODE_PRIVATE).edit().putString("model", "claude-opus-5-5").commit()
         val other = File(noBackup, "message-key.v1").apply { writeText("kept") }
         val deleted = mutableListOf<String>()
+        val cancelled = mutableListOf<String>()
 
-        OfflineDigestCleanup.run(app) { deleted += it }
+        OfflineDigestCleanup.run(app, deleteKeystoreEntry = { deleted += it }, cancelWork = { cancelled += it })
 
         files.forEach { assertFalse(it.exists(), it.name) }
         assertFalse(app.getSharedPreferences(DigestStorage.PREFERENCES, Context.MODE_PRIVATE).contains("model"))
         assertEquals(listOf(DigestStorage.KEY_ALIAS), deleted)
+        assertEquals(listOf(DigestStorage.MORNING_WORK, DigestStorage.MORNING_DELIVERY_WORK), cancelled, "the morning schedule is cancelled")
         assertTrue(other.exists(), "nothing else is touched")
         // A keystore that cannot be opened (Robolectric has none) is no failure.
         OfflineDigestCleanup.run(app)

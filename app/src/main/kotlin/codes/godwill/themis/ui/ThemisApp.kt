@@ -144,6 +144,8 @@ data class ThemisAppState(
     val unlabelled: UnlabelledUi = UnlabelledUi(emptyList()),
     /** A tab a notification asked for (the weekly summary opens Insights), until the screen shows it. */
     val openTab: AppTab? = null,
+    /** A morning summary's notification asked for the AI digest page (connected build), until the screen shows it. */
+    val openDigest: Boolean = false,
     /** The settings page. */
     val settings: SettingsUi = SettingsUi(),
 ) {
@@ -183,7 +185,7 @@ data class ThemisActions(
     val onDismissMessage: () -> Unit = {},
     /** The owner's answer for a whole first-run group, by its opaque ID. */
     val onGroupAnswer: (groupId: String, CategoryAnswer) -> Unit = { _, _ -> },
-    /** The screen has shown [ThemisAppState.openTab]. */
+    /** The screen has shown [ThemisAppState.openTab] or [ThemisAppState.openDigest]. */
     val onTabOpened: () -> Unit = {},
     /** The settings page's own actions. */
     val settings: SettingsActions = SettingsActions(),
@@ -280,6 +282,13 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         state.openTab?.let { asked ->
             tab = asked
             page = null
+            selectedToken = null
+            actions.onTabOpened()
+        }
+    }
+    LaunchedEffect(state.openDigest) {
+        if (state.openDigest) {
+            page = PAGE_DIGEST
             selectedToken = null
             actions.onTabOpened()
         }

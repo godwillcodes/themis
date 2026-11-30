@@ -18,11 +18,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import codes.godwill.themis.digest.key.ApiKeyStore
+import codes.godwill.themis.digest.key.AiKeyRing
 import codes.godwill.themis.digest.ui.DigestPage
 import codes.godwill.themis.digest.ui.PREVIEW_SUMMARY_TAG
 import codes.godwill.themis.digest.ui.SEND_BAR_TAG
-import codes.godwill.themis.testing.SoftwareWrapper
 import codes.godwill.themis.testing.TestApp
 import codes.godwill.themis.ui.theme.ThemisTheme
 import kotlinx.coroutines.CoroutineScope
@@ -54,11 +53,12 @@ class DigestScreenTest {
         }
     }
 
-    private fun controller(client: DigestClient): DigestController {
-        val keys = ApiKeyStore(Files.createTempDirectory("themis-digest-ui").toFile().resolve("key"), SoftwareWrapper())
-        keys.save("sk-ant-api03-TESTKEY0000000000000000000000000000".toCharArray())
+    private fun controller(client: DigestClient, twoKeys: Boolean = false): DigestController {
+        val keys = AiKeyRing(Files.createTempDirectory("themis-digest-ui").toFile(), SoftwareAead())
+        keys.add("Personal", DigestTestData.KEY_A.toCharArray())
+        if (twoKeys) keys.add("Work", DigestTestData.KEY_B.toCharArray())
         return DigestController(
-            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { DigestTestData.inputs() },
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { DigestTestData.inputs(it) },
             keys, client, InMemoryDigestStore(), InMemoryDigestPreferences(), { DigestTestData.asOf },
             io = Dispatchers.Unconfined,
         )
@@ -82,31 +82,34 @@ class DigestScreenTest {
         val controller = controller(client)
         show(controller)
 
-        compose.onNodeWithText("Key saved").assertExists()
+        compose.onNodeWithText("Using Personal").performScrollTo().assertExists()
         compose.onNodeWithText("Claude Sonnet 5.5").performScrollTo().performClick()
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
         compose.onNodeWithText("What will be sent").assertExists()
         compose.onNodeWithText("Anthropic (api.anthropic.com)").assertExists()
         compose.onNodeWithText("Claude Sonnet 5.5").assertExists()
-        compose.onNodeWithText("Name well-known businesses").performScrollTo().performClick()
+        compose.onNodeWithText("Personal (sk-ant-api03\u20260000)").assertExists()
+        compose.onNodeWithText("Full detail").assertExists()
+        compose.onNodeWithText("Going to Claude", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("Never sent, in any mode", substring = true).performScrollTo().assertExists()
         compose.onNodeWithText("Show the exact text").performScrollTo().performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
         assertTrue(client.bodies.isEmpty(), "nothing is sent before Send")
 
         val shownPreview = controller.state.value.step as DigestStep.Preview
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithText("Send to Claude").performClick()
         compose.waitForIdle()
         assertEquals(listOf(shownPreview.body), client.bodies)
-        compose.onNodeWithText("Spending this month came to KSh 4,555.").assertExists()
-        compose.onNodeWithText("Latest digest").assertExists()
+        compose.onNodeWithText("Spending this month came to KSh 4,675.").assertExists()
+        compose.onNodeWithText("Your month so far").performScrollTo().assertExists()
     }
 
     @Test fun `the new digest banner stays on screen after Send and is announced`() {
         val controller = controller(RecordingClient())
         show(controller)
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithText("Send to Claude").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Your new digest is ready.").assertExists()
         compose.mainClock.advanceTimeBy(10_000)
@@ -143,7 +146,7 @@ class DigestScreenTest {
         show(controller(RecordingClient()))
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
         compose.onNodeWithText("Themis").performScrollTo().assertExists()
-        compose.onNodeWithText("sk-ant-…", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("(your saved key, not shown)", substring = true).performScrollTo().assertExists()
         compose.onNodeWithText("TESTKEY", substring = true).assertDoesNotExist()
     }
 
@@ -152,7 +155,7 @@ class DigestScreenTest {
         val controller = controller(client)
         show(controller)
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
-        compose.onNodeWithText("Send").performClick()
+        compose.onNodeWithText("Send to Claude").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("may still have answered and charged", substring = true).assertExists()
         compose.onNodeWithText("Try again").assertDoesNotExist()
@@ -172,11 +175,43 @@ class DigestScreenTest {
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
         val summary = compose.onNodeWithTag(PREVIEW_SUMMARY_TAG).getBoundsInRoot()
         val bar = compose.onNodeWithTag(SEND_BAR_TAG).getBoundsInRoot()
-        val send = compose.onNodeWithText("Send").getBoundsInRoot()
+        val send = compose.onNodeWithText("Send to Claude").getBoundsInRoot()
         val cancel = compose.onNodeWithText("Cancel").getBoundsInRoot()
         assertTrue(abs((send.right - summary.right).value) <= 1f, "Send ends at ${send.right}, the content at ${summary.right}")
         assertTrue(bar.right.value <= 640f + 1f, "the bar is ${bar.right} wide")
         assertTrue(cancel.left >= summary.left, "Cancel starts inside the content")
         assertTrue(summary.right.value <= 640f && summary.right > 600.dp, "the content is ${summary.right}")
+    }
+
+    @Test fun `the send screen shows the key it will use and can switch it, sending nothing`() {
+        val client = RecordingClient()
+        val controller = controller(client, twoKeys = true)
+        show(controller)
+        compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
+        compose.onNodeWithText("Work (sk-ant-api03\u20260000)").assertExists()
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("Send with which key?").assertExists()
+        compose.onNodeWithText("Personal").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Personal (sk-ant-api03\u20260000)").assertExists()
+        assertTrue(client.bodies.isEmpty(), "switching keys sends nothing")
+        compose.onNodeWithText("Send to Claude").performClick()
+        compose.waitForIdle()
+        assertEquals(1, client.bodies.size)
+    }
+
+    @Test fun `after a spend limit the other key is offered, and Send is still the tap that sends`() {
+        val client = RecordingClient(DigestCallResult.Failed(DigestProblem.SPEND_LIMIT))
+        val controller = controller(client, twoKeys = true)
+        show(controller)
+        compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
+        compose.onNodeWithText("Send to Claude").performClick()
+        compose.waitForIdle()
+        assertEquals(1, client.bodies.size)
+        compose.onNodeWithText("Try with Personal").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("What will be sent").assertExists()
+        compose.onNodeWithText("Personal (sk-ant-api03\u20260000)").assertExists()
+        assertEquals(1, client.bodies.size, "the offer itself sends nothing")
     }
 }

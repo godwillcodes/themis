@@ -85,6 +85,8 @@ data class AppUi(
     val editingAccounts: Boolean = false,
     /** A tab a notification asked for, until the screen has shown it. */
     val openTab: AppTab? = null,
+    /** A morning summary's notification asked for the AI digest page, until the screen has shown it. */
+    val openDigest: Boolean = false,
     /** Whether a prompt would be shown now, as last checked by the activity. */
     val notificationsAllowed: Boolean = false,
     val backup: BackupStatusUi = BackupStatusUi.Idle,
@@ -285,6 +287,7 @@ object AppStateBuilder {
             unlabelled = unlabelled,
             openTab = ui.openTab,
             choices = choices,
+            openDigest = ui.openDigest,
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },

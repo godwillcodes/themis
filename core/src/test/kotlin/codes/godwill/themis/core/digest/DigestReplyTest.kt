@@ -8,6 +8,7 @@ import codes.godwill.themis.core.digest.ObservationProblem.WRONG_DIRECTION
 import codes.godwill.themis.core.digest.ObservationProblem.DIGIT
 import codes.godwill.themis.core.digest.ObservationProblem.EMPTY
 import codes.godwill.themis.core.digest.ObservationProblem.MALFORMED_PLACEHOLDER
+import codes.godwill.themis.core.digest.ObservationProblem.NAME_NOT_IN_PAYLOAD
 import codes.godwill.themis.core.digest.ObservationProblem.NOT_TEXT
 import codes.godwill.themis.core.digest.ObservationProblem.NUMBER_IN_WORDS
 import codes.godwill.themis.core.digest.ObservationProblem.OVER_LIMIT
@@ -53,6 +54,15 @@ class DigestReplyTest {
         val r = assertIs<DigestReplyResult.Rejected>(validate(text))
         assertEquals(reason, r.reason)
         return r
+    }
+
+    /**
+     * A word written capitalised in the middle of a sentence is also read as a name, and dropped
+     * unless the payload holds it (the name check, full detail): [problems] plus that, for [word].
+     */
+    private fun alsoName(word: String, vararg problems: ObservationProblem): Array<ObservationProblem> {
+        val name = word.first().isUpperCase() && Regex("\\p{L}+").findAll(word.lowercase()).any { it.value !in payload.vocabulary && it.value !in DigestReply.ALWAYS_NAMEABLE }
+        return (problems.toList() + if (name) listOf(NAME_NOT_IN_PAYLOAD) else emptyList()).toTypedArray()
     }
 
     /** One bad observation beside a good one: the bad one is dropped with exactly [problems]. */
@@ -123,7 +133,7 @@ class DigestReplyTest {
             "Digits joined by dashes 12-34-5 at {M1}.",
         )) {
             val r = rejected(reply(good, bad), ReplyRejection.FIGURE_IN_TEXT)
-            assertEquals(setOf(DIGIT, PHONE_OR_ID), r.findings.single().problems)
+            assertEquals(setOf(DIGIT, PHONE_OR_ID) + if (bad.contains("QZ")) setOf(NAME_NOT_IN_PAYLOAD) else emptySet(), r.findings.single().problems)
         }
         // A short digit run is a figure, but not a phone or ID shape.
         assertEquals(setOf(DIGIT), rejected(reply("About 1234 at {M1}."), ReplyRejection.FIGURE_IN_TEXT).findings.single().problems)
@@ -156,11 +166,10 @@ class DigestReplyTest {
     @Test
     fun `every banned word drops the observation, in any case and any disguise`() {
         val words = listOf(
-            "should", "must", "invest", "investing", "investment", "loan", "loans", "borrow", "borrowing", "buy", "buying", "sell",
-            "selling", "save money", "saving money", "saves money", "betting", "bet", "bets", "crypto", "cryptocurrency", "stock", "stocks",
+            "should", "must", "invest", "investing", "investment", "loan", "loans", "borrow", "borrowing", "save money", "saving money", "saves money", "betting", "bet", "bets", "crypto", "cryptocurrency", "stock", "stocks",
             "recommend", "recommended", "recommendation", "SHOULD", "Must", "mustn't", "shouldn\u2019t", "shouldnt",
         )
-        for (w in words) assertDropped("You $w think about {M1}.", BANNED_WORD)
+        for (w in words) assertDropped("You $w think about {M1}.", *alsoName(w, BANNED_WORD))
         assertDropped("You ｓｈｏｕｌｄ look at {M1}.", BANNED_WORD) // full-width letters
         assertDropped("You sh​ould look at {M1}.", BANNED_WORD) // a zero-width space inside the word
         assertDropped("You sho­uld look at {M1}.", BANNED_WORD) // a soft hyphen inside the word
@@ -283,7 +292,7 @@ class DigestReplyTest {
     fun `a currency word or sign outside a placeholder rejects the whole reply`() {
         for (w in listOf("KSh", "KES", "Ksh", "kshs", "Sh", "shilling", "shillings", "bob", "USD", "dollars", "euros", "cents", "$", "€", "£", "₹", "/=")) {
             val r = rejected(reply(good, "Spending at {M1} came to $w {total.M1} today."), ReplyRejection.FIGURE_IN_TEXT)
-            assertEquals(ObservationFinding(1, setOf(CURRENCY_WORD)), r.findings.single(), w)
+            assertEquals(ObservationFinding(1, alsoName(w, CURRENCY_WORD).toSet()), r.findings.single(), w)
         }
         // A currency word inside a placeholder's fill is the app's own.
         assertEquals("Spending at Naivas came to KSh 2,400.", DigestReply.fill(accepted(reply("Spending at {M1} came to {total.M1}.")).observations.single(), payload))
@@ -304,18 +313,20 @@ class DigestReplyTest {
             "I suggest a savings plan, not {M1}.",
             "We advise a look at {M1}.",
             "Gambling at {M1} is a concern.",
-            "A Fuliza overdraft could cover {M1}.",
-            "An M-Shwari balance could cover {M1}.",
+            "A fuliza overdraft could cover {M1}.",
+            "An m-shwari balance could cover {M1}.",
             "Open a money market fund instead of {M1}.",
             "A unit trust beats {M1}.",
-            "A SACCO or chama beats {M1}.",
+            "A sacco or chama beats {M1}.",
             "Lending to friends costs more than {M1}.",
             "A lender could cover {M1}.",
-            "Take credit to pay {M1}.",
+            "Take a credit card to pay {M1}.",
             "Buy shares rather than pay {M1}.",
             "A mortgage or insurance beats {M1}.",
-            "Bonds, forex and trading beat {M1}.",
+            "Bonds, forex and a trading account beat {M1}.",
             "A pension beats {M1}.",
+            "Put the rest in savings after {M1}.",
+            "Shares took part of {M1} this time.",
             "A lottery jackpot beats {M1}.",
             "A loan could cover {M1}.",
             "Borrowing could cover {M1}.",
@@ -330,10 +341,10 @@ class DigestReplyTest {
         for (w in listOf(
             "consider", "try to", "you could", "you might", "need to", "ought", "avoid", "cut back", "reduce", "suggest", "advise",
             "make sure", "budget", "it would be wise", "it would be better", "it would be best",
-            "gamble", "gambling", "lend", "lending", "lender", "credit", "overdraft", "Fuliza", "M-Shwari", "mshwari", "SACCO", "chama",
-            "savings", "mortgage", "insurance", "money market", "unit trust", "bond", "bonds", "forex", "trading", "shares", "pension",
-            "lottery", "jackpot", "loan", "loans", "borrow", "borrowing",
-        )) assertDropped("Is {M1} where $w came up?", BANNED_WORD)
+            "gamble", "gambling", "lend", "lending", "lender", "credit card", "credit score", "overdraft", "Fuliza", "M-Shwari", "mshwari", "SACCO", "chama",
+            "savings account", "savings plan", "mortgage", "insurance", "money market", "unit trust", "bond", "bonds", "forex", "trading account",
+            "buy shares", "selling shares", "pension", "lottery", "jackpot", "loan", "loans", "borrow", "borrowing",
+        )) assertDropped("Is {M1} where $w came up?", *alsoName(w, BANNED_WORD))
     }
 
     @Test
@@ -342,7 +353,7 @@ class DigestReplyTest {
         for (b in DigestReply.BANNED_WORDS) {
             assertTrue(Regex(b.regex.replace(" ", "\\s+"), RegexOption.IGNORE_CASE).matches(b.word), "the word ${b.word} is an instance of its pattern")
             assertTrue(DigestPrompt.SYSTEM.contains(b.word), "the prompt names ${b.word}")
-            assertDropped("Is {M1} where ${b.word} came up?", BANNED_WORD)
+            assertDropped("Is {M1} where ${b.word} came up?", *alsoName(b.word, BANNED_WORD))
         }
     }
 
@@ -378,7 +389,12 @@ class DigestReplyTest {
             "Spending at {M1} was a quarter of the total.",
             "You spent a grand at {M1}.",
             "Spending at {M1} came to laki moja.",
-        )) assertDropped(bad, NUMBER_IN_WORDS)
+            "About a third of it went to {M1}.",
+            "Roughly a fifth went to {M1}.",
+            "You paid {M1} thrice.",
+            "A tenner short at {M1}.",
+            "Nil left after {M1}.",
+        )) assertDropped(bad, *if (bad.contains("XII") || bad.contains("Ⅻ")) arrayOf(NUMBER_IN_WORDS, NAME_NOT_IN_PAYLOAD) else arrayOf(NUMBER_IN_WORDS))
         accepted(reply("Spending at {M1} was the first in a month.", "I see that {M1} came up often.")).let { assertEquals(emptyList(), it.dropped) }
     }
 

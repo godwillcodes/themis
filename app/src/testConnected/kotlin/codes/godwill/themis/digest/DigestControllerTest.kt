@@ -8,13 +8,17 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import codes.godwill.themis.digest.key.AndroidKeyClipboard
 import codes.godwill.themis.digest.key.ApiKeyBusy
-import codes.godwill.themis.digest.key.ApiKeyStore
+import codes.godwill.themis.core.digest.DigestScope
+import codes.godwill.themis.core.digest.SummaryKind
+import codes.godwill.themis.digest.key.AiKeyList
+import codes.godwill.themis.digest.key.AiKeyInfo
+import codes.godwill.themis.digest.key.AiKeyRing
+import codes.godwill.themis.digest.key.AiKeyVault
+import codes.godwill.themis.digest.key.AiProvider
 import codes.godwill.themis.digest.key.ApiKeyUnavailable
-import codes.godwill.themis.digest.key.ApiKeyVault
 import codes.godwill.themis.digest.key.KeyClipboard
 import codes.godwill.themis.digest.key.KeyEntryProblem
 import codes.godwill.themis.digest.net.MessagesRequest
-import codes.godwill.themis.testing.SoftwareWrapper
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +43,7 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class DigestControllerTest {
 
-    private val key = "sk-ant-api03-TESTKEY0000000000000000000000000000"
+    private val key = DigestTestData.KEY_A
 
     /** Records every call. Answers with [reply], or waits on [gate] first when one is set. */
     private class RecordingClient(var reply: DigestCallResult) : DigestClient {
@@ -56,7 +60,9 @@ class DigestControllerTest {
     }
 
     private val folder = Files.createTempDirectory("themis-digest").toFile()
-    private val keys = ApiKeyStore(folder.resolve("key"), SoftwareWrapper())
+    private val keys = AiKeyRing(folder, SoftwareAead())
+    private fun AiKeyRing.hasKey() = list().keys.isNotEmpty()
+    private fun AiKeyRing.save(typed: CharArray) = add(null, typed)
     private val store = InMemoryDigestStore()
     private val preferences = InMemoryDigestPreferences()
 
@@ -65,11 +71,11 @@ class DigestControllerTest {
     /** Unconfined, the disk work included, so each step runs to its first suspension before the call returns. */
     private fun controller(
         client: DigestClient,
-        vault: ApiKeyVault = keys,
+        vault: AiKeyVault = keys,
         digests: DigestStore = store,
         io: CoroutineDispatcher = Dispatchers.Unconfined,
         clipboard: KeyClipboard = KeyClipboard.None,
-        source: suspend () -> DigestInputs? = { DigestTestData.inputs() },
+        source: suspend (SummaryKind) -> DigestInputs? = { DigestTestData.inputs(it) },
     ) = DigestController(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         source = source,
@@ -87,36 +93,39 @@ class DigestControllerTest {
 
     private fun preview(c: DigestController) = assertIs<DigestStep.Preview>(c.state.value.step)
 
-    @Test fun `opening, preparing, toggling names and changing model send nothing`() {
+    @Test fun `opening, preparing, changing scope, span, key and model send nothing`() {
         val client = RecordingClient(accepted("Spending was steady."))
         keys.save(key.toCharArray())
+        keys.add("Work", DigestTestData.KEY_B.toCharArray())
         val c = controller(client)
         assertTrue(c.state.value.keySaved)
         c.prepare()
         val first = preview(c)
-        c.setNameBusinesses(true)
-        val named = preview(c)
-        assertTrue(named.nameBusinesses)
-        assertNotEquals(first.id, named.id)
+        assertEquals(DigestScope.FULL_DETAIL, first.scope)
+        c.setScope(DigestScope.TOTALS_ONLY)
+        val totals = preview(c)
+        assertEquals(DigestScope.TOTALS_ONLY, totals.scope)
+        assertNotEquals(first.id, totals.id)
         c.setModel(DigestModel.SONNET)
         val sonnet = preview(c)
         assertEquals(DigestModel.SONNET, sonnet.model)
         assertTrue(sonnet.body.contains("\"model\":\"claude-sonnet-5-5\""))
-        c.setNameBusinesses(false)
+        c.chooseKey(keys.list().keys.first().id)
+        assertNotEquals(sonnet.id, preview(c).id)
+        c.cancel()
+        c.prepare(SummaryKind.DAY)
+        assertEquals(SummaryKind.DAY, preview(c).kind)
         c.cancel()
         assertEquals(DigestStep.Idle, c.state.value.step)
         assertTrue(client.bodies.isEmpty(), "nothing is sent without Send")
     }
 
-    @Test fun `the names toggle starts off on every new preview`() {
-        keys.save(key.toCharArray())
+    @Test fun `what the AI sees is remembered, full detail by default`() {
         val c = controller(RecordingClient(accepted("Fine.")))
-        c.prepare()
-        assertFalse(preview(c).nameBusinesses)
-        c.setNameBusinesses(true)
-        c.cancel()
-        c.prepare()
-        assertFalse(preview(c).nameBusinesses)
+        assertEquals(DigestScope.FULL_DETAIL, c.state.value.scope)
+        c.setScope(DigestScope.TOTALS_ONLY)
+        assertEquals(DigestScope.TOTALS_ONLY, preferences.scope)
+        assertEquals(DigestScope.TOTALS_ONLY, controller(RecordingClient(accepted("Fine."))).state.value.scope)
     }
 
     @Test fun `a Send naming any preview but the one on screen sends nothing`() {
@@ -125,7 +134,7 @@ class DigestControllerTest {
         val c = controller(client)
         c.prepare()
         val stale = preview(c).id
-        c.setNameBusinesses(true)
+        c.setScope(DigestScope.TOTALS_ONLY)
         c.send(stale)
         c.send(stale + 100)
         assertTrue(client.bodies.isEmpty())
@@ -185,8 +194,8 @@ class DigestControllerTest {
         assertTrue(c.state.value.justMade)
         assertEquals(1, last.observations.size)
         assertEquals(1, last.dropped, "the observation with an unknown placeholder is left out and counted")
-        // 2,400 + 1,500 + 655 shillings this month: exact, not the rounded figure that was sent.
-        assertEquals("Spending this month came to KSh 4,555.", last.observations.single())
+        // 2,400 + 1,500 + 655 + 120 shillings this month: exact, to the cent.
+        assertEquals("Spending this month came to KSh 4,675.", last.observations.single())
         assertFalse(last.observations.single().contains("{"))
         assertEquals("2026-11", last.month)
         assertEquals("claude-haiku-5-5", last.modelId)
@@ -231,7 +240,7 @@ class DigestControllerTest {
             ),
             emptyList(),
         )
-        val c = controller(client, source = { empty })
+        val c = controller(client, source = { _ -> empty })
         c.prepare()
         assertEquals(DigestStep.NothingToSend, c.state.value.step)
         assertTrue(client.bodies.isEmpty())
@@ -239,7 +248,7 @@ class DigestControllerTest {
 
     @Test fun `insights that cannot be worked out are reported, not sent`() {
         keys.save(key.toCharArray())
-        val c = controller(RecordingClient(accepted("Fine.")), source = { throw IllegalStateException("not ready") })
+        val c = controller(RecordingClient(accepted("Fine.")), source = { _ -> throw IllegalStateException("not ready") })
         c.prepare()
         assertEquals(DigestStep.Failed(DigestFailure.NoInsights), c.state.value.step)
     }
@@ -256,8 +265,16 @@ class DigestControllerTest {
         assertEquals(p.body.length, p.estimate.characters)
         assertEquals(CostEstimate.of(p.body, DigestModel.HAIKU, MessagesRequest.MAX_TOKENS).maxMicroUsd, p.estimate.maxMicroUsd)
         assertEquals(p.body.toByteArray(Charsets.UTF_8).size + CostEstimate.FRAMING_ALLOWANCE_TOKENS, p.estimate.maxInputTokens)
-        assertFalse(p.body.contains(DigestTestData.PERSON, ignoreCase = true))
+        // Full detail, the default: the person's name goes, their number never does, nor the account ending or the ID.
+        assertTrue(p.body.contains(DigestTestData.PERSON))
         assertFalse(p.body.contains(DigestTestData.PERSON_NUMBER))
+        assertFalse(p.body.contains("XX0000"))
+        assertFalse(p.body.contains("TEST0000001"))
+        assertTrue(p.sections.any { it.title == PreviewSectionKind.ENTRIES && it.rows.size == p.entries }, "every listed entry is shown")
+        // Totals only: no name, as in phase 9.
+        c.setScope(DigestScope.TOTALS_ONLY)
+        assertFalse(preview(c).body.contains(DigestTestData.PERSON, ignoreCase = true))
+        assertEquals(0, preview(c).entries)
     }
 
     @Test fun `the model choice is remembered`() {
@@ -303,18 +320,21 @@ class DigestControllerTest {
         fun runAll() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
     }
 
-    /** A vault that answers [read] from [reads] in turn (a thrown exception or a key), recording each call. */
-    private open class FakeVault(vararg reads: () -> ApiKey?) : ApiKeyVault {
+    /** A vault with one key that answers [read] from [reads] in turn (a thrown exception or a key), recording each call. */
+    private open class FakeVault(vararg reads: () -> ApiKey?) : AiKeyVault {
         private val queue = reads.toMutableList()
         var saved = true
         var removed = 0
         var saves = 0
         val threads = mutableListOf<Boolean>() // true when a call ran on the main looper
         private fun record() { threads += Looper.myLooper() == Looper.getMainLooper() }
-        override fun hasKey(): Boolean { record(); return saved }
-        override fun save(typed: CharArray): KeyEntryProblem? { record(); saves++; typed.fill('\u0000'); saved = true; return null }
-        override fun read(): ApiKey? { record(); return (if (queue.size > 1) queue.removeAt(0) else queue.first())() }
-        override fun remove() { record(); removed++; saved = false }
+        private val info = AiKeyInfo("abcdefabcdefabcd", "My key", AiProvider.ANTHROPIC, "sk-ant-\u20260000", 0)
+        override fun list(): AiKeyList { record(); return if (saved) AiKeyList(listOf(info), info.id) else AiKeyList.EMPTY }
+        override fun add(name: String?, typed: CharArray, provider: AiProvider): KeyEntryProblem? { record(); saves++; typed.fill('\u0000'); saved = true; return null }
+        override fun read(id: String): ApiKey? { record(); return (if (queue.size > 1) queue.removeAt(0) else queue.first())() }
+        override fun rename(id: String, name: String) = true
+        override fun setActive(id: String) = true
+        override fun remove(id: String) { record(); removed++; saved = false }
     }
 
     @Test fun `a second Send while the key is still being read sends nothing more`() {
@@ -436,15 +456,16 @@ class DigestControllerTest {
         val threads = mutableListOf<Boolean>()
         val digests = object : DigestStore {
             var value: StoredDigest? = null
-            override fun load(): StoredDigest? { threads += Looper.myLooper() == Looper.getMainLooper(); return value }
+            override fun all(): List<StoredDigest> { threads += Looper.myLooper() == Looper.getMainLooper(); return listOfNotNull(value) }
             override fun save(digest: StoredDigest) { threads += Looper.myLooper() == Looper.getMainLooper(); value = digest }
+            override fun remove(id: String) { threads += Looper.myLooper() == Looper.getMainLooper(); value = null }
             override fun clear() { threads += Looper.myLooper() == Looper.getMainLooper(); value = null }
         }
         assertEquals(Looper.getMainLooper(), Looper.myLooper(), "the test runs on the main looper")
         // As the app runs it: the controller on the main thread, its disk work on Dispatchers.IO.
         val c = DigestController(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
-            source = { DigestTestData.inputs() },
+            source = { DigestTestData.inputs(it) },
             keys = vault,
             client = RecordingClient(accepted("Spending this month came to {total.spending}.")),
             store = digests,
@@ -522,7 +543,7 @@ class DigestControllerTest {
         c.prepare()
         c.send(preview(c).id)
         assertEquals(DigestStep.Failed(DigestFailure.NotStored), c.state.value.step)
-        assertEquals("Spending this month came to KSh 4,555.", c.state.value.last?.observations?.single())
+        assertEquals("Spending this month came to KSh 4,675.", c.state.value.last?.observations?.single())
     }
 
     @Test fun `a hostile or malformed reply never escapes the controller`() {
@@ -537,6 +558,7 @@ class DigestControllerTest {
         for (text in hostile) {
             keys.save(key.toCharArray())
             val c = controller(RecordingClient(DigestCallResult.Reply(text, null, null)))
+            keys.list().keys.drop(1).forEach { keys.remove(it.id) }
             c.prepare()
             c.send(preview(c).id)
             val step = c.state.value.step
@@ -573,5 +595,78 @@ class DigestControllerTest {
         val worst = CostEstimate.actual(6_000 + CostEstimate.FRAMING_ALLOWANCE_TOKENS, MessagesRequest.MAX_TOKENS, DigestModel.OPUS)
         assertEquals(worst, e.maxMicroUsd)
         assertTrue(e.maxMicroUsd > e.typicalMicroUsd)
+    }
+
+    @Test fun `after a key, billing or spend-limit failure the other key is offered, never used on its own`() {
+        for (problem in DigestPipeline.KEY_PROBLEMS) {
+            val folder2 = Files.createTempDirectory("themis-fallback").toFile()
+            val ring = AiKeyRing(folder2, SoftwareAead())
+            ring.add("Personal", DigestTestData.KEY_A.toCharArray())
+            ring.add("Work", DigestTestData.KEY_B.toCharArray())
+            val client = RecordingClient(DigestCallResult.Failed(problem))
+            val c = controller(client, vault = ring)
+            c.prepare()
+            val sent = preview(c)
+            c.send(sent.id)
+            val failed = assertIs<DigestStep.Failed>(c.state.value.step)
+            assertEquals("Personal", failed.fallback?.keyName, problem.name)
+            assertEquals(listOf(ApiKey(DigestTestData.KEY_B)), client.keys, "sent once, with the active key")
+            c.tryWithKey(failed.fallback!!.keyId)
+            val again = preview(c)
+            assertEquals(sent.body, again.body)
+            assertEquals(failed.fallback!!.keyId, again.keyId)
+            assertEquals(failed.fallback!!.keyId, ring.list().activeId, "the other key is now the active one")
+            assertEquals(1, client.bodies.size, "the offer sends nothing; Send does")
+            c.send(again.id)
+            assertEquals(listOf(ApiKey(DigestTestData.KEY_B), ApiKey(DigestTestData.KEY_A)), client.keys)
+        }
+        // Other failures, or a single key: no offer.
+        val c = controller(RecordingClient(DigestCallResult.Failed(DigestProblem.OVERLOADED)))
+        keys.save(key.toCharArray())
+        c.prepare()
+        c.send(preview(c).id)
+        assertNull(assertIs<DigestStep.Failed>(c.state.value.step).fallback)
+    }
+
+    @Test fun `Test key makes one check with that key only when tapped, and says how it went`() {
+        class Checking : DigestClient {
+            val checks = mutableListOf<Pair<ApiKey, String>>()
+            var answer: DigestProblem? = null
+            override val canSend = true
+            override suspend fun send(body: String, key: ApiKey): DigestCallResult = error("not sent")
+            override suspend fun check(key: ApiKey, modelId: String): DigestProblem? { checks += key to modelId; return answer }
+        }
+        keys.save(key.toCharArray())
+        val client = Checking()
+        val c = controller(client)
+        c.prepare()
+        c.cancel()
+        assertTrue(client.checks.isEmpty(), "no check without the tap")
+        val id = keys.list().activeId!!
+        c.testKey(id)
+        assertEquals(listOf(ApiKey(key) to DigestModel.HAIKU.id), client.checks)
+        assertTrue(c.state.value.keyTests.getValue(id).ok)
+        client.answer = DigestProblem.KEY_REJECTED
+        c.testKey(id)
+        assertEquals(DigestProblem.KEY_REJECTED, c.state.value.keyTests.getValue(id).problem)
+        c.pageClosed()
+        assertTrue(c.state.value.keyTests.isEmpty())
+    }
+
+    @Test fun `keys are added, renamed, switched and removed from the page, and never appear in state text`() {
+        val c = controller(RecordingClient(accepted("Fine.")))
+        c.saveKey(DigestTestData.KEY_A.toCharArray(), "Personal")
+        c.saveKey(DigestTestData.KEY_B.toCharArray(), "Work")
+        assertEquals(listOf("Personal", "Work"), c.state.value.keys.keys.map { it.name })
+        assertEquals("Work", c.state.value.activeKey?.name)
+        val personal = c.state.value.keys.keys.first().id
+        c.setActiveKey(personal)
+        assertEquals(personal, c.state.value.keys.activeId)
+        c.renameKey(personal, "Home")
+        assertEquals("Home", c.state.value.activeKey?.name)
+        assertFalse(c.state.value.toString().contains("Home") || c.state.value.keys.toString().contains("TESTKEY"))
+        c.removeKey(personal)
+        assertEquals(listOf("Work"), c.state.value.keys.keys.map { it.name })
+        assertEquals("Work", c.state.value.activeKey?.name)
     }
 }

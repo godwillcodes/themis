@@ -148,6 +148,7 @@ class ThemisViewModel(
                     null -> return@collect
                     is DeepLink.Label -> ui.update { it.copy(pickerKey = link.key.value) }
                     DeepLink.Insights -> ui.update { it.copy(openTab = AppTab.INSIGHTS, pickerKey = null) }
+                    DeepLink.Digest -> ui.update { it.copy(openDigest = true, pickerKey = null) }
                 }
                 repository.deepLinks.consume(link)
             }
@@ -232,7 +233,7 @@ class ThemisViewModel(
             launch { repository.confirmTransferLink(TransactionKey.restore(out), TransactionKey.restore(into), true) }
         },
         onDismissMessage = { ui.update { it.copy(messagePreview = null) } },
-        onTabOpened = { ui.update { it.copy(openTab = null) } },
+        onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false) } },
         settings = SettingsActions(
             onAllowNotifications = onAllowNotifications,
             onQuietHours = { q ->

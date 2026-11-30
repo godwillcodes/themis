@@ -115,9 +115,12 @@ object Json {
         sb.append('"')
     }
 
-    /** Parses [text] strictly. Throws [JsonError] for anything that is not exactly one JSON value. */
-    fun parse(text: String): JsonValue {
-        if (text.length > MAX_CHARS) throw JsonError("too_long")
+    /**
+     * Parses [text] strictly. Throws [JsonError] for anything that is not exactly one JSON value.
+     * [maxChars] is [MAX_CHARS], a reply's bound, unless a file of the app's own needs more.
+     */
+    fun parse(text: String, maxChars: Int = MAX_CHARS): JsonValue {
+        if (text.length > maxChars) throw JsonError("too_long")
         val p = Parser(text)
         p.ws()
         val v = p.value(0)

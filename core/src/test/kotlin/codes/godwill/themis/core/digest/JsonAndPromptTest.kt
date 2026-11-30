@@ -45,7 +45,7 @@ class JsonAndPromptTest {
         for (must in listOf(
             "Observe and ask questions", "never recommend", "Never write a figure", "no digits", "no Roman numerals", "no currency words or signs",
             "{total.food}", "{up.fees}", "{M1}", "\"observations\"", "JSON only", "never a letter or another placeholder",
-            "You may say how much went to any category, by placeholder; never advise about it or name a product, lender or bookmaker.",
+            "You may say how much went anywhere, by placeholder; never advise about it or name a product, lender or bookmaker.",
             "Never use these words of advice", "Never use these words of financial products, lending or betting",
         )) {
             assertTrue(s.contains(must), "the prompt says: $must")
@@ -59,7 +59,7 @@ class JsonAndPromptTest {
         for (must in listOf(
             "Keys starting with up. or above_avg. are rises", "keys starting with down. or below_avg. are falls",
             "only the size of the change, with no sign", "to match the key", "keep a rise and a fall in separate observations",
-            "keys starting with total. or fees., and headline keys ending in .amount", "is a plain amount, never negative",
+            "Every other amount is a plain amount, never negative",
         )) assertTrue(s.contains(must), "the prompt says: $must")
         // The prefixes the prompt names are the ones the payload and the checker use.
         for (prefix in DigestRules.RISE_PREFIXES + DigestRules.FALL_PREFIXES) assertTrue(s.contains("$prefix."), prefix)

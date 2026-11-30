@@ -114,6 +114,20 @@ class OwnCategoryStoreTest {
     }
 
     @Test
+    fun `the AI digest names own categories under their parent group or on their own`() {
+        val underFood = create("Work lunches", food)
+        val alone = create("Side hustle", null)
+        val names = runBlocking { h.repository.digestCategoryNames() }
+        val a = names.naming(underFood.value)!!
+        assertEquals(listOf("Work lunches", "food", "Food"), listOf(a.name, a.groupId, a.groupName))
+        val b = names.naming(alone.value)!!
+        assertEquals(listOf("Side hustle", alone.value, "Side hustle"), listOf(b.name, b.groupId, b.groupName))
+        // Built-in names are unchanged, and an unknown ID names nothing.
+        assertEquals("Groceries", names.naming(groceries.value)!!.name)
+        assertNull(names.naming("food.own_zzzzzzzzzz"))
+    }
+
+    @Test
     fun `an own category on its own is its own line in the totals`() {
         val stock = create("Shop stock", null)
         assertEquals(stock, stock.group)

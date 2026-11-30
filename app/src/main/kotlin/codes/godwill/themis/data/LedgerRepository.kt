@@ -428,6 +428,9 @@ class LedgerRepository(
     /** The owner's own categories. */
     fun ownCategories(): Flow<OwnCategorySet> = categories.ownCategories()
 
+    /** Category names for the AI digest, the owner's own categories included. */
+    suspend fun digestCategoryNames(): codes.godwill.themis.core.digest.DigestCategoryNames = categories.digestCategoryNames()
+
     /** Makes an own category; see [CategoryStore.createOwn]. */
     suspend fun createOwnCategory(name: String, parent: CategoryId?): CategoryStore.OwnResult = categories.createOwn(name, parent)
 

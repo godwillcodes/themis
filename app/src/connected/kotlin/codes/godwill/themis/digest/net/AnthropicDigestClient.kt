@@ -55,6 +55,22 @@ class AnthropicDigestClient(
         }
     }
 
+    /** One request, never retried: a test the owner can tap again. Only the status is read. */
+    override suspend fun check(key: ApiKey, modelId: String): DigestProblem? {
+        val response = try {
+            runInterruptible(Dispatchers.IO) {
+                transport.post(MessagesRequest.URL, MessagesRequest.headers(key.value), MessagesRequest.checkBody(modelId).toByteArray(Charsets.UTF_8))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: TransportFailure) {
+            return if (failure.timedOut) DigestProblem.TIMED_OUT else DigestProblem.NO_CONNECTION
+        } catch (_: Exception) {
+            return DigestProblem.NO_CONNECTION
+        }
+        return if (response.status in 200..299) null else problemOf(response)
+    }
+
     companion object {
         /** The first try and at most one retry. */
         const val MAX_ATTEMPTS = 2

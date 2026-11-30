@@ -296,4 +296,20 @@ class AnthropicDigestClientTest {
         // Every header the client sends is on the screen, under the same name.
         assertTrue(shown.map { it.first }.containsAll(MessagesRequest.headers(key.value).keys))
     }
+
+    @Test fun `Test key is one tiny request, never retried, and reads only the status`() = runBlocking {
+        val transport = FakeTransport({ ok("x", stop = "max_tokens") })
+        val c = client(transport)
+        assertNull(c.check(key, "claude-haiku-5-5"))
+        assertEquals(1, transport.calls.size)
+        val (url, headers, body) = transport.calls.single()
+        assertEquals(MessagesRequest.URL, url)
+        assertEquals(key.value, headers[MessagesRequest.KEY_HEADER])
+        assertEquals("""{"model":"claude-haiku-5-5","max_tokens":1,"messages":[{"role":"user","content":"Hi"}]}""", String(body, Charsets.UTF_8))
+        val busy = FakeTransport({ error(529, "overloaded_error") })
+        assertEquals(DigestProblem.OVERLOADED, client(busy).check(key, "claude-haiku-5-5"))
+        assertEquals(1, busy.calls.size, "a test is never retried")
+        assertEquals(DigestProblem.KEY_REJECTED, client(FakeTransport({ error(401, "authentication_error") })).check(key, "claude-haiku-5-5"))
+        assertEquals(DigestProblem.TIMED_OUT, client(FakeTransport({ throw TransportFailure(timedOut = true) })).check(key, "claude-haiku-5-5"))
+    }
 }

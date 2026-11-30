@@ -19,11 +19,31 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * no key and no digest.
  */
 object DigestStorage {
-    /** The encrypted API key, in no-backup storage. */
+    /** The first connected build's single encrypted API key, in no-backup storage; moved into the key list once. */
     const val KEY_FILE = "anthropic-api-key.v1"
 
-    /** The last accepted digest, in no-backup storage. */
+    /** The list of AI keys (names, providers, hints; no key), in no-backup storage. */
+    const val KEYS_INDEX = "ai-keys.v1.json"
+
+    /** Each encrypted AI key is a file named this prefix, its id and [KEY_ENTRY_SUFFIX], in no-backup storage. */
+    const val KEY_ENTRY_PREFIX = "ai-key-"
+    const val KEY_ENTRY_SUFFIX = ".v1"
+
+    /** The first connected build's last accepted digest; moved into [HISTORY_FILE] once. */
     const val DIGEST_FILE = "digest-last.v1.json"
+
+    /** Every kept digest and morning summary (filled observations only), in no-backup storage. */
+    const val HISTORY_FILE = "digest-history.v1.json"
+
+    /** The morning summaries' state for the day (what was sent, what failed), in no-backup storage. */
+    const val MORNING_STATE_FILE = "morning-state.v1.json"
+
+    /** The unique WorkManager names of the morning summaries: the daily run and the 08:00 delivery. */
+    const val MORNING_WORK = "themis.morning-summaries"
+    const val MORNING_DELIVERY_WORK = "themis.morning-delivery"
+
+    /** The notification channel of the morning summaries. */
+    const val MORNING_CHANNEL = "morning_summaries"
 
     /** The shared preferences file that holds the model choice. */
     const val PREFERENCES = "digest"
@@ -33,6 +53,11 @@ object DigestStorage {
 
     /** The suffix of the temporary file each is written through. */
     const val TEMP_SUFFIX = ".tmp"
+}
+
+/** The intent action of a morning summary's notification: opens the AI digest page. */
+object DigestLinks {
+    const val ACTION_SUMMARIES = "codes.godwill.themis.action.SUMMARIES"
 }
 
 /** The owner's API key, in memory only while a call is made. Never printed. */
@@ -106,6 +131,12 @@ interface DigestClient {
     val canSend: Boolean
 
     suspend fun send(body: String, key: ApiKey): DigestCallResult
+
+    /**
+     * The owner tapped "Test key": one minimal request with [key] to [modelId], no retry. Null when
+     * the key works; else why not. It is billed, a token or so.
+     */
+    suspend fun check(key: ApiKey, modelId: String): DigestProblem? = DigestProblem.NOT_AVAILABLE
 }
 
 /** The digest as the rest of the app sees it: a row on the settings page and the page it opens. */

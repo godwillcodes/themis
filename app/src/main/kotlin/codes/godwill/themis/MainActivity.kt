@@ -301,6 +301,10 @@ class MainActivity : FragmentActivity() {
                 graph.repository.labelTarget(link.token, link.notificationId)?.let { graph.deepLinks.open(DeepLink.Label(it)) }
             }
             IncomingLink.Insights -> graph.deepLinks.open(DeepLink.Insights)
+            IncomingLink.Summaries -> {
+                FlavorDigest.openSummaries()
+                graph.deepLinks.open(DeepLink.Digest)
+            }
         }
     }
 

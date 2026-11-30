@@ -41,6 +41,7 @@ object IntentLinks {
             IncomingLink.Label(token, id)
         }
         AndroidPromptPoster.ACTION_INSIGHTS -> IncomingLink.Insights
+        codes.godwill.themis.digest.DigestLinks.ACTION_SUMMARIES -> IncomingLink.Summaries
         else -> null
     }
 }
@@ -56,6 +57,7 @@ object SavedLinks {
     private const val KEY_NOTIFICATION_ID = "codes.godwill.themis.lock.PENDING_NOTIFICATION_ID"
     private const val KIND_LABEL = "label"
     private const val KIND_INSIGHTS = "insights"
+    private const val KIND_SUMMARIES = "summaries"
 
     fun save(link: IncomingLink?, out: Bundle) {
         when (link) {
@@ -66,6 +68,7 @@ object SavedLinks {
                 link.notificationId?.let { out.putInt(KEY_NOTIFICATION_ID, it) } ?: out.remove(KEY_NOTIFICATION_ID)
             }
             IncomingLink.Insights -> out.putString(KEY_KIND, KIND_INSIGHTS)
+            IncomingLink.Summaries -> out.putString(KEY_KIND, KIND_SUMMARIES)
         }
     }
 
@@ -74,6 +77,7 @@ object SavedLinks {
             IncomingLink.Label(token, if (saved.containsKey(KEY_NOTIFICATION_ID)) saved.getInt(KEY_NOTIFICATION_ID) else null)
         }
         KIND_INSIGHTS -> IncomingLink.Insights
+        KIND_SUMMARIES -> IncomingLink.Summaries
         else -> null
     }
 }

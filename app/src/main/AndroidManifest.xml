@@ -7,8 +7,9 @@
 
   The merged manifest also carries these, added by libraries, not by this file. None of them can
   send data anywhere: there is no INTERNET permission, so no socket can be opened.
-   - ACCESS_NETWORK_STATE (WorkManager): lets it check network constraints on work. Themis sets
-     none; the permission only reads whether a network is connected.
+   - ACCESS_NETWORK_STATE (WorkManager): lets it check network constraints on work. The offline
+     build sets none; the connected build's morning summaries wait for a connected network. The
+     permission only reads whether a network is connected.
    - FOREGROUND_SERVICE (WorkManager): lets long-running work run as a foreground service.
      Themis never asks for that; a scan is short.
    - RECEIVE_BOOT_COMPLETED (WorkManager): reschedules the daily scan and any waiting scan after

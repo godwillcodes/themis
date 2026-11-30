@@ -34,6 +34,9 @@ enum class KeyEntryProblem {
 
     /** The phone's keystore could not encrypt it, or the file could not be written. */
     NOT_SAVED,
+
+    /** There are already [AiKeyRing.MAX_KEYS] keys. */
+    TOO_MANY,
 }
 
 /**
@@ -83,6 +86,9 @@ object ApiKeyRules {
 }
 
 /**
+ * The single key of the first connected build, kept only to move it into [AiKeyRing] ("My key")
+ * and to read it there once. New keys are saved by [AiKeyRing].
+ *
  * The owner's Anthropic API key, encrypted with an AES-256-GCM key held in the Android Keystore
  * (StrongBox where the phone has one) and kept in a file in no-backup storage
  * ([Context.getNoBackupFilesDir]), which cloud backup and device transfer never copy; the
@@ -227,9 +233,17 @@ class ApiKeyKeystoreWrapper(
     private val alias: String = DigestStorage.KEY_ALIAS,
     /** Makes the keystore key, StrongBox or not. Tests pass one that fails to check the fallback. */
     private val generator: (alias: String, strongBox: Boolean) -> SecretKey = ::generate,
-) : SecretWrapper {
+) : SecretWrapper, AeadWrapper {
 
     override fun wrap(plain: ByteArray): SecretWrapper.Wrapped = seal(key(createIfMissing = true)!!, plain)
+
+    /** [AiKeyRing]'s keys: the same keystore key, with each key's own associated data. */
+    override fun seal(plain: ByteArray, aad: ByteArray): SecretWrapper.Wrapped = seal(key(createIfMissing = true)!!, plain, aad)
+
+    override fun open(wrapped: SecretWrapper.Wrapped, aad: ByteArray): ByteArray {
+        val key = key(createIfMissing = false) ?: throw ApiKeyUnavailable()
+        return open(key, wrapped, aad)
+    }
 
     override fun unwrap(wrapped: SecretWrapper.Wrapped): ByteArray {
         val key = key(createIfMissing = false) ?: throw ApiKeyUnavailable()
@@ -256,18 +270,18 @@ class ApiKeyKeystoreWrapper(
         val AAD: ByteArray get() = "themis.anthropic-api-key.v1".toByteArray(Charsets.US_ASCII)
 
         /** Encrypts [plain] under [key] with [AAD]. Separate from the keystore so a unit test can check the associated data. */
-        internal fun seal(key: SecretKey, plain: ByteArray): SecretWrapper.Wrapped {
+        internal fun seal(key: SecretKey, plain: ByteArray, aad: ByteArray = AAD): SecretWrapper.Wrapped {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(aad)
             return SecretWrapper.Wrapped(cipher.iv, cipher.doFinal(plain))
         }
 
         /** Decrypts what [seal] made. Throws AEADBadTagException if the ciphertext, the IV or the associated data differ. */
-        internal fun open(key: SecretKey, wrapped: SecretWrapper.Wrapped): ByteArray {
+        internal fun open(key: SecretKey, wrapped: SecretWrapper.Wrapped, aad: ByteArray = AAD): ByteArray {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, wrapped.iv))
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(aad)
             return cipher.doFinal(wrapped.ciphertext)
         }
 

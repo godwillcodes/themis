@@ -65,6 +65,12 @@ enum class ObservationProblem(val rejectsReply: Boolean) {
     /** A letter outside the Latin script (a look-alike, say), or a character that is not text. */
     NON_LATIN(false),
 
+    /**
+     * A capitalised word in the model's own words (a name, it seems) that is in no text of the
+     * payload: a name it made up or got wrong. Names belong in placeholders, or exactly as sent.
+     */
+    NAME_NOT_IN_PAYLOAD(false),
+
     /** A word of rising beside a fall's key, or of falling beside a rise's key ([DigestReply.RISE_WORDS], [DigestReply.FALL_WORDS]). */
     WRONG_DIRECTION(false),
 }
@@ -137,8 +143,6 @@ object DigestReply {
         Banned("""make sure""", "make sure"),
         Banned("""budget\w*""", "budget"),
         Banned("""it would be (?:wise|better|best)""", "it would be wise"),
-        Banned("""buy\w*""", "buy"),
-        Banned("""sell\w*""", "sell"),
         Banned("""sav(?:e|es|ing) money""", "save money"),
     )
 
@@ -148,20 +152,21 @@ object DigestReply {
         Banned("""loan\w*""", "loan"),
         Banned("""borrow\w*""", "borrow"),
         Banned("""lend\w*""", "lend"),
-        Banned("""credits?""", "credit"),
+        Banned("""credit (?:cards?|scores?|lines?|facilit\w*)""", "credit card"),
         Banned("""overdrafts?""", "overdraft"),
         Banned("""fuliza""", "Fuliza"),
         Banned("""m[-‐‑]?shwari""", "M-Shwari"),
         Banned("""saccos?""", "SACCO"),
         Banned("""chamas?""", "chama"),
-        Banned("""savings""", "savings"),
+        Banned("""savings (?:accounts?|plans?|products?|schemes?)""", "savings account"),
+        Banned("""(?:in|into|to) (?:your |a |the )?savings""", "into savings"),
         Banned("""mortgages?""", "mortgage"),
         Banned("""insurance""", "insurance"),
         Banned("""money markets?""", "money market"),
         Banned("""unit trusts?""", "unit trust"),
         Banned("""bonds?""", "bond"),
         Banned("""forex""", "forex"),
-        Banned("""trading""", "trading"),
+        Banned("""trading accounts?""", "trading account"),
         Banned("""shares""", "shares"),
         Banned("""pensions?""", "pension"),
         Banned("""lotter(?:y|ies)""", "lottery"),
@@ -189,7 +194,8 @@ object DigestReply {
         """\b(zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|dozens?|percent|per cent""" +
             """|moja|mbili|tatu|nne|tano|sita|saba|nane|tisa|kumi|ishirini|thelathini|arobaini|hamsini|sitini|sabini|themanini|tisini|mia|elfu|laki|milioni""" +
             """|deux|trois|quatre|cinq|mille""" +
-            """|double\w*|twice|triple\w*|half|halved|halves|quarter\w*|couple|grand)\b|%""",
+            """|double\w*|twice|thrice|triple\w*|half|halved|halves|quarter\w*|couple|grand|nil|tenner|fiver""" +
+            """|thirds?|fourths?|fifths?|sixths?|sevenths?|eighths?|ninths?|tenths?|hundredths?|thousandths?)\b|%""",
         setOf(RegexOption.IGNORE_CASE),
     )
 
@@ -219,6 +225,37 @@ object DigestReply {
     /** What may stand just before a placeholder, and just after one, besides whitespace and the edge of the text. */
     private const val BEFORE_PLACEHOLDER = "([\"'“‘—{"
     private const val AFTER_PLACEHOLDER = ".,;:!?)]\"'”’—}"
+
+    /**
+     * Capitalised words the model may write although the payload does not hold them: the days and
+     * months, the providers, the app and the model, the places and holidays of an ordinary
+     * Kenyan month. Anything else capitalised mid-sentence must be a word of the payload.
+     */
+    val ALWAYS_NAMEABLE: Set<String> = setOf(
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+        "themis", "claude", "anthropic", "absa", "airtel", "money", "pesalink", "kenya", "power", "kplc", "mpesa", "pesa", "m",
+        "nairobi", "christmas", "easter", "eid", "diwali", "madaraka", "mashujaa", "jamhuri", "new", "year", "day", "ok",
+    )
+
+    private val CAPITALISED = Regex("""(?<![\p{L}'’\-])\p{Lu}[\p{L}'’\-]*""")
+    private val SENTENCE_END = setOf('.', '!', '?', ':', ';', '—', '"', '“', '(', '\n')
+
+    /**
+     * True when a capitalised word that does not start a sentence is neither in [ALWAYS_NAMEABLE]
+     * nor made only of words the payload holds ([DigestPayload.vocabulary]). "I" is the pronoun.
+     */
+    private fun unknownName(words: String, payload: DigestPayload): Boolean {
+        for (m in CAPITALISED.findAll(words)) {
+            val before = words.substring(0, m.range.first).trimEnd()
+            if (before.isEmpty() || before.last() in SENTENCE_END) continue
+            if (m.value == "I") continue
+            val parts = WORD.findAll(m.value.lowercase()).map { it.value }.toList()
+            if (parts.all { it in ALWAYS_NAMEABLE || it in payload.vocabulary }) continue
+            return true
+        }
+        return false
+    }
 
     /** The scripts a letter may be in. */
     private val SCRIPTS = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
@@ -330,6 +367,7 @@ object DigestReply {
         if (CURRENCY.containsMatchIn(words)) out += ObservationProblem.CURRENCY_WORD
         if (hasForeignCharacter(words)) out += ObservationProblem.NON_LATIN
         if (BANNED.containsMatchIn(words)) out += ObservationProblem.BANNED_WORD
+        if (unknownName(words, payload)) out += ObservationProblem.NAME_NOT_IN_PAYLOAD
         if (NUMBER_WORDS.containsMatchIn(words) || ROMAN.containsMatchIn(words)) out += ObservationProblem.NUMBER_IN_WORDS
         val directions = keys.mapNotNull(::direction).toSet()
         if ((false in directions && RISE_WORDS.containsMatchIn(words)) || (true in directions && FALL_WORDS.containsMatchIn(words))) {
@@ -353,6 +391,7 @@ object DigestReply {
             is DigestFill.Share -> formatShare(f.bp)
             is DigestFill.Count -> f.count.toString()
             is DigestFill.CategoryName -> f.name
+            is DigestFill.Text -> f.text
             is DigestFill.StandIn -> name(f)
         }
     }

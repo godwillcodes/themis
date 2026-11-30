@@ -87,10 +87,20 @@ private val INFLOWS = setOf(
  * The totals for one month, in Nairobi time. Pure: reads only the ledger. An entry belongs to
  * the month of its time; a gap to the month of the entry after it.
  */
-fun totals(ledger: Ledger, month: YearMonth): MonthTotals {
-    val inMonth = ledger.entries.filter { monthOf(it.occurredAtMs) == month }
+fun totals(ledger: Ledger, month: YearMonth): MonthTotals =
+    MonthTotals(month, totalsWhere(ledger) { monthOf(it) == month })
+
+/**
+ * The same totals for any span of time: every entry whose time is in [fromMs] (included) to
+ * [untilMs] (excluded), and every gap whose later entry is. Keyed and sorted by currency code.
+ */
+fun totalsBetween(ledger: Ledger, fromMs: Long, untilMs: Long): Map<String, CurrencyTotals> =
+    totalsWhere(ledger) { it >= fromMs && it < untilMs }
+
+private fun totalsWhere(ledger: Ledger, inSpan: (Long) -> Boolean): Map<String, CurrencyTotals> {
+    val inMonth = ledger.entries.filter { inSpan(it.occurredAtMs) }
     val byKey = ledger.entries.associateBy { it.key }
-    val gaps = ledger.gaps.filter { g -> byKey[g.before]?.let { monthOf(it.occurredAtMs) == month } == true }
+    val gaps = ledger.gaps.filter { g -> byKey[g.before]?.let { inSpan(it.occurredAtMs) } == true }
 
     val currencies = (inMonth.map { it.amount.currency } + inMonth.mapNotNull { it.fee?.currency } + gaps.map { it.difference.currency })
         .toSortedSet()
@@ -121,5 +131,5 @@ fun totals(ledger: Ledger, month: YearMonth): MonthTotals {
             unexplainedBalanceChange = Figure.of(c, gaps.filter { it.difference.currency == c }.map { FigureLine(it.before, it.difference) }),
         )
     }
-    return MonthTotals(month, result)
+    return result
 }

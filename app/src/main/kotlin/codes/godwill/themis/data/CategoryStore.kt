@@ -27,6 +27,8 @@ import codes.godwill.themis.core.categories.categorise
 import codes.godwill.themis.core.categories.firstRunPlan
 import codes.godwill.themis.core.categories.seenAtMs
 import codes.godwill.themis.core.categories.shouldAsk
+import codes.godwill.themis.core.digest.CategoryNaming
+import codes.godwill.themis.core.digest.DigestCategoryNames
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEntry
 import codes.godwill.themis.core.insights.AllInsights
@@ -109,6 +111,22 @@ class CategoryStore(
     suspend fun currentOwn(): OwnCategorySet = ownCategorySet(db.memory().allOwnCategories()).also { own = it }
 
     @Volatile private var own: OwnCategorySet = OwnCategorySet.EMPTY
+
+    /**
+     * Category names for the AI digest: the built-in list first, then the owner's own categories,
+     * each under its parent group or, standing alone, as its own group. Read once per digest.
+     */
+    suspend fun digestCategoryNames(): DigestCategoryNames = digestCategoryNames(currentOwn())
+
+    internal fun digestCategoryNames(set: OwnCategorySet): DigestCategoryNames = DigestCategoryNames { id ->
+        DigestCategoryNames.BuiltIn.naming(id) ?: run {
+            val cid = runCatching { CategoryId(id) }.getOrNull() ?: return@run null
+            val mine = set.byId(cid) ?: return@run null
+            val parent = mine.parent?.let { CategoryTree.groupOf(it) }
+            if (parent != null) CategoryNaming(mine.name, parent.id.value, parent.name)
+            else CategoryNaming(mine.name, cid.value, mine.name)
+        }
+    }
 
     /**
      * What the picker offers: the categories the ledger gives a reason for, the ones the owner has

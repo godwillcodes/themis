@@ -14,6 +14,9 @@ sealed interface DeepLink {
 
     /** Open the insights screen (the weekly summary). */
     data object Insights : DeepLink
+
+    /** Open the AI digest page (a morning summary; the connected build only). */
+    data object Digest : DeepLink
 }
 
 /**

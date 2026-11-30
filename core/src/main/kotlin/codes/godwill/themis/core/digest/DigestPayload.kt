@@ -21,7 +21,14 @@ import java.util.Locale
  * Phase 9: the AI digest, the part that decides what may leave the phone and how a reply is
  * checked. Pure: no clock, no I/O, no randomness, no logging, and no network code.
  *
- * The payload is built only from the phase 7 insights. It holds, by placeholder key:
+ * Two scopes, the owner's choice ([DigestScope]):
+ *  - Full detail (the default, [DigestPayload.full] in DigestDetail.kt): every entry of the period
+ *    and the one before it, with names as printed, notes, labels, categories and exact amounts,
+ *    plus the aggregates below without rounding and without stand-ins kept nameless. Phone numbers,
+ *    account numbers and endings, transaction IDs and links are never sent ([DigestText.scrub]).
+ *  - Totals only: the phase 9 minimal payload, described below, unchanged ([DigestPayload.build]).
+ *
+ * The totals-only payload is built only from the phase 7 insights. It holds, by placeholder key:
  *  - totals, shares and month-on-month changes for the built-in categories ([CategoryTree] IDs and
  *    display names only), each change only where the insights say the window compared is covered;
  *  - fee totals, the fee share of money sent, and the change in fees where last month is covered;
@@ -86,7 +93,22 @@ object DigestRules {
     const val FEES_GROUP = "fees"
 
     const val SCHEMA = "themis.digest.v1"
+    const val SCHEMA_FULL = "themis.digest.v2"
     const val ROUNDING_NOTE = "every amount is rounded to the nearest 10 shillings"
+    const val EXACT_NOTE = "every amount is exact, to the cent, as the provider printed it"
+
+    /** Full detail lists at most this many entries in full; the rest are counted, and the totals still cover them. */
+    const val MAX_ENTRIES = 300
+
+    /**
+     * Full detail keeps its JSON within this many UTF-8 bytes by listing fewer entries. With the
+     * fixed instructions (under 10,000 bytes), a request stays under 100,000 tokens, the bound of
+     * the cheaper Claude Haiku 5.5 rate, even counted at one token per byte.
+     */
+    const val MAX_PAYLOAD_BYTES = 80_000
+
+    /** How many of a period's biggest counterparties get totals of their own. */
+    const val TOP_COUNTERPARTIES = 8
     const val BUSINESS = "a business"
     const val PERSON = "a person"
 }
@@ -109,6 +131,11 @@ sealed interface DigestFill {
     /** A built-in category: its [CategoryTree] ID and display name, both public. */
     data class CategoryName(val id: String, val name: String) : DigestFill
 
+    /** Text sent as it is and filled back the same: a name, a date, a time, a category of the owner's. */
+    data class Text(val text: String) : DigestFill {
+        override fun toString(): String = "Text(hidden)"
+    }
+
     /** A merchant or person behind a stand-in. [sharedName] is the name sent, when one may be. */
     data class StandIn(val counterparty: CounterpartyId, val isPerson: Boolean, val sharedName: String?) : DigestFill {
         override fun toString(): String = "StandIn(${if (isPerson) "person" else "business"}, hidden)"
@@ -124,9 +151,32 @@ class DigestPayload internal constructor(
     val json: JsonValue.Obj,
     val fills: Map<String, DigestFill>,
     val standIns: Map<String, CounterpartyId>,
+    /** The span it is about. */
+    val kind: SummaryKind = SummaryKind.MONTH_SO_FAR,
+    val scope: DigestScope = DigestScope.TOTALS_ONLY,
+    /** The dates it covers, when it covers a fixed span; null for the totals-only month payload. */
+    val period: DigestPeriod? = null,
 ) {
     /** The placeholder keys a reply may use. */
     val placeholders: Set<String> get() = fills.keys
+
+    /**
+     * Every word of every text the payload sends, in lower case: what a name the model writes in
+     * its own words must be made of (see [DigestReply]).
+     */
+    val vocabulary: Set<String> by lazy {
+        val out = HashSet<String>()
+        fun walk(v: JsonValue) {
+            when (v) {
+                is JsonValue.Str -> WORD.findAll(v.value.lowercase(Locale.ROOT)).forEach { out += it.value }
+                is JsonValue.Arr -> v.items.forEach(::walk)
+                is JsonValue.Obj -> v.fields.values.forEach(::walk)
+                else -> Unit
+            }
+        }
+        walk(json)
+        out
+    }
 
     /** The compact JSON that is sent. Deterministic: the same insights give the same text. */
     fun toJson(): String = Json.render(json)
@@ -137,6 +187,8 @@ class DigestPayload internal constructor(
     override fun toString(): String = "DigestPayload(keys=${fills.size}, hidden)"
 
     companion object {
+        private val WORD = Regex("\\p{L}+")
+
         /**
          * Builds the payload from the insights and the headline. [shareable] is the owner's set of
          * businesses ticked as "fine to share"; a person in it is ignored. With [nameBusinesses]
@@ -147,7 +199,29 @@ class DigestPayload internal constructor(
             headline: List<Insight>,
             shareable: Set<CounterpartyId> = emptySet(),
             nameBusinesses: Boolean = false,
-        ): DigestPayload = Builder(all, shareable, nameBusinesses).build(headline)
+        ): DigestPayload = Builder(all, all.currency, full = false, names = emptyMap(), shareable, nameBusinesses).build(headline)
+
+        /**
+         * The payload for one [period] in the owner's [scope]. Full detail lists every entry of the
+         * period and the one before (see DigestDetail.kt); with the insights for a month ([all],
+         * and its [headline]) it carries their figures too. Totals only is the phase 9 payload
+         * for a month (exactly [build], names off) and its rounded period totals for a day or a week.
+         */
+        fun forPeriod(
+            scope: DigestScope,
+            period: DigestPeriod,
+            asOfMs: Long,
+            detail: DigestDetail,
+            all: AllInsights? = null,
+            headline: List<Insight> = emptyList(),
+            currency: String = all?.currency ?: "KES",
+        ): DigestPayload {
+            if (scope == DigestScope.TOTALS_ONLY && all != null && (period.kind == SummaryKind.MONTH_SO_FAR || period.kind == SummaryKind.MONTH)) {
+                val p = build(all, headline)
+                return DigestPayload(p.json, p.fills, p.standIns, period.kind, scope, if (period.kind == SummaryKind.MONTH) period else null)
+            }
+            return PeriodBuilder(scope, period, asOfMs, detail, all, headline, currency).build()
+        }
     }
 }
 
@@ -200,7 +274,20 @@ internal fun formatShare(bp: Int): String = "${Math.floorDiv(bp + 50, 100)}%"
 internal fun titleCase(words: String): String =
     words.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { w -> w.replaceFirstChar { it.titlecase(Locale.ROOT) } }
 
-private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, val nameBusinesses: Boolean) {
+/**
+ * Builds the values of a payload. With [full] off it is the phase 9 minimal builder, unchanged:
+ * amounts rounded, people and single payments withheld, names only by opt-in. With [full] on,
+ * amounts are exact, nothing is withheld, and every stand-in carries its name from [names]
+ * (counterparty ID to the name as printed, already scrubbed).
+ */
+internal class Builder(
+    val all: AllInsights?,
+    val currency: String,
+    val full: Boolean,
+    val names: Map<String, String>,
+    val shareable: Set<CounterpartyId> = emptySet(),
+    val nameBusinesses: Boolean = false,
+) {
     val values = LinkedHashMap<String, JsonValue>()
     val fills = LinkedHashMap<String, DigestFill>()
     val standIns = LinkedHashMap<String, CounterpartyId>()
@@ -208,11 +295,10 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
     private var merchants = 0
 
     /** The lines of each person's payments, this month and last. */
-    private val personLines: List<Set<String>> = all.whereItGoes.groups[Dimension.PERSON].orEmpty()
+    private val personLines: List<Set<String>> = all?.whereItGoes?.groups?.get(Dimension.PERSON).orEmpty()
         .filter { it.group != null }
         .map { g -> (g.current.lines + g.previous.lines).map { it.key.value }.toSet() }
     private var people = 0
-    val currency = all.currency
 
     fun put(key: String, public: String, fill: DigestFill) {
         if (key in fills) return
@@ -220,16 +306,24 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
         fills[key] = fill
     }
 
-    /** A plain amount: left out when negative, so no plain amount is ever read as a fall. */
+    /** A plain amount: left out when negative, so no plain amount is ever read as a fall. Exact in full detail. */
     fun amount(key: String, m: Money) {
-        if (m.minorUnits >= 0) put(key, formatRounded(m, signed = false), DigestFill.Amount(m))
+        if (m.minorUnits >= 0) put(key, if (full) formatExact(m) else formatRounded(m, signed = false), DigestFill.Amount(m))
     }
+
+    fun text(key: String, value: String) = put(key, value, DigestFill.Text(value))
 
     /**
      * A change of [subject], sent without its sign under the key of its direction ([rise] or
      * [fall], a dot, then [subject]). Left out when it rounds to zero. Returns the key.
      */
     fun change(subject: String, m: Money, rise: String = "up", fall: String = "down"): String? {
+        if (full) {
+            if (m.minorUnits == 0L) return null
+            val key = (if (m.minorUnits > 0) rise else fall) + "." + subject
+            put(key, formatExact(m, unsigned = true), DigestFill.Amount(m, unsigned = true))
+            return key
+        }
         val r = roundForDigest(m.minorUnits)
         if (r == 0L) return null
         val key = (if (r > 0) rise else fall) + "." + subject
@@ -261,11 +355,21 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
         standInById[seen]?.let { return it }
         val key = if (isPerson) "P${++people}" else "M${++merchants}"
         val cp = CounterpartyId(id)
-        val name = if (isPerson) null else businessName(cp)
+        val name = if (full) fullName(cp, isPerson) else if (isPerson) null else businessName(cp)
         standInById[seen] = key
         standIns[key] = cp
         put(key, name ?: if (isPerson) DigestRules.PERSON else DigestRules.BUSINESS, DigestFill.StandIn(cp, isPerson, name))
         return key
+    }
+
+    /**
+     * Full detail: the name as printed on the latest entry with this counterparty, else for a
+     * business its identity in title case, scrubbed of numbers; null for a person nobody named.
+     */
+    fun fullName(cp: CounterpartyId, isPerson: Boolean): String? {
+        names[cp.value]?.let { return it }
+        if (isPerson) return null
+        return DigestText.scrub(titleCase(cp.value.removePrefix("m:")), DigestText.NAME_CHARS)
     }
 
     /** The name a business may be sent under, or null. Never a person's. */
@@ -279,6 +383,24 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
     }
 
     fun build(headline: List<Insight>): DigestPayload {
+        val items = insightValues(headline)
+        val all = requireNotNull(all)
+        val json = Json.obj(
+            "schema" to Json.str(DigestRules.SCHEMA),
+            "currency" to Json.str(currency),
+            "rounding" to Json.str(DigestRules.ROUNDING_NOTE),
+            "month" to Json.str(all.month.toString()),
+            "weekday" to Json.str(InsightContext.date(all.asOfMs).dayOfWeek.name.lowercase()),
+            "history_days" to Json.num(all.daysOfHistory.toLong()),
+            "values" to JsonValue.Obj(values),
+            "headline" to JsonValue.Arr(items),
+        )
+        return DigestPayload(json, fills, standIns)
+    }
+
+    /** Puts the insights' figures into [values] and returns the headline's items. */
+    fun insightValues(headline: List<Insight>): List<JsonValue> {
+        val all = requireNotNull(all)
         val w = all.whereItGoes
         val covered = all.changes.previousCovered
 
@@ -337,7 +459,7 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
                 "kind" to Json.str(ins.kind.name.lowercase()),
                 "confidence" to Json.str(ins.basis.confidence.name.lowercase()),
             )
-            if (ins.kind in DigestRules.BARE_KINDS) {
+            if (!full && ins.kind in DigestRules.BARE_KINDS) {
                 items += JsonValue.Obj(item)
                 continue
             }
@@ -352,7 +474,8 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
             val dir = direction(ins)
             dir?.let { item["direction"] = Json.str(it) }
             val aboutPerson = sub != null && (sub.dimension == Dimension.PERSON || sub.id.startsWith("p:"))
-            if (!aboutPerson && ins.kind !in DigestRules.SINGLE_PAYMENT_KINDS) {
+            // Full detail withholds nothing: a person's payment or a single payment is sent like any other.
+            if (full || (!aboutPerson && ins.kind !in DigestRules.SINGLE_PAYMENT_KINDS)) {
                 principal(ins)?.takeIf { (_, _, figures) -> !ofOnePerson(*figures.toTypedArray()) }?.let { (m, isChange) ->
                     val h = "h${i + 1}"
                     if (isChange) {
@@ -372,18 +495,7 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
             }
             items += JsonValue.Obj(item)
         }
-
-        val json = Json.obj(
-            "schema" to Json.str(DigestRules.SCHEMA),
-            "currency" to Json.str(currency),
-            "rounding" to Json.str(DigestRules.ROUNDING_NOTE),
-            "month" to Json.str(all.month.toString()),
-            "weekday" to Json.str(InsightContext.date(all.asOfMs).dayOfWeek.name.lowercase()),
-            "history_days" to Json.num(all.daysOfHistory.toLong()),
-            "values" to JsonValue.Obj(values),
-            "headline" to JsonValue.Arr(items),
-        )
-        return DigestPayload(json, fills, standIns)
+        return items
     }
 
     /**
@@ -410,7 +522,7 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
             amount("total.$subject", s.current.total)
             share("share.$subject", s.shareBp)
         }
-        if (all.changes.previousCovered && !ofOnePerson(s.current, s.previous)) change(subject, s.change)
+        if (requireNotNull(all).changes.previousCovered && !ofOnePerson(s.current, s.previous)) change(subject, s.change)
     }
 
     /**
@@ -418,6 +530,7 @@ private class Builder(val all: AllInsights, val shareable: Set<CounterpartyId>, 
      * total is that person's amount, and nothing paid to a person leaves the phone.
      */
     fun ofOnePerson(vararg figures: Figure): Boolean {
+        if (full) return false
         val keys = figures.flatMap { f -> f.lines.map { it.key.value } }.toSet()
         return keys.isNotEmpty() && personLines.any { it.containsAll(keys) }
     }

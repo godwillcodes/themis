@@ -56,6 +56,23 @@ object MessagesRequest {
         ),
     )
 
+    /** The "Test key" request's one word of input. It carries nothing of the owner's. */
+    const val CHECK_TEXT = "Hi"
+
+    /**
+     * The "Test key" request: the smallest Messages request there is, one word in and at most one
+     * token out. It proves the key, its workspace's access to [modelId] and the account's billing,
+     * and is billed (a handful of tokens). Anthropic's own guidance uses such a max_tokens 1
+     * request to read billed input; a reply cut at the cap still answers 200, which is all that is read.
+     */
+    fun checkBody(modelId: String): String = Json.render(
+        Json.obj(
+            "model" to Json.str(modelId),
+            "max_tokens" to Json.num(1),
+            "messages" to JsonValue.Arr(listOf(Json.obj("role" to Json.str("user"), "content" to Json.str(CHECK_TEXT)))),
+        ),
+    )
+
     /** Sent as the User-Agent instead of the platform's default, which names the phone's model and Android version. */
     const val USER_AGENT = "Themis"
 

@@ -27,6 +27,9 @@ class ThemisApplication : Application(), GraphOwner {
         ScanScheduler.daily(this)
         AndroidPromptPoster.ensureChannels(this)
         if (NotificationSettings.forDevice(this).weeklySummaryEnabled()) WeeklySummary.schedule(this, true)
+        // The build's digest at every start, not only when a screen opens: the connected build puts its
+        // morning schedule back in place; the offline build removes what a connected build left, its schedule included.
+        codes.godwill.themis.digest.FlavorDigest.feature(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 ScanScheduler.now(this@ThemisApplication, ScanTrigger.APP_OPEN)

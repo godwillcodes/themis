@@ -4,8 +4,8 @@
     <!-- Settings row -->
     <string name="digest_settings_section">AI digest</string>
     <string name="digest_settings_row_title">AI digest</string>
-    <string name="digest_settings_row_body_key">Your key is saved. See what would be sent before anything leaves the phone.</string>
-    <string name="digest_settings_row_body_no_key">Optional. Uses your own Anthropic API key. Nothing is sent until you tap Send.</string>
+    <string name="digest_settings_row_body_key">Claude reads your month and tells you what stood out. You see everything first.</string>
+    <string name="digest_settings_row_body_no_key">Optional. Uses your own Anthropic API key. Nothing goes until you tap Send or turn on a morning summary.</string>
 
     <!-- The page -->
     <string name="digest_title">AI digest</string>
@@ -25,14 +25,14 @@
     <string name="digest_clear_body">It is removed from this phone. You can make a new one at any time.</string>
     <string name="digest_cancel">Cancel</string>
     <string name="digest_empty_title">No digest yet</string>
-    <string name="digest_empty_body">Prepare one to see what would be sent. Nothing leaves the phone until you tap Send.</string>
+    <string name="digest_empty_body">Prepare one and see exactly what would go before anything leaves your phone.</string>
     <string name="digest_ready_announce">Your new digest is ready.</string>
 
     <string name="digest_prepare">Prepare a digest</string>
-    <string name="digest_prepare_needs_key">Add your API key below first.</string>
+    <string name="digest_prepare_needs_key">Add an AI key first. It takes a minute.</string>
     <string name="digest_preparing">Working out this month’s figures…</string>
     <string name="digest_nothing_title">Nothing to describe yet</string>
-    <string name="digest_nothing_body">There is not enough spending this month for a digest. Try again after a few more transactions.</string>
+    <string name="digest_nothing_body">Not much happened in that stretch yet. Give it a few more transactions.</string>
     <string name="digest_ok">OK</string>
 
     <!-- Key -->
@@ -61,7 +61,7 @@
 
     <!-- What will be sent -->
     <string name="digest_preview_title">What will be sent</string>
-    <string name="digest_preview_intro">This is everything that leaves the phone, to Anthropic only: the headers and the request below. Nothing is sent until you tap Send.</string>
+    <string name="digest_preview_intro">This is everything that leaves your phone, and it goes to Anthropic only: the headers and the request below. Nothing is sent until you tap Send.</string>
     <string name="digest_preview_to">To</string>
     <string name="digest_preview_to_value">Anthropic (api.anthropic.com)</string>
     <string name="digest_preview_model">Model</string>
@@ -69,20 +69,20 @@
     <string name="digest_preview_size_value">%1$s characters, about %2$s tokens</string>
     <string name="digest_preview_cost">Cost</string>
     <string name="digest_preview_cost_value">About %1$s, at most %2$s, billed to your Anthropic account</string>
-    <string name="digest_preview_names_title">Name well-known businesses</string>
-    <string name="digest_preview_names_body">Sends names like a supermarket’s instead of M1, M2. People are never named.</string>
-    <string name="digest_preview_never">Never sent: people’s names, phone numbers, balances, account numbers, transaction IDs, your notes and message text. Amounts are rounded to the nearest 10 shillings.</string>
+    <string name="digest_preview_full_sends">Going to Claude: every transaction in this period and the one before it, with dates and times, exact amounts and fees, Absa or Airtel Money, who it was with (businesses and people, by name), categories, your labels and notes, transfers between your accounts, refunds, holds, repeat payments and the balances your provider printed.</string>
+    <string name="digest_preview_totals_sends">Going to Claude: totals, shares and changes by category, rounded to the nearest 10 shillings, with businesses and people as stand-ins (M1, P1). No single transaction, name, note or date.</string>
+    <string name="digest_preview_never">Never sent, in any mode: phone numbers, account numbers and endings, transaction IDs and references, links, PINs or codes, and the text of your messages.</string>
     <string name="digest_preview_section_about">About the summary</string>
     <string name="digest_preview_section_figures">Figures</string>
     <string name="digest_preview_section_headline">What changed most</string>
     <string name="digest_preview_section_other">Other</string>
-    <string name="digest_preview_legend">M1, M2 are businesses and P1, P2 are people, named only on your phone.</string>
+    <string name="digest_preview_legend">M1, M2 are businesses and P1, P2 are people. In full detail their names go with them; in totals only they stay on your phone.</string>
     <string name="digest_preview_section_headers">Sent with it (headers)</string>
     <string name="digest_preview_headers_note">Your key goes in x-api-key and is not shown here. Android adds host, content-length and connection itself, as listed. Like any connection, it also shows Anthropic the phone’s internet address.</string>
     <string name="digest_preview_show_exact">Show the exact text</string>
     <string name="digest_preview_hide_exact">Hide the exact text</string>
     <string name="digest_preview_exact_note">The full request, with the fixed instructions to the model. The headers are listed above; your key is not shown.</string>
-    <string name="digest_send">Send</string>
+    <string name="digest_send">Send to Claude</string>
     <string name="digest_sending">Sending to Anthropic and waiting for the reply…</string>
     <string name="digest_stop">Stop waiting</string>
     <string name="digest_stop_note">Stopping doesn’t call back a request that has already gone, and Anthropic may still charge for it.</string>
@@ -112,4 +112,135 @@
     <string name="digest_problem_stale">That preview was more than 10 minutes old, or from last month, so nothing was sent. Prepare a new one to see this month’s figures.</string>
     <string name="digest_problem_no_insights">This month’s figures couldn’t be worked out. Try again.</string>
     <string name="digest_problem_not_stored">The digest is shown but couldn’t be saved on this phone.</string>
+
+    <!-- Settings rows (connected build) -->
+    <string name="ai_settings_section">AI</string>
+    <string name="keys_row_title">AI keys</string>
+    <string name="keys_row_none">No key yet. Add one to get started.</string>
+    <string name="keys_row_active">Using %1$s</string>
+    <string name="morning_row_title">Morning summaries</string>
+    <string name="morning_row_off">Off. Turn one on and wake up to your money, explained.</string>
+    <string name="morning_row_on">On at 8 am: %1$s</string>
+    <string name="morning_kind_day_short">daily</string>
+    <string name="morning_kind_week_short">weekly</string>
+    <string name="morning_kind_month_short">monthly</string>
+
+    <!-- What the AI sees -->
+    <string name="scope_section">What the AI sees</string>
+    <string name="scope_full_title">Full detail</string>
+    <string name="scope_full_body">Every transaction with names, notes, labels and exact amounts. The richest insight. Your choice by default.</string>
+    <string name="scope_totals_title">Totals only</string>
+    <string name="scope_totals_body">Rounded totals by category, no names and no single transaction. Leaner, and less to say.</string>
+    <string name="scope_never">Phone numbers, account numbers, transaction IDs and links never leave your phone, either way.</string>
+    <string name="scope_in_preview">What the AI sees</string>
+
+    <!-- Spans -->
+    <string name="span_section">Which stretch?</string>
+    <string name="span_month_so_far">This month so far</string>
+    <string name="span_day">Yesterday</string>
+    <string name="span_week">Last week</string>
+    <string name="span_month">Last month</string>
+
+    <!-- History -->
+    <string name="history_section">Your summaries</string>
+    <string name="history_tab_day">Day</string>
+    <string name="history_tab_week">Week</string>
+    <string name="history_tab_month">Month</string>
+    <string name="history_tab_on_demand">On demand</string>
+    <string name="history_empty">Nothing here yet. Your first one will land here.</string>
+    <string name="history_covers">%1$s · %2$s</string>
+    <string name="history_morning">Morning summary</string>
+    <string name="history_show">Show</string>
+    <string name="history_hide">Hide</string>
+    <string name="history_remove">Remove</string>
+
+    <!-- AI keys -->
+    <string name="keys_title">AI keys</string>
+    <string name="keys_intro">Add as many Anthropic keys as you like, give each a name, and switch with one tap. Keys are encrypted on this phone and never shown in full again.</string>
+    <string name="keys_active">In use</string>
+    <string name="keys_use">Use this key</string>
+    <string name="keys_test">Test key</string>
+    <string name="keys_test_note">Testing sends one tiny request with this key. It costs a fraction of a cent.</string>
+    <string name="keys_testing">Testing…</string>
+    <string name="keys_test_ok">Works. You’re set.</string>
+    <string name="keys_test_failed">That didn’t work: %1$s</string>
+    <string name="keys_rename">Rename</string>
+    <string name="keys_rename_title">Rename this key</string>
+    <string name="keys_remove">Remove</string>
+    <string name="keys_remove_title">Remove %1$s?</string>
+    <string name="keys_remove_body">It’s deleted from this phone. Your summaries stay. To stop it working anywhere, revoke it at console.anthropic.com too.</string>
+    <string name="keys_add">Add a key</string>
+    <string name="keys_add_title">Add a key</string>
+    <string name="keys_name_label">Name (like Personal or Work)</string>
+    <string name="keys_saved">Key saved. You’re set.</string>
+    <string name="keys_problem_too_many">That’s ten keys already. Remove one to add another.</string>
+    <string name="keys_none">No keys yet. Add one and Claude can start reading your month.</string>
+    <string name="keys_save">Save</string>
+
+    <!-- Preview additions -->
+    <string name="digest_preview_key">Key</string>
+    <string name="digest_preview_key_value">%1$s (%2$s)</string>
+    <string name="digest_preview_key_change">Change</string>
+    <string name="digest_preview_key_choose">Send with which key?</string>
+    <string name="digest_preview_covers">Covers</string>
+    <string name="digest_preview_covers_value">%1$s to %2$s, compared with %3$s to %4$s</string>
+    <plurals name="digest_preview_entries">
+        <item quantity="one">%d transaction listed</item>
+        <item quantity="other">%d transactions listed</item>
+    </plurals>
+    <string name="digest_preview_entries_title">Transactions</string>
+    <string name="digest_preview_section_entries">Transactions</string>
+    <string name="digest_preview_section_recurring">Repeat payments</string>
+    <string name="digest_preview_section_gaps">Balance gaps</string>
+    <string name="digest_preview_section_balances">Latest balances</string>
+    <string name="digest_preview_expand">Show %1$s</string>
+    <string name="digest_preview_collapse">Hide %1$s</string>
+
+    <!-- Fallback offer -->
+    <string name="digest_try_with">Try with %1$s</string>
+
+    <!-- Morning summaries -->
+    <string name="morning_title">Morning summaries</string>
+    <string name="morning_intro">Wake up to your money, explained. At 8 am Claude looks at the stretch that just ended and tells you what stood out, in plain words, with Themis’s exact figures.</string>
+    <string name="morning_daily_title">Daily</string>
+    <string name="morning_daily_body">Yesterday, every morning.</string>
+    <string name="morning_weekly_title">Weekly</string>
+    <string name="morning_weekly_body">Last Monday to Sunday, every Monday.</string>
+    <string name="morning_monthly_title">Monthly</string>
+    <string name="morning_monthly_body">Last month, on the 1st.</string>
+    <string name="morning_consent_note">Turning one on means it’s sent each time without asking, with your key in use and in your “What the AI sees” setting. Turn it off any time.</string>
+    <string name="morning_needs_key">Add an AI key first, then come back here.</string>
+    <string name="morning_notifications_off">Notifications are off for Themis, so the summaries will be made but you won’t hear about them.</string>
+    <string name="morning_notifications_allow">Turn on notifications</string>
+    <string name="morning_consent_title">Turn on morning summaries?</string>
+    <string name="morning_consent_what">What goes: %1$s</string>
+    <string name="morning_consent_key">Key: %1$s (%2$s)</string>
+    <string name="morning_consent_cost">Cost: about %1$s a month, at most %2$s, billed to your Anthropic account.</string>
+    <string name="morning_consent_sample">Here’s a sample of one request, built from your phone just now. Nothing has been sent.</string>
+    <string name="morning_consent_working">Working out a sample and the cost…</string>
+    <string name="morning_consent_on">Turn on</string>
+    <string name="morning_consent_not_now">Not now</string>
+    <string name="morning_scope_full">full detail (every transaction, names, notes, exact amounts)</string>
+    <string name="morning_scope_totals">totals only (rounded, no names)</string>
+
+    <!-- Morning notifications -->
+    <string name="morning_channel">Morning summaries</string>
+    <string name="morning_channel_description">Your daily, weekly and monthly summaries, at 8 am.</string>
+    <string name="morning_ready">Your morning summary is ready</string>
+    <string name="morning_title_day">Yesterday, in a nutshell</string>
+    <string name="morning_title_week">Your week, wrapped</string>
+    <string name="morning_title_month">Your month, at a glance</string>
+    <string name="morning_title_month_so_far">Your month so far</string>
+    <string name="morning_failed_title">No summary this morning</string>
+    <string name="morning_failed_no_key">There’s no AI key to use. Add one in Settings, AI keys, and I’ll try again tomorrow.</string>
+    <string name="morning_failed_key_unreadable">Your key couldn’t be read on this phone. Check AI keys in Settings; I’ll try again tomorrow.</string>
+    <string name="morning_failed_key_rejected">Anthropic didn’t accept your key. Check it at console.anthropic.com, or switch keys in Settings. I’ll try again tomorrow.</string>
+    <string name="morning_failed_billing">Anthropic reports a billing problem on your account. Sort it at console.anthropic.com and I’ll try again tomorrow.</string>
+    <string name="morning_failed_spend_limit">Your Anthropic account hit its spend limit. I’ll try again tomorrow, or switch keys in Settings.</string>
+    <string name="morning_failed_no_connection">The connection dropped mid-request, so I didn’t resend in case it was charged. I’ll try again tomorrow.</string>
+    <string name="morning_failed_timed_out">The reply took too long, so I didn’t resend in case it was charged. I’ll try again tomorrow.</string>
+    <string name="morning_failed_busy">Anthropic was busy all morning. I’ll try again tomorrow.</string>
+    <string name="morning_failed_refused">The reply didn’t pass Themis’s checks, so nothing was shown. I’ll try again tomorrow.</string>
+    <string name="morning_failed_interrupted">A summary was cut off mid-request, so I didn’t resend it in case it was charged. Check your summaries and usage; I’ll try again tomorrow.</string>
+    <string name="morning_failed_missed">The phone was offline all morning. I’ll try again tomorrow.</string>
 </resources>

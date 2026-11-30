@@ -15,6 +15,9 @@ sealed interface IncomingLink {
 
     /** The insights screen (the weekly summary). */
     data object Insights : IncomingLink
+
+    /** The AI digest page, on its summaries (a morning summary; the connected build only). */
+    data object Summaries : IncomingLink
 }
 
 /**
