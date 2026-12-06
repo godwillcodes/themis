@@ -1,0 +1,404 @@
+package codes.godwill.themis.chat
+
+import codes.godwill.themis.chat.net.ChatClient
+import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.chat.ChatAnswer
+import codes.godwill.themis.core.chat.ChatConversation
+import codes.godwill.themis.core.chat.ChatData
+import codes.godwill.themis.core.chat.ChatExchange
+import codes.godwill.themis.core.chat.ChatFigure
+import codes.godwill.themis.core.chat.ChatStarters
+import codes.godwill.themis.core.chat.ChatTool
+import codes.godwill.themis.core.chat.FigureBook
+import codes.godwill.themis.core.chat.StarterSeed
+import codes.godwill.themis.core.EventKind
+import codes.godwill.themis.core.digest.DigestScope
+import codes.godwill.themis.core.digest.DigestText
+import codes.godwill.themis.digest.ApiKey
+import codes.godwill.themis.digest.CostEstimate
+import codes.godwill.themis.digest.DigestModel
+import codes.godwill.themis.digest.DigestPreferences
+import codes.godwill.themis.digest.key.AiKeyList
+import codes.godwill.themis.digest.key.AiKeyVault
+import codes.godwill.themis.digest.key.ApiKeyBusy
+import codes.godwill.themis.digest.key.ApiKeyUnavailable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.security.SecureRandom
+
+/** A conversation in the list: its title and when it was last used. */
+data class ChatSummary(val id: String, val title: String, val updatedAtMs: Long, val questions: Int) {
+    override fun toString(): String = "ChatSummary(hidden)"
+}
+
+/** The question being answered, and the tools the model has called for it so far, in order. */
+data class PendingAnswer(val conversationId: String, val question: String, val steps: List<ChatTool>) {
+    override fun toString(): String = "PendingAnswer(steps=${steps.size}, hidden)"
+}
+
+/**
+ * One payment behind a figure, as the sheet lists it: [amountMinor] is what it adds to the figure
+ * (its fee, for a total of fees), or its own amount when the figure is not a sum. [inflow]: money that came in.
+ */
+data class EntryLine(val key: TransactionKey, val name: String?, val dayMs: Long, val amountMinor: Long, val currency: String, val inflow: Boolean) {
+    override fun toString(): String = "EntryLine(hidden)"
+}
+
+data class ChatUiState(
+    /** False until the keys, the settings and the conversations are read. */
+    val ready: Boolean = false,
+    val consented: Boolean = false,
+    val keys: AiKeyList = AiKeyList.EMPTY,
+    val model: DigestModel = DigestModel.DEFAULT,
+    val scope: DigestScope = DigestScope.DEFAULT,
+    val conversations: List<ChatSummary> = emptyList(),
+    /** The conversation on screen; null for a new one. */
+    val open: ChatConversation? = null,
+    val pending: PendingAnswer? = null,
+    val starters: List<StarterSeed> = emptyList(),
+    /** A question held while the owner reads what the chat sends; nothing is sent until they agree. */
+    val consentFor: String? = null,
+    /** A question given back to the composer: the owner stopped it, or it could not be sent. */
+    val returnedDraft: String? = null,
+    /** Bumped each time [returnedDraft] is set, so the same text can be given back twice. */
+    val draftVersion: Int = 0,
+    /** The last answer could not be saved on the phone: it is on screen, but will not be there next time. */
+    val notKept: Boolean = false,
+) {
+    override fun toString(): String = "ChatUiState(hidden)"
+}
+
+/** What the chat page can ask for. [ChatController] is the real one; screenshot tests pass a stand-in. */
+interface ChatActions {
+    fun send(question: String)
+    fun agree()
+    fun decline()
+    fun retry()
+    fun stop()
+    fun draftTaken()
+    fun newChat()
+    fun openConversation(id: String)
+    fun delete(id: String)
+    fun deleteAll()
+    fun useKey(keyId: String)
+    fun setModel(model: DigestModel)
+    fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer?
+    fun entriesOf(figure: ChatFigure): List<EntryLine>
+}
+
+/**
+ * The chat's state and actions. Nothing leaves the phone except from [send] (and [retry], which
+ * sends again a question the owner already sent), and only after the owner has agreed, once, to
+ * what the chat sends ([agree]). The data the tools run on is read fresh for each question and
+ * never leaves the phone except as the tool results the model asks for.
+ */
+class ChatController(
+    private val scope: CoroutineScope,
+    private val source: suspend (nowMs: Long) -> ChatData?,
+    private val keys: AiKeyVault,
+    private val client: ChatClient,
+    private val store: ChatStore,
+    private val preferences: ChatPreferences,
+    private val ai: DigestPreferences,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : ChatActions {
+    private val mutable = MutableStateFlow(ChatUiState())
+    val state: StateFlow<ChatUiState> = mutable.asStateFlow()
+
+    private var work: Job? = null
+
+    /** Every change to the kept conversations goes through here, one at a time. */
+    private val storeLock = Mutex()
+
+    /** Bumped by [deleteAll]: an answer begun before it is not saved after it. */
+    @Volatile private var generation = 0
+
+    /** The data the tools last ran on, for the starters and the sheet of entries behind a figure. */
+    @Volatile private var data: ChatData? = null
+
+    /** Reads the keys, the settings and the conversations, and works out the starters, all on the phone. */
+    fun refresh() {
+        scope.launch {
+            val loaded = try {
+                withContext(io) {
+                    Loaded(keys.list(), preferences.consented, ai.model, ai.scope, store.all())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Loaded(AiKeyList.EMPTY, preferences.consented, DigestModel.DEFAULT, DigestScope.DEFAULT, emptyList())
+            }
+            mutable.update { s ->
+                s.copy(
+                    ready = true, consented = loaded.consented, keys = loaded.keys, model = loaded.model, scope = loaded.scope,
+                    conversations = loaded.conversations.map(::summaryOf),
+                    open = s.open?.let { o -> loaded.conversations.firstOrNull { it.id == o.id } ?: o },
+                )
+            }
+            val fresh = try {
+                withContext(io) { source(clock()) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (fresh != null) {
+                data = fresh
+                mutable.update { it.copy(starters = ChatStarters.of(fresh, it.scope)) }
+            }
+        }
+    }
+
+    private class Loaded(val keys: AiKeyList, val consented: Boolean, val model: DigestModel, val scope: DigestScope, val conversations: List<ChatConversation>)
+
+    private fun summaryOf(c: ChatConversation) = ChatSummary(c.id, c.title, c.updatedAtMs, c.exchanges.size)
+
+    /**
+     * The owner pressed Send. Before they have agreed to what the chat sends, the question is held
+     * and the consent is shown: nothing is sent. Otherwise the question is answered.
+     */
+    override fun send(question: String) {
+        val q = question.trim()
+        if (q.isEmpty() || mutable.value.pending != null || work?.isActive == true) return
+        if (!mutable.value.consented) {
+            mutable.update { it.copy(consentFor = q) }
+            return
+        }
+        answer(q, replacingFailed = false)
+    }
+
+    /** The owner agreed to what the chat sends: kept, and the held question is sent. */
+    override fun agree() {
+        val q = mutable.value.consentFor ?: return
+        mutable.update { it.copy(consented = true, consentFor = null) }
+        scope.launch { runCatching { withContext(io) { preferences.consented = true } } }
+        answer(q, replacingFailed = false)
+    }
+
+    /** The owner closed the consent without agreeing: nothing is sent, and the question goes back to the composer. */
+    override fun decline() {
+        val q = mutable.value.consentFor ?: return
+        mutable.update { it.copy(consentFor = null, returnedDraft = q, draftVersion = it.draftVersion + 1) }
+    }
+
+    /** Sends again the last question of the open conversation, which got no answer. */
+    override fun retry() {
+        val last = mutable.value.open?.exchanges?.lastOrNull() ?: return
+        if (last.answer != null || mutable.value.pending != null) return
+        answer(last.question, replacingFailed = true)
+    }
+
+    private fun answer(q: String, replacingFailed: Boolean) {
+        val s = mutable.value
+        if (!s.consented) return
+        val base = s.open ?: ChatConversation(newId(), clock(), emptyList(), FigureBook())
+        val conversation = if (replacingFailed) ChatConversation(base.id, base.createdAtMs, base.exchanges.dropLast(1), base.book) else base
+        mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList())) }
+        val model = s.model
+        val detail = s.scope
+        val started = generation
+        work = scope.launch {
+            val askedAt = clock()
+            val result = try {
+                run(conversation, q, model, detail, s.keys.activeId)
+            } catch (cancelled: CancellationException) {
+                // Stopped: nothing is kept, and the question goes back to the composer.
+                mutable.update { it.copy(pending = null, returnedDraft = q, draftVersion = it.draftVersion + 1) }
+                throw cancelled
+            }
+            val totalsOnly = detail == DigestScope.TOTALS_ONLY
+            val exchange = when (result) {
+                is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
+                is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
+            }
+            val updated = ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + exchange, conversation.book)
+            // The answer has come (and been paid for): it is kept and shown even if Stop is pressed now.
+            withContext(NonCancellable) { finish(updated, started) }
+        }
+    }
+
+    private suspend fun finish(updated: ChatConversation, started: Int) {
+        if (started != generation) {
+            // Everything was deleted while this was being answered: nothing comes back.
+            mutable.update { it.copy(pending = null) }
+            return
+        }
+        val kept = try {
+            storeLock.withLock { if (started == generation) withContext(io) { store.save(updated) } }
+            true
+        } catch (_: Exception) {
+            false
+        }
+        val list = try {
+            withContext(io) { store.all() }
+        } catch (_: Exception) {
+            null
+        }
+        if (started != generation) {
+            mutable.update { it.copy(pending = null) }
+            return
+        }
+        mutable.update { st ->
+            st.copy(
+                open = if (st.open?.id == updated.id || st.open == null) updated else st.open,
+                pending = null,
+                conversations = list?.map(::summaryOf) ?: (listOf(summaryOf(updated)) + st.conversations.filter { it.id != updated.id }),
+                notKept = !kept,
+            )
+        }
+    }
+
+    /** Reads the key and the data, then asks. Every failure is a [TurnResult.Failed]; only cancellation escapes. */
+    private suspend fun run(conversation: ChatConversation, q: String, model: DigestModel, detail: DigestScope, keyId: String?): TurnResult {
+        if (keyId == null) return TurnResult.Failed(ChatProblem.NO_KEY, null, 0)
+        val key: ApiKey = try {
+            withContext(io) { keys.read(keyId) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: ApiKeyUnavailable) {
+            return TurnResult.Failed(ChatProblem.KEY_UNREADABLE, null, 0)
+        } catch (_: ApiKeyBusy) {
+            return TurnResult.Failed(ChatProblem.KEY_BUSY, null, 0)
+        } catch (_: Exception) {
+            return TurnResult.Failed(ChatProblem.KEY_BUSY, null, 0)
+        } ?: return TurnResult.Failed(ChatProblem.NO_KEY, null, 0)
+        val fresh = try {
+            withContext(io) { source(clock()) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return TurnResult.Failed(ChatProblem.NO_DATA, null, 0)
+        data = fresh
+        return try {
+            ChatTurn(client, model, detail, key).ask(conversation, q, fresh) { tool ->
+                mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(steps = p.steps + tool)) } ?: s }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            TurnResult.Failed(ChatProblem.BAD_RESPONSE, null, 0)
+        } catch (_: StackOverflowError) {
+            TurnResult.Failed(ChatProblem.BAD_RESPONSE, null, 0)
+        }
+    }
+
+    /** Stops the question being answered. A request already on its way may still be billed. */
+    override fun stop() {
+        work?.cancel()
+    }
+
+    override fun draftTaken() = mutable.update { it.copy(returnedDraft = null) }
+
+    override fun newChat() {
+        if (mutable.value.pending != null) return
+        mutable.update { it.copy(open = null) }
+    }
+
+    override fun openConversation(id: String) {
+        if (mutable.value.pending != null) return
+        scope.launch {
+            val found = try {
+                withContext(io) { store.all().firstOrNull { it.id == id } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            mutable.update { it.copy(open = found) }
+        }
+    }
+
+    /** Deletes a conversation from the phone. */
+    override fun delete(id: String) {
+        if (mutable.value.pending?.conversationId == id) return
+        mutable.update { s -> s.copy(conversations = s.conversations.filter { it.id != id }, open = s.open?.takeIf { it.id != id }) }
+        scope.launch { runCatching { storeLock.withLock { withContext(io) { store.remove(id) } } } }
+    }
+
+    /** Deletes every conversation from the phone. */
+    override fun deleteAll() {
+        generation++
+        work?.cancel()
+        mutable.update { it.copy(conversations = emptyList(), open = null, pending = null) }
+        scope.launch { runCatching { storeLock.withLock { withContext(io) { store.clear() } } } }
+    }
+
+    /** Makes [keyId] the active key, for the chat and the digest alike. */
+    override fun useKey(keyId: String) {
+        scope.launch {
+            val list = try {
+                withContext(io) {
+                    keys.setActive(keyId)
+                    keys.list()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            mutable.update { it.copy(keys = list) }
+        }
+    }
+
+    /** The model for the chat and the digest alike: one choice. */
+    override fun setModel(model: DigestModel) {
+        mutable.update { it.copy(model = model) }
+        scope.launch { runCatching { withContext(io) { ai.model = model } } }
+    }
+
+    /** The answer of [exchange], checked and filled from the conversation's figures. */
+    override fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer? = exchange.answer?.let { ChatAnswer.parse(it, conversation.book) }
+
+    /** The payments behind [figure], newest first, from the data the tools last ran on. */
+    override fun entriesOf(figure: ChatFigure): List<EntryLine> = linesOf(figure, data)
+
+    private fun newId(): String {
+        val bytes = ByteArray(9).also { SecureRandom().nextBytes(it) }
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        /** A typical answer: three requests of about four thousand tokens, and a short reply with its thinking. */
+        const val TYPICAL_INPUT_TOKENS = 12_000L
+        const val TYPICAL_OUTPUT_TOKENS = 1_500L
+
+        /** About what one answer costs with [model], for the consent and the model choice. */
+        fun typicalAnswerMicroUsd(model: DigestModel): Long = CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, model)
+
+        fun linesOf(figure: ChatFigure, data: ChatData?): List<EntryLine> {
+            val ledger = data?.detail?.ledger ?: return emptyList()
+            val byKey = HashMap<TransactionKey, codes.godwill.themis.core.engine.LedgerEntry>()
+            for (e in ledger.entries) {
+                byKey[e.key] = e
+                for (a in e.aliases) byKey.putIfAbsent(a, e)
+            }
+            val lines = figure.entries.mapIndexedNotNull { i, k -> byKey[k]?.let { it to (figure.parts?.get(i) ?: it.amount) } }
+            return lines.distinctBy { it.first.key }.sortedByDescending { it.first.occurredAtMs }.map { (e, part) ->
+                EntryLine(
+                    key = e.key,
+                    name = e.counterpartyName?.let { DigestText.scrub(it, DigestText.NAME_CHARS) },
+                    dayMs = e.occurredAtMs,
+                    amountMinor = part.minorUnits,
+                    currency = part.currency,
+                    inflow = e.kind in INFLOWS,
+                )
+            }
+        }
+
+        private val INFLOWS = setOf(EventKind.RECEIPT, EventKind.ACCOUNT_CREDIT, EventKind.REVERSAL, EventKind.MERCHANT_REFUND, EventKind.EVIDENCE_RECEIVED)
+    }
+}

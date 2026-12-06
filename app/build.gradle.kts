@@ -274,6 +274,10 @@ tasks.matching { it.name.contains("UnitTest") && (it.name.startsWith("compile") 
 // (build output, never committed: the .gitignore ignores build/ and *.png outside res).
 val screenshotPackage = "codes/godwill/themis/screenshots/**"
 val recordingScreenshots = gradle.startParameter.taskNames.any { it == "recordScreenshots" || it.endsWith(":recordScreenshots") }
+// The AI chat exists only in the connected build, so its screenshots (codes.godwill.themis.screenshots.chat,
+// in src/testConnected) run alone on the connected debug build, through `./gradlew :app:recordChatScreenshots`.
+val chatScreenshotPackage = "codes/godwill/themis/screenshots/chat/**"
+val recordingChatScreenshots = gradle.startParameter.taskNames.any { it == "recordChatScreenshots" || it.endsWith(":recordChatScreenshots") }
 tasks.withType<Test>().configureEach {
     if (recordingScreenshots && name == "testOfflineDebugUnitTest") {
         include(screenshotPackage)
@@ -281,6 +285,11 @@ tasks.withType<Test>().configureEach {
         // Draws elevation shadows and blur as a device would (Robolectric 4.12 and later).
         systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         (findProperty("themis.board") as String?)?.let { systemProperty("themis.board", it) }
+        outputs.upToDateWhen { false }
+    } else if (recordingChatScreenshots && name == "testConnectedDebugUnitTest") {
+        include(chatScreenshotPackage)
+        systemProperty("roborazzi.test.record", "true")
+        systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         outputs.upToDateWhen { false }
     } else {
         exclude(screenshotPackage)
@@ -290,6 +299,11 @@ tasks.register("recordScreenshots") {
     group = "verification"
     description = "Renders the design system's screenshots (made-up data) into app/build/outputs/roborazzi."
     dependsOn("testOfflineDebugUnitTest")
+}
+tasks.register("recordChatScreenshots") {
+    group = "verification"
+    description = "Renders the connected build's chat screenshots (made-up data) into app/build/outputs/roborazzi/chat."
+    dependsOn("testConnectedDebugUnitTest")
 }
 
 // ---- No logging -----------------------------------------------------------------------------
