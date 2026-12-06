@@ -168,6 +168,8 @@ fun prompts(
     nowMs: Long,
     firstSeenAtMs: (TransactionKey) -> Long?,
     settings: AskSettings = AskSettings(),
+    /** The whole ledger, for the rhythm rule ([rhythmHint]): the app asks about new entries only, but the rhythm needs the past. */
+    context: List<LedgerEntry> = entries,
 ): PromptPlan {
     val askedMerchants = history.counterparties.toMutableSet()
     val askedPeople = history.people.toMutableSet()
@@ -180,7 +182,9 @@ fun prompts(
             AskDecision.ASK -> {
                 val person = result.counterparty?.takeIf { it.kind == CounterpartyKind.PERSON }
                     ?.let { PersonKey(it.unifiedWith(askedPeople.map { k -> k.person } + memory.knownPeople), MoneyDirection.of(entry)) }
-                out += Prompt(entry.key, result.counterparty, result.suggestions, asksPersonMode = person != null && person !in memory.people, person)
+                val suggestions = rhythmHint(entry, result, memory, context)?.let { hint -> listOf(hint) + (result.suggestions - hint) }
+                    ?: result.suggestions
+                out += Prompt(entry.key, result.counterparty, suggestions, asksPersonMode = person != null && person !in memory.people, person)
                 if (person != null) askedPeople += person else result.counterparty?.let { askedMerchants += it }
             }
             AskDecision.WAIT_FOR_SECOND_MESSAGE -> {
@@ -191,4 +195,65 @@ fun prompts(
         }
     }
     return PromptPlan(out, nextCheck)
+}
+
+/**
+ * The rhythm rule for the "what was this for?" buttons. Money to a person in a steady monthly
+ * rhythm reads like rent, so "home.rent" is offered first. A payment is on that rhythm
+ * ([onMonthlyRhythm]) when it is at least [RHYTHM_MIN_MINOR] minor units, and the payment to the
+ * same person just before it, of any amount, was [RHYTHM_MIN_DAYS] to [RHYTHM_MAX_DAYS] days
+ * earlier and within [RHYTHM_SPREAD_PERCENT] percent of it. So weekly or daily sends never count,
+ * however steady. It only reorders the buttons: nothing is categorised from it. It never applies
+ * once the owner has answered for this person before (their own answers lead the suggestions),
+ * nor to money in or to a merchant.
+ */
+internal fun rhythmHint(entry: LedgerEntry, result: CategoryResult, memory: CategoryMemory, entries: List<LedgerEntry>): CategoryId? {
+    val person = result.counterparty?.takeIf { it.kind == CounterpartyKind.PERSON } ?: return null
+    if (MoneyDirection.of(entry) != MoneyDirection.OUT || entry.treatment != Treatment.SPENDING) return null
+    if (memory.history[person].orEmpty().isNotEmpty()) return null
+    val known = listOf(person) + memory.knownPeople
+    val before = entries.filter { p ->
+        p !== entry && p.key != entry.key && p.occurredAtMs <= entry.occurredAtMs && rhythmCandidate(p) &&
+            p.amount.currency == entry.amount.currency && CounterpartyId.of(p)?.unifiedWith(known) == person
+    }
+    return if (onMonthlyRhythm(entry, before)) RENT else null
+}
+
+private const val RHYTHM_MIN_DAYS = 25L
+private const val RHYTHM_MAX_DAYS = 35L
+private const val RHYTHM_SPREAD_PERCENT = 5
+/** KSh 1,000: below this a monthly send is pocket money, not rent. */
+private const val RHYTHM_MIN_MINOR = 100_000L
+internal val RENT = CategoryTree.of("home.rent")
+
+private fun rhythmCandidate(e: LedgerEntry): Boolean =
+    e.treatment == Treatment.SPENDING && MoneyDirection.of(e) == MoneyDirection.OUT && CounterpartyId.of(e)?.kind == CounterpartyKind.PERSON
+
+/** Whether [entry] follows, on the monthly rhythm, the latest of [others] (payments to the same person, same currency) before it. */
+private fun onMonthlyRhythm(entry: LedgerEntry, others: List<LedgerEntry>): Boolean {
+    if (entry.amount.minorUnits < RHYTHM_MIN_MINOR) return false
+    val previous = others.filter { it.occurredAtMs < entry.occurredAtMs || (it.occurredAtMs == entry.occurredAtMs && it.key.value < entry.key.value) }
+        .maxWithOrNull(compareBy<LedgerEntry> { it.occurredAtMs }.thenBy { it.key.value }) ?: return false
+    return java.time.temporal.ChronoUnit.DAYS.between(InsightDay.of(previous.occurredAtMs), InsightDay.of(entry.occurredAtMs)) in RHYTHM_MIN_DAYS..RHYTHM_MAX_DAYS &&
+        Math.abs(previous.amount.minorUnits - entry.amount.minorUnits) * 100 <= entry.amount.minorUnits * RHYTHM_SPREAD_PERCENT
+}
+
+/**
+ * True when some person was paid on the monthly rhythm [rhythmHint] looks for. The picker then
+ * offers "home.rent": a steady monthly payment to a person is a reason in the data. People are
+ * grouped by [CounterpartyId.unifiedWith], as the hint groups them. Linear in the entries after sorting.
+ */
+internal fun hasMonthlyPersonRhythm(entries: List<LedgerEntry>): Boolean {
+    val people = mutableListOf<CounterpartyId>()
+    return entries.filter(::rhythmCandidate)
+        .groupBy { e -> val id = CounterpartyId.of(e)!!.unifiedWith(people); if (id !in people) people += id; id to e.amount.currency }
+        .values.any { list ->
+            val sorted = list.sortedWith(compareBy<LedgerEntry> { it.occurredAtMs }.thenBy { it.key.value })
+            sorted.zipWithNext().any { (a, b) -> onMonthlyRhythm(b, listOf(a)) }
+        }
+}
+
+/** The Nairobi date of an instant. */
+private object InsightDay {
+    fun of(ms: Long): java.time.LocalDate = java.time.Instant.ofEpochMilli(ms).atZone(codes.godwill.themis.core.NAIROBI).toLocalDate()
 }

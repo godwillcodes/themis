@@ -99,12 +99,16 @@ enum class Treatment {
     UNSETTLED_HOLD,
 
     /**
-     * Repaying a loan. Never spending. Reserved: no parser emits a loan message yet, so the
-     * engine gives this only to an account event whose template name says it is a loan.
+     * Repaying a loan. Never spending. No parser emits a loan message yet, so the engine gives
+     * this to an account event whose template name says it is a loan, and to an Airtel Money
+     * payment whose printed counterparty names a loan or a repayment (whole words).
      */
     DEBT_REPAYMENT,
 
-    /** Receiving a loan. Never income. Reserved in the same way as [DEBT_REPAYMENT]. */
+    /**
+     * Receiving a loan. Never income. Given as for [DEBT_REPAYMENT], and to an Airtel Money
+     * receipt whose printed counterparty names a loan or a disbursement (whole words).
+     */
     DEBT_DISBURSEMENT,
 }
 

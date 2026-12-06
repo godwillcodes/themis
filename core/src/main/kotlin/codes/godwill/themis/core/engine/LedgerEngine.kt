@@ -55,6 +55,14 @@ private val REPAYMENT_WORDS = setOf("repayment", "repay")
 private val DISBURSEMENT_WORDS = setOf("disbursement")
 private const val LOAN_WORD = "loan"
 
+/** Whole words of a printed counterparty name that make an Airtel Money receipt a loan disbursement. */
+private val LOAN_IN_NAME_WORDS = setOf("loan", "loans", "disbursement", "disbursements")
+
+/** Whole words of a printed counterparty name that make an Airtel Money payment a loan repayment. */
+private val LOAN_OUT_NAME_WORDS = setOf("loan", "loans", "repayment", "repayments")
+
+private val NON_LETTERS = Regex("[^a-z]+")
+
 private fun isInflow(kind: EventKind) = kind in INFLOW_KINDS
 
 /** Best known time of one message: printed time read as Nairobi time, else sent time, else received time. */
@@ -365,6 +373,10 @@ private class Run(
     /**
      * Loans are their own kind. The contract has no loan EventKind, so the template name says it,
      * read as whole words split on '.' and '_' ("airtel.kplc_prepay" is not a repayment).
+     *
+     * An Airtel Money receipt or payment whose printed counterparty names a loan is one too
+     * ([loanByName]): a lender's disbursement arrives as an ordinary receipt ("received ... from
+     * EXAMPLE LOAN DISBURSEMENT"), and counting it as income would invent income.
      */
     private fun markDebt() {
         for (d in drafts) {
@@ -373,8 +385,25 @@ private class Run(
                 words.any { it in REPAYMENT_WORDS } -> Treatment.DEBT_REPAYMENT
                 words.any { it in DISBURSEMENT_WORDS } -> Treatment.DEBT_DISBURSEMENT
                 LOAN_WORD in words -> if (d.inflow) Treatment.DEBT_DISBURSEMENT else Treatment.DEBT_REPAYMENT
-                else -> null
+                else -> loanByName(d)
             }
+        }
+    }
+
+    /**
+     * The loan treatment an Airtel Money entry gets from its printed counterparty name, or null.
+     * Whole words only, any case: a receipt from a name with "loan(s)" or "disbursement(s)" is a
+     * disbursement; a payment to a name with "loan(s)" or "repayment(s)" is a repayment. A send
+     * to a person, a card charge and anything on Absa are never read this way, and neither is
+     * money from or to the owner's own identity (a transfer, decided later).
+     */
+    private fun loanByName(d: Draft): Treatment? {
+        if (d.account != Provider.AIRTEL_MONEY || isOwnSender(d)) return null
+        val nameWords = d.counterpartyName?.lowercase()?.split(NON_LETTERS)?.filter { it.isNotEmpty() }?.toSet() ?: return null
+        return when (d.kind) {
+            EventKind.RECEIPT -> if (nameWords.any { it in LOAN_IN_NAME_WORDS }) Treatment.DEBT_DISBURSEMENT else null
+            EventKind.PAYMENT -> if (nameWords.any { it in LOAN_OUT_NAME_WORDS }) Treatment.DEBT_REPAYMENT else null
+            else -> null
         }
     }
 

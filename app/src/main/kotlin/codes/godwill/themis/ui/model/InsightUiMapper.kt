@@ -9,6 +9,7 @@ import codes.godwill.themis.core.insights.CountNoun
 import codes.godwill.themis.core.insights.Dimension
 import codes.godwill.themis.core.insights.Insight
 import codes.godwill.themis.core.insights.InsightKind
+import codes.godwill.themis.core.insights.InsightContext
 import codes.godwill.themis.core.insights.InsightValue
 import codes.godwill.themis.core.insights.observations
 import java.security.MessageDigest
@@ -130,7 +131,11 @@ object InsightUiMapper {
                     else -> InsightSectionUi(s, obs)
                 }
             }
-            return InsightsUi(all.month, all.daysOfHistory, headlineUi, sections, figures)
+            val useful = UsefulUiMapper.map(all.useful, InsightContext.date(all.asOfMs)) { id ->
+                val dimension = if (id.startsWith("p:")) Dimension.PERSON else Dimension.MERCHANT
+                subjectName(InsightValue.Subject(dimension, id))
+            }
+            return InsightsUi(all.month, all.daysOfHistory, headlineUi, sections, figures, useful)
         }
 
         fun observation(i: Insight, seenIds: HashMap<String, Int>): ObservationUi {

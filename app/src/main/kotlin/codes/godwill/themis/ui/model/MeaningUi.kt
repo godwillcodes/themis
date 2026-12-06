@@ -284,6 +284,8 @@ data class InsightsUi(
     val sections: List<InsightSectionUi>,
     /** Every figure the screen can open, by [EntryFigureUi.id]. */
     val figures: Map<String, EntryFigureUi>,
+    /** The "what to do with this month" pieces (pace, coming up, fee routes, heads-up). */
+    val useful: UsefulUi = UsefulUi.EMPTY,
 ) {
     fun observation(id: String): ObservationUi? =
         headline.firstOrNull { it.id == id } ?: sections.firstNotNullOfOrNull { s -> s.observations.firstOrNull { it.id == id } }
