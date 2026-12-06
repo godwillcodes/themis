@@ -63,4 +63,66 @@ class ChatHistoryTest {
         assertEquals("How much on food?", ChatHistory.titleOf("How much\non   food?"))
         assertTrue(ChatHistory.titleOf("Who did I send the most money to in November and why was it so much").endsWith("…"))
     }
+
+    @Test
+    fun `a pasted message's numbers, references and account endings never go, in the new question or the earlier ones`() {
+        val pasted = "What was this? TEST0000001 Confirmed. KES 1,250.00 sent to JANE EXAMPLE 0700000001 from A/C XX0000 on 2026-11-04. Bal KES 23,456.00. See https://example.com/x"
+        val book = FigureBook()
+        val earlier = ChatExchange(pasted, 1, answer = "That was a send to a person {f1}.")
+        book.add(ChatValue.Amount(Money(125_000)), emptyList(), "x")
+        val p = ChatHistory.prior(ChatConversation("c", 0, listOf(earlier), book))
+        val q = ChatHistory.questionMessage(pasted, Fx.ms(2026, 12, 6), listOf(pasted))
+        val sent = (p.messages + q).joinToString("\n") { Json.render(it) }
+        for (bad in listOf("0700000001", "TEST0000001", "XX0000", "23,456", "23456", "example.com")) assertTrue(!sent.contains(bad), "sent $bad")
+        // What is left reads as the question, with the gaps marked, and a date still goes.
+        val shown = ChatHistory.sendable(pasted)
+        assertTrue(shown.contains("[removed]"))
+        assertTrue(shown.contains("2026-11-04"))
+        assertTrue(shown.contains("JANE EXAMPLE"))
+        assertEquals(shown, ChatHistory.sendable(shown), "scrubbing twice changes nothing")
+        assertTrue(sent.contains(shown))
+        // An ordinary question goes as written.
+        assertEquals("How much on food in November 2026, 1/11/2026 to 30/11/2026?", ChatHistory.sendable("How much on food in November 2026, 1/11/2026 to 30/11/2026?"))
+    }
+
+    @Test
+    fun `a number written in pairs is no date, and invisible characters cannot split a number`() {
+        for (q in listOf("Who is 12-11-26-00-01?", "Who is 12.11.26.00.01?", "Who is 12/11/26/00/01?", "Who is 00-01-12-11-26?")) {
+            val shown = ChatHistory.sendable(q)
+            assertTrue(shown.none { it.isDigit() }, "$q => $shown")
+        }
+        val zw = "\u200B"
+        for (q in listOf("Who is 0712${zw}345${zw}678?", "acct XX${zw}9999", "Ref TEST${zw}0000001 again")) {
+            val once = ChatHistory.sendable(q)
+            assertEquals(once, ChatHistory.sendable(once), "scrubbing twice changes nothing: $q")
+            assertTrue(!Regex("""\d{4}""").containsMatchIn(once), "$q => $once")
+        }
+        // A date is still a date.
+        assertEquals("Spent on 07-12-2026?", ChatHistory.sendable("Spent on 07-12-2026?"))
+    }
+
+    @Test
+    fun `in totals only a figure made in full detail is never replayed, nor filled in`() {
+        val book = FigureBook()
+        val single = book.add(ChatValue.Amount(Money(666_500)), emptyList(), "one payment") // full detail
+        val total = book.add(ChatValue.Amount(Money(1_250_000)), emptyList(), "money out", rounded = true, totalsOnly = true)
+        val c = ChatConversation(
+            "c", 0,
+            listOf(
+                ChatExchange("What was that payment?", 1, answer = "It was {$single}.", totalsOnly = false),
+                ChatExchange("And in total?", 2, answer = "Compared with {$single} earlier, {$total} in all.", totalsOnly = true),
+            ),
+            book,
+        )
+        val sent = ChatHistory.prior(c, codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY).messages.joinToString("\n") { Json.render(it) }
+        assertTrue(!sent.contains("$single ="), sent)
+        assertTrue(!sent.contains("6,665"), sent)
+        assertTrue(sent.contains("$total ="), sent)
+        // On the phone, the totals-only answer shows the full-detail reference as hidden, not as its amount.
+        val a = ChatAnswer.parse(c.exchanges[1].answer!!, book, totalsOnly = true)
+        assertEquals(1, a.untraced)
+        // In full detail both are replayed.
+        val full = ChatHistory.prior(c, codes.godwill.themis.core.digest.DigestScope.FULL_DETAIL).messages.joinToString("\n") { Json.render(it) }
+        assertTrue(full.contains("$single ="))
+    }
 }

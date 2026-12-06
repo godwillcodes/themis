@@ -119,6 +119,36 @@ class TransferMatchingTest {
         assertEquals(emptyList(), ledger.review)
     }
 
+    /**
+     * The known limit of pairing on the bank's name (decided to keep it; recorded in the build log):
+     * the owner's own Absa debit with no recipient printed, and within ten minutes a friend's send
+     * of the same amount from their own Absa account to the owner's Airtel Money, which also names
+     * the bank. The engine cannot tell this from a top-up, so both sides are set aside as a
+     * transfer. The owner's real history has no such case (every receipt naming the bank was a
+     * top-up); the month's "Set aside" marks these matches and offers "Not a transfer".
+     */
+    @Test
+    fun `a friend's send from Absa minutes after the owner's own Absa debit of the same amount pairs as a top-up`() {
+        val ledger = build(debit("d", 2_000, 0), receipt("r", 2_000, "TEST0000001", 6, 3_000, "ABSA BANK KENYA"))
+        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWN_BANK_SENDER)), ledger.transfers)
+        assertEquals(Treatment.TRANSFER, ledger.of("d").treatment)
+        assertEquals(Treatment.TRANSFER, ledger.of("r").treatment)
+    }
+
+    @Test
+    fun `Not a transfer on a bank-name match makes the debit spending and the receipt income`() {
+        val events = arrayOf(debit("d", 2_000, 0), receipt("r", 2_000, "TEST0000001", 6, 3_000, "ABSA BANK KENYA"))
+        // What the app's one tap records: a "not a transfer" mark on each side.
+        val ledger = build(*events, decisions = OwnerDecisions(notTransfers = setOf(msg("d"), am("TEST0000001"))))
+        assertEquals(emptyList(), ledger.transfers)
+        assertEquals(Treatment.SPENDING, ledger.of("d").treatment)
+        assertEquals(Treatment.INCOME, ledger.of("r").treatment)
+        val t = totals(ledger, YearMonth.of(2026, 11)).byCurrency.getValue("KES")
+        assertEquals(kes(2_000), t.moneyOut.total)
+        assertEquals(kes(2_000), t.moneyIn.total)
+        assertEquals(emptyList(), ledger.review)
+    }
+
     @Test
     fun `the bank's name must be a whole word`() {
         // "ABSALOM" is a person, not the bank: the pair stays a probable transfer for review.

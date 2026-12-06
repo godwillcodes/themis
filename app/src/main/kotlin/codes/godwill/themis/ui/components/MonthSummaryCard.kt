@@ -44,12 +44,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.format.MoneyFormat
+import codes.godwill.themis.ui.format.TimeFormat
 import codes.godwill.themis.ui.format.SpokenMoney
+import codes.godwill.themis.ui.model.BankNameMatchUi
 import codes.godwill.themis.ui.model.Figure
 import codes.godwill.themis.ui.model.Flow
 import codes.godwill.themis.ui.model.MonthSummaryUi
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.theme.AmountStyles
+import codes.godwill.themis.ui.theme.NUMERIC_FEATURES
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
@@ -163,6 +166,8 @@ fun MonthSetAsideCard(
     summary: MonthSummaryUi,
     onFigureClick: (Figure) -> Unit,
     modifier: Modifier = Modifier,
+    /** "Not a transfer" on a transfer paired on the bank's name: the entry keys of its sides. */
+    onNotTransfer: (List<String>) -> Unit = {},
 ) {
     val apart = KEPT_APART.filter { summary.count(it) > 0 }
     if (apart.isEmpty() && summary.foreign.isEmpty() && summary.accounts.isEmpty()) return
@@ -195,6 +200,7 @@ fun MonthSetAsideCard(
                     Text(if (expanded) stringResource(R.string.insights_show_fewer) else pluralStringResource(R.plurals.insights_show_more, more, more))
                 }
             }
+            summary.bankNameMatches.forEach { BankNameMatchLine(it, onNotTransfer) }
         }
         if (summary.accounts.isNotEmpty()) {
             if (apart.isNotEmpty() || summary.foreign.isNotEmpty()) {
@@ -223,6 +229,34 @@ fun MonthSetAsideCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A transfer paired only on the bank's name, under the transfers line: the amount and day, a
+ * quiet note saying how it was matched, and one tap to say it was not a transfer (it then counts
+ * as the spending and income it is).
+ */
+@Composable
+private fun BankNameMatchLine(match: BankNameMatchUi, onNotTransfer: (List<String>) -> Unit) {
+    val day = TimeFormat.day(match.date, match.date)
+    val what = stringResource(R.string.set_aside_bank_match, MoneyFormat.format(match.amount), day)
+    val note = stringResource(R.string.set_aside_bank_match_note)
+    val spoken = stringResource(R.string.set_aside_bank_match, SpokenMoney.amount(match.amount), day) + ". " + note
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.x2 + 20.dp + Spacing.x1_5, end = Spacing.x1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = spoken }) {
+            Text(what, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = NUMERIC_FEATURES), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.clearAndSetSemantics {})
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
+        }
+        TextButton(
+            onClick = { onNotTransfer(match.keys) },
+            modifier = Modifier.heightIn(min = Spacing.touchTarget),
+        ) {
+            Text(stringResource(R.string.set_aside_not_transfer))
         }
     }
 }

@@ -1,5 +1,6 @@
 package codes.godwill.themis.core.categories
 
+import codes.godwill.themis.core.testing.CpuTime
 import codes.godwill.themis.core.EventKind
 import codes.godwill.themis.core.categories.Fixtures.T0
 import codes.godwill.themis.core.categories.Fixtures.entry
@@ -91,8 +92,7 @@ class RhythmHintTest {
     fun `the picker check stays fast on a long history`() {
         // 10,000 sends to one person: the old pairwise check took seconds here; the linear one takes milliseconds.
         val many = (0L until 10_000L).map { toJane("m$it", it, 1_000 + it) }
-        val started = System.nanoTime()
-        CategoryCatalog.evidence(many, CategoryMemory.EMPTY)
-        assertTrue(System.nanoTime() - started < 1_500_000_000L, "linear, not pairwise")
+        val ms = CpuTime.ms { CategoryCatalog.evidence(many, CategoryMemory.EMPTY) }
+        assertTrue(ms < 1_500, "linear, not pairwise: $ms ms of CPU time")
     }
 }

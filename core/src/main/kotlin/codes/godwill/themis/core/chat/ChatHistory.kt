@@ -2,6 +2,7 @@ package codes.godwill.themis.core.chat
 
 import codes.godwill.themis.core.digest.DigestPeriod
 import codes.godwill.themis.core.digest.DigestScope
+import codes.godwill.themis.core.digest.DigestText
 import codes.godwill.themis.core.digest.Json
 import codes.godwill.themis.core.digest.JsonValue
 import java.time.format.TextStyle
@@ -37,7 +38,7 @@ class ChatConversation(
     val exchanges: List<ChatExchange>,
     val book: FigureBook,
 ) {
-    val title: String get() = exchanges.firstOrNull()?.question?.let(ChatHistory::titleOf).orEmpty()
+    val title: String get() = exchanges.firstOrNull()?.question?.let { ChatHistory.titleOf(ChatHistory.sendable(it)) }.orEmpty()
     val updatedAtMs: Long get() = exchanges.lastOrNull()?.askedAtMs ?: createdAtMs
 
     override fun toString(): String = "ChatConversation(exchanges=${exchanges.size}, hidden)"
@@ -51,6 +52,9 @@ class ChatConversation(
  *  - the earlier questions left out are named in the new message, each cut to [NOTE_QUESTION_CHARS]
  *    characters, at most [MAX_NOTED] of them, so the model knows the thread without their answers.
  * No earlier tool call, tool result or thinking is sent again: each question's tools run afresh.
+ *
+ * Every question, new or earlier, goes as [sendable]: a pasted message's phone numbers, account
+ * endings, references, links and balances are taken out first, so they never leave the phone.
  */
 object ChatHistory {
     const val MAX_EXCHANGES = 6
@@ -60,6 +64,23 @@ object ChatHistory {
     const val MAX_NOTED = 5
     const val TITLE_CHARS = 48
 
+    /**
+     * A question as it is sent and shown: every identifier the digest never sends replaced by
+     * [codes.godwill.themis.core.digest.DigestText.REMOVED], on one line. Applying it again changes nothing.
+     */
+    fun sendable(question: String): String = DigestText.marked(question)
+
+    /** An answer as it goes back: its words scrubbed the same way, its references left whole. */
+    private fun sendableAnswer(answer: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        for (m in ChatAnswer.REFERENCE.findAll(answer)) {
+            sb.append(DigestText.holes(answer.substring(i, m.range.first))).append(m.value)
+            i = m.range.last + 1
+        }
+        return sb.append(DigestText.holes(answer.substring(i))).toString()
+    }
+
     /** A conversation's title from its first question: one line, cut at a word. */
     fun titleOf(question: String): String {
         val line = question.replace(Regex("\\s+"), " ").trim()
@@ -67,11 +88,17 @@ object ChatHistory {
         return line.take(TITLE_CHARS).substringBeforeLast(' ').ifEmpty { line.take(TITLE_CHARS) } + "…"
     }
 
-    /** The answer as it goes back to the model: its text, then the values of the references it used. */
-    fun replayed(answer: String, book: FigureBook): String {
-        val refs = ChatAnswer.REFERENCE.findAll(answer).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct().mapNotNull { book[it] }.toList()
-        if (refs.isEmpty()) return answer
-        return answer + "\n\n(References used above: " + refs.joinToString("; ") { "${it.ref} = ${it.sent}" } + ")"
+    /**
+     * The answer as it goes back to the model: its text, then the values of the references it used.
+     * In [totalsOnly], only figures made in totals only are given values: one made in full detail
+     * may be a single payment or name a person.
+     */
+    fun replayed(answer: String, book: FigureBook, totalsOnly: Boolean = false): String {
+        val refs = ChatAnswer.REFERENCE.findAll(answer).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct()
+            .mapNotNull { book[it] }.filter { !totalsOnly || it.totalsOnly }.toList()
+        val words = sendableAnswer(answer)
+        if (refs.isEmpty()) return words
+        return words + "\n\n(References used above: " + refs.joinToString("; ") { "${it.ref} = ${it.sent}" } + ")"
     }
 
     /**
@@ -85,14 +112,15 @@ object ChatHistory {
         var chars = 0
         for (x in answered.asReversed()) {
             if (kept.size >= MAX_EXCHANGES) break
-            val a = replayed(x.answer!!, conversation.book)
-            val size = x.question.length + a.length
+            val a = replayed(x.answer!!, conversation.book, totalsOnly = scope == DigestScope.TOTALS_ONLY)
+            val q = sendable(x.question)
+            val size = q.length + a.length
             if (chars + size > MAX_CHARS) break
             chars += size
-            kept += x.question to a
+            kept += q to a
         }
         kept.reverse()
-        val left = answered.dropLast(kept.size).map { it.question }
+        val left = answered.dropLast(kept.size).map { sendable(it.question) }
         val messages = kept.flatMap { (q, a) -> listOf(message("user", q), message("assistant", a)) }
         return Prior(messages, left)
     }
@@ -113,11 +141,11 @@ object ChatHistory {
         if (leftOut.isNotEmpty()) {
             val noted = leftOut.takeLast(MAX_NOTED)
             sb.append("\nEarlier in this chat, not repeated here, I asked: ")
-            sb.append(noted.joinToString("; ") { "\"" + oneLine(it, NOTE_QUESTION_CHARS) + "\"" })
+            sb.append(noted.joinToString("; ") { "\"" + oneLine(sendable(it), NOTE_QUESTION_CHARS) + "\"" })
             if (leftOut.size > noted.size) sb.append(" and earlier questions")
             sb.append('.')
         }
-        sb.append("\n\nMy question: ").append(oneLine(question, MAX_QUESTION_CHARS))
+        sb.append("\n\nMy question: ").append(oneLine(sendable(question), MAX_QUESTION_CHARS))
         return message("user", sb.toString())
     }
 

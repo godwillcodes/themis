@@ -59,4 +59,53 @@ class UsefulUiMapperTest {
         assertTrue(ids.isNotEmpty())
         ids.forEach { assertTrue(it, it in ui.figures) }
     }
+
+    private fun at(month: Int, d: Int, h: Int = 12) = LocalDateTime.of(2026, month, d, h, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+
+    @Test fun `every useful figure opens from the insights screen, and its rows add up to it`() {
+        // A steady monthly send (so one is coming up), weekly shop payments with fees, all made up.
+        val monthly = (8..11).map { m -> send("rent$m", 1, 15_000, fee = 50).copy(occurredAtMs = at(m, 5)) }
+        val shop = (1..4).map { d -> send("s$d", d, 300, fee = 7).copy(counterpartyName = "EXAMPLE SHOP", counterpartyNumber = null, kind = EventKind.PAYMENT) }
+        // Two identical Absa card charges three minutes apart: a possible double charge.
+        val card = { k: String, h: Int, m: Int -> send(k, 3, 640).copy(
+            account = Provider.ABSA, kind = EventKind.CARD_DEBIT, counterpartyName = "EXAMPLE CAFE", counterpartyNumber = null,
+            occurredAtMs = LocalDateTime.of(2026, 12, 3, h, m).atZone(NAIROBI).toInstant().toEpochMilli(),
+        ) }
+        val twice = listOf(card("c1", 13, 0), card("c2", 13, 3))
+        val entries = (monthly + shop + twice).sortedBy { it.occurredAtMs }
+        val ledger = Ledger(entries, emptyList(), emptyList(), emptyList(), emptyList())
+        val all = Insights.compute(InsightInput(ledger, ms(4, 20)))
+        val byKey = entries.associateBy { it.key }
+        val ui = InsightUiMapper.map(all, emptyList(), rowOf = { k -> byKey[k]?.let { LedgerUiMapper.row(it) } }, subjectName = { null })
+        val useful = ui.useful
+        assertTrue("the pace card has a figure", useful.pace != null)
+        assertTrue("a payment is coming up", useful.comingUp.isNotEmpty())
+        assertTrue("fees have routes", useful.feeRoutes != null)
+        assertTrue("a double charge is worth a look", useful.headsUp?.twice.orEmpty().isNotEmpty())
+        // Every amount a card shows, by the figure it opens.
+        val shown = buildList {
+            useful.pace?.let { add(it.outFigureId to it.outSoFar) }
+            useful.comingUp.forEach { add(it.figureId to it.usual) }
+            useful.feeRoutes?.routes?.forEach { add(it.figureId to it.fees) }
+            useful.headsUp?.twice?.forEach { add(it.figureId to it.amount) }
+        }
+        var explained = 0
+        for ((id, onCard) in shown) {
+            val figure = ui.figures[id]
+            assertTrue("$id opens", figure != null)
+            figure!!
+            assertTrue(figure.title is FigureTitle.Useful)
+            // The tapped amount is the list's total, or the page names it and says what the total is made of.
+            if (onCard != figure.total) {
+                assertEquals("$id names the card's amount", onCard, figure.cardFigure)
+                explained++
+            } else {
+                assertEquals("$id needs no note", null, figure.cardFigure)
+            }
+            val group = figure.groups.single()
+            assertEquals("$id has every row", 0, group.missing)
+            assertEquals("$id adds up", figure.total.minor, group.lines.sumOf { it.amount.minor })
+        }
+        assertTrue("the usual payment and the double charge are explained", explained >= 2)
+    }
 }

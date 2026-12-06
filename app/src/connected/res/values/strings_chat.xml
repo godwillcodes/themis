@@ -71,10 +71,12 @@
     <string name="chat_sheet_open">Open</string>
 
     <!-- Consent, shown once -->
+    <!-- Where a part of the question was taken out before sending: shown muted in the question bubble, and read by TalkBack. -->
+    <string name="chat_removed">removed</string>
     <string name="chat_consent_title">Before your first question</string>
     <string name="chat_consent_body">Here’s what happens each time you press Send.</string>
     <string name="chat_consent_goes">What goes to Claude</string>
-    <string name="chat_consent_goes_question">Your question exactly as you type it, and the recent ones in this chat.</string>
+    <string name="chat_consent_goes_question">Your question and the recent ones in this chat. Paste in a message? Its phone numbers, account endings, codes, links and long numbers come out first, and your bubble shows where.</string>
     <string name="chat_consent_goes_full">The figures and payments Claude asks your phone for: amounts, dates, names as printed, categories, and your notes and labels.</string>
     <string name="chat_consent_goes_totals">Totals by category, account and month, rounded to ten shillings. No names and no single payments.</string>
     <string name="chat_consent_stays">What never leaves your phone</string>

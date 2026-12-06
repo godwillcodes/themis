@@ -135,7 +135,30 @@ object InsightUiMapper {
                 val dimension = if (id.startsWith("p:")) Dimension.PERSON else Dimension.MERCHANT
                 subjectName(InsightValue.Subject(dimension, id))
             }
+            useful(useful)
             return InsightsUi(all.month, all.daysOfHistory, headlineUi, sections, figures, useful)
+        }
+
+        /**
+         * Every figure a useful card can open, under the card's own ID, so a tap on any of them
+         * opens its entries like any other figure. Each is one group of the core's lines, so the
+         * list adds up to the figure shown on the card.
+         */
+        fun useful(u: UsefulUi) {
+            val titles = LinkedHashMap<String, FigureTitle>()
+            u.pace?.let { p -> titles[p.outFigureId] = FigureTitle.Useful(if (p.payday) UsefulFigureKind.PACE_PAYDAY else UsefulFigureKind.PACE_MONTH) }
+            u.comingUp.forEach { d -> titles[d.figureId] = FigureTitle.Useful(UsefulFigureKind.COMING_UP, name = d.name) }
+            u.feeRoutes?.routes?.forEach { r -> titles[r.figureId] = FigureTitle.Useful(UsefulFigureKind.FEE_ROUTE, route = r.route) }
+            u.headsUp?.twice?.forEach { t -> titles[t.figureId] = FigureTitle.Useful(UsefulFigureKind.CHARGED_TWICE, name = t.name) }
+            // What the card itself showed, where it is one payment and the list is several.
+            val onCard = HashMap<String, UiMoney>()
+            u.comingUp.forEach { d -> onCard[d.figureId] = d.usual }
+            u.headsUp?.twice?.forEach { t -> onCard[t.figureId] = t.amount }
+            for ((id, f) in u.figures) {
+                val title = titles[id] ?: continue
+                val total = f.total.money()
+                figures[id] = EntryFigureUi(id, title, total, derived = false, groups = listOf(group(null, f)), cardFigure = onCard[id]?.takeIf { it != total })
+            }
         }
 
         fun observation(i: Insight, seenIds: HashMap<String, Int>): ObservationUi {

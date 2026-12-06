@@ -43,6 +43,8 @@ import codes.godwill.themis.data.settings.SmsAccess
 import codes.godwill.themis.data.settings.SmsPermissionTracker
 import codes.godwill.themis.digest.FlavorDigest
 import codes.godwill.themis.digest.LocalDigest
+import codes.godwill.themis.chat.FlavorChat
+import codes.godwill.themis.chat.LocalChat
 import codes.godwill.themis.ingest.ScanScheduler
 import codes.godwill.themis.ingest.ScanTrigger
 import codes.godwill.themis.lock.IncomingLink
@@ -211,10 +213,6 @@ class MainActivity : FragmentActivity() {
                         appearance = appearance.copy(matchWallpaper = on)
                         lifecycleScope.launch { appearanceStore.setMatchWallpaper(on) }
                     },
-                    onFont = { font ->
-                        appearance = appearance.copy(font = font)
-                        lifecycleScope.launch { appearanceStore.setFont(font) }
-                    },
                 )
             }
             // The system bars' icons follow the app's own light or dark, not only the phone's.
@@ -233,8 +231,12 @@ class MainActivity : FragmentActivity() {
                     onOpenSecuritySettings = ::openSecuritySettings,
                     onUseScreenLock = ::showScreenLockConfirmation,
                 ) {
-                    // The connected build's AI digest, behind the lock; the offline build's is NoDigest, which shows nothing.
-                    CompositionLocalProvider(LocalDigest provides FlavorDigest.feature(application)) {
+                    // The connected build's AI digest and chat, behind the lock; the offline build's are NoDigest and
+                    // NoChat, which show nothing (and the first call removes what a connected build left behind).
+                    CompositionLocalProvider(
+                        LocalDigest provides FlavorDigest.feature(application),
+                        LocalChat provides FlavorChat.feature(application),
+                    ) {
                         ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings, appearance = appearance)), actions)
                     }
                     if (explainingNotifications) {

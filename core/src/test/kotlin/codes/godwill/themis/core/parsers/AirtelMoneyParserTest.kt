@@ -1,5 +1,6 @@
 package codes.godwill.themis.core.parsers
 
+import codes.godwill.themis.core.testing.CpuTime
 import codes.godwill.themis.core.Classifier
 import codes.godwill.themis.core.Direction
 import codes.godwill.themis.core.EventKind
@@ -390,9 +391,8 @@ class AirtelMoneyParserTest {
         // Compile the patterns before timing anything.
         parse("warm up")
         for (input in inputs) {
-            val started = System.nanoTime()
-            val outcome = parse(input)
-            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            // CPU time, so a busy machine cannot fail it; catastrophic backtracking would take seconds.
+            val (outcome, elapsedMs) = CpuTime.measure { parse(input) }
             assertIs<Outcome.Unknown>(outcome)
             assertTrue(elapsedMs < 100, "took $elapsedMs ms on an input of ${input.length} characters")
         }

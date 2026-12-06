@@ -60,6 +60,11 @@ class ChatFigure(
      * entry's fee, for a total of fees). They add up to the amount. Null for any other figure.
      */
     val parts: List<Money>? = null,
+    /**
+     * Made in totals only. A totals-only answer may use only such figures: one made in full detail
+     * is never sent again, nor filled in, once the chat is in totals only.
+     */
+    val totalsOnly: Boolean = false,
 ) {
     /** The figure as the owner reads it: always the exact value, never the rounded one that was sent. */
     val display: String
@@ -77,7 +82,13 @@ class ChatFigure(
  * Every figure of one conversation, by reference. References are "f1", "f2"... in the order the
  * tools made them, never reused, so an answer can still use a figure from an earlier question.
  */
-class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collection<String> = emptyList(), nextRef: Int = 1) {
+class FigureBook(
+    initial: Collection<ChatFigure> = emptyList(),
+    names: Collection<String> = emptyList(),
+    nextRef: Int = 1,
+    /** Everything this conversation sent in totals only, so no later figure can be subtracted to tell one person ([ChatTools]). */
+    val guard: SentGuard = SentGuard(),
+) {
     private val byRef = LinkedHashMap<String, ChatFigure>()
     private var next = maxOf(1, nextRef)
     private val digitNames = LinkedHashSet<String>(names)
@@ -106,8 +117,18 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
 
     fun all(): List<ChatFigure> = byRef.values.toList()
 
-    /** Adds a figure and returns its reference. [rounded] sends an amount rounded to ten shillings. */
-    fun add(value: ChatValue, entries: List<TransactionKey>, label: String, rounded: Boolean = false, parts: List<Money>? = null): String {
+    /**
+     * Adds a figure and returns its reference. [rounded] sends an amount rounded to ten shillings;
+     * [totalsOnly] marks a figure made in totals only.
+     */
+    fun add(
+        value: ChatValue,
+        entries: List<TransactionKey>,
+        label: String,
+        rounded: Boolean = false,
+        parts: List<Money>? = null,
+        totalsOnly: Boolean = false,
+    ): String {
         require(parts == null || parts.size == entries.size) { "One part per entry." }
         val ref = PREFIX + next++
         val sent = when (value) {
@@ -120,7 +141,7 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
             is ChatValue.Share -> formatShare(value.bp)
             is ChatValue.When -> value.text
         }
-        byRef[ref] = ChatFigure(ref, value, sent, entries, label, parts)
+        byRef[ref] = ChatFigure(ref, value, sent, entries, label, parts, totalsOnly)
         return ref
     }
 
@@ -136,10 +157,10 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
             if (f.entries.size <= maxEntries) {
                 f
             } else {
-                ChatFigure(f.ref, f.value, f.sent, f.entries.takeLast(maxEntries), f.label, f.parts?.takeLast(maxEntries))
+                ChatFigure(f.ref, f.value, f.sent, f.entries.takeLast(maxEntries), f.label, f.parts?.takeLast(maxEntries), f.totalsOnly)
             }
         }
-        return FigureBook(kept, digitNames, next)
+        return FigureBook(kept, digitNames, next, guard)
     }
 
     override fun toString(): String = "FigureBook(figures=${byRef.size})"
@@ -152,7 +173,45 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
             "names" to JsonValue.Arr(book.namesWithDigits.map { Json.str(it) }),
             "next" to Json.num(book.next.toLong()),
             "figures" to encodeFigures(book),
+            "guard" to encodeGuard(book.guard),
         )
+
+        /**
+         * The guard's rows: a table of the entry keys, then each row as "index:coefficient" pairs,
+         * so a key mentioned by many rows is written once.
+         */
+        private fun encodeGuard(g: SentGuard): JsonValue {
+            val index = LinkedHashMap<TransactionKey, Int>()
+            val rows = g.rows.map { r ->
+                Json.str(r.entries.joinToString(" ") { (k, c) -> index.getOrPut(k) { index.size }.toString(36) + ":" + c })
+            }
+            return Json.obj(
+                "keys" to JsonValue.Arr(index.keys.map { Json.str(it.value) }),
+                "rows" to JsonValue.Arr(rows),
+                "sealed" to JsonValue.Bool(g.sealed),
+            )
+        }
+
+        /**
+         * The guard from [encodeGuard]'s form. A guard that cannot be read in full is sealed, so the
+         * conversation shares no more totals-only figures rather than shares one it cannot check.
+         */
+        private fun decodeGuard(v: JsonValue?): SentGuard {
+            if (v == null) return SentGuard()
+            val o = (v as? JsonValue.Obj)?.fields ?: return SentGuard(sealed = true)
+            return try {
+                val keys = (o["keys"] as JsonValue.Arr).items.map { TransactionKey.restore((it as JsonValue.Str).value) }
+                val rows = (o["rows"] as JsonValue.Arr).items.map { r ->
+                    (r as JsonValue.Str).value.split(' ').filter { it.isNotEmpty() }.associate { pair ->
+                        val (i, c) = pair.split(':')
+                        keys[i.toInt(36)] to c.toInt()
+                    }
+                }
+                SentGuard(rows, (o["sealed"] as? JsonValue.Bool)?.value == true)
+            } catch (_: RuntimeException) {
+                SentGuard(sealed = true)
+            }
+        }
 
         private fun encodeFigures(book: FigureBook): JsonValue = JsonValue.Arr(
             book.all().map { f ->
@@ -170,6 +229,7 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
                     is ChatValue.When -> { fields["kind"] = Json.str("when"); fields["text"] = Json.str(v.text) }
                 }
                 fields["entries"] = JsonValue.Arr(f.entries.map { Json.str(it.value) })
+                if (f.totalsOnly) fields["totals_only"] = JsonValue.Bool(true)
                 f.parts?.let { p -> fields["parts"] = JsonValue.Arr(p.map { Json.str(it.minorUnits.toString() + " " + it.currency) }) }
                 JsonValue.Obj(fields)
             },
@@ -205,10 +265,11 @@ class FigureBook(initial: Collection<ChatFigure> = emptyList(), names: Collectio
                     runCatching { Money(t[0].toLong(), t[1]) }.getOrNull()
                 }
                 val whole = parts?.takeIf { p -> p.size == entries.size && p.all { it != null } }?.map { it!! }
-                out += ChatFigure(ref, value, s("sent") ?: continue, entries, s("label").orEmpty(), whole)
+                val totalsOnly = (o["totals_only"] as? JsonValue.Bool)?.value == true
+                out += ChatFigure(ref, value, s("sent") ?: continue, entries, s("label").orEmpty(), whole, totalsOnly)
             }
             val next = (root?.get("next") as? JsonValue.Num)?.text?.toIntOrNull() ?: 1
-            return FigureBook(out, names, next)
+            return FigureBook(out, names, next, decodeGuard(root?.get("guard")))
         }
     }
 }

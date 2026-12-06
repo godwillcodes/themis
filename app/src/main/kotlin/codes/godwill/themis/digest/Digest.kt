@@ -149,6 +149,10 @@ interface DigestFeature {
 
     @Composable
     fun Page(onBack: () -> Unit)
+
+    /** The page opened straight on the AI keys (from the chat, for an owner with no key yet); [onBack] leaves it. */
+    @Composable
+    fun KeysPage(onBack: () -> Unit)
 }
 
 /** No digest: the offline build, previews and tests. Shows nothing. */
@@ -160,6 +164,9 @@ object NoDigest : DigestFeature {
 
     @Composable
     override fun Page(onBack: () -> Unit) = Unit
+
+    @Composable
+    override fun KeysPage(onBack: () -> Unit) = Unit
 }
 
 /** The build's digest; [NoDigest] unless the activity provides the connected one. */

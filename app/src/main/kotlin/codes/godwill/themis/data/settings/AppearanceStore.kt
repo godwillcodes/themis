@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.catch
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import codes.godwill.themis.ui.theme.Appearance
-import codes.godwill.themis.ui.theme.FontChoice
 import codes.godwill.themis.ui.theme.Skin
 import codes.godwill.themis.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -21,9 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
- * How the app looks: light or dark ("Follow my phone" by default), the skin, "Match my
- * wallpaper" and the typeface (FontChoice.Default until the owner picks another). Holds
- * nothing private. Kept in app storage, which backup and device transfer already exclude
+ * How the app looks: light or dark ("Follow my phone" by default), the skin and "Match my
+ * wallpaper". Holds nothing private. The app has one typeface; a typeface an earlier version
+ * saved ("appearance.font") is left in the file and never read. Kept in app storage, which backup and device transfer already exclude
  * (data_extraction_rules.xml excludes every domain), like every other setting.
  *
  * An unknown stored value (a setting from a newer version, say), a damaged file or an
@@ -39,7 +38,6 @@ class AppearanceStore(private val store: DataStore<Preferences>) {
             mode = prefs[MODE]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: ThemeMode.SYSTEM,
             skin = prefs[SKIN]?.let { v -> Skin.entries.firstOrNull { it.name == v } } ?: Skin.INK,
             matchWallpaper = prefs[WALLPAPER] ?: false,
-            font = prefs[FONT]?.let { v -> FontChoice.entries.firstOrNull { it.name == v } } ?: FontChoice.Default,
         )
     }
 
@@ -51,14 +49,11 @@ class AppearanceStore(private val store: DataStore<Preferences>) {
 
     suspend fun setMatchWallpaper(on: Boolean) { store.edit { it[WALLPAPER] = on } }
 
-    suspend fun setFont(font: FontChoice) { store.edit { it[FONT] = font.name } }
-
     companion object {
         const val FILE_NAME = "appearance"
         private val MODE = stringPreferencesKey("appearance.mode")
         private val SKIN = stringPreferencesKey("appearance.skin")
         private val WALLPAPER = booleanPreferencesKey("appearance.wallpaper")
-        private val FONT = stringPreferencesKey("appearance.font")
 
         @Volatile private var instance: AppearanceStore? = null
 

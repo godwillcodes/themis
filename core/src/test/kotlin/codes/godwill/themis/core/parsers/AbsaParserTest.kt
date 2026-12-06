@@ -1,5 +1,6 @@
 package codes.godwill.themis.core.parsers
 
+import codes.godwill.themis.core.testing.CpuTime
 import codes.godwill.themis.core.Classifier
 import codes.godwill.themis.core.Direction
 import codes.godwill.themis.core.EventKind
@@ -379,9 +380,8 @@ class AbsaParserTest {
             (1..400).joinToString(" ") { "KES$it" },
         )
         for (body in bodies) {
-            val started = System.nanoTime()
-            val outcome = parse(body)
-            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            // CPU time, so a busy machine cannot fail it; catastrophic backtracking would take seconds.
+            val (outcome, elapsedMs) = CpuTime.measure { parse(body) }
             assertIs<Outcome.Unknown>(outcome)
             assertTrue(elapsedMs < 100, "parsing took ${elapsedMs}ms")
         }

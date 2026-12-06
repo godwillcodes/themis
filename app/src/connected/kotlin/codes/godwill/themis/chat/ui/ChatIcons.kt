@@ -37,13 +37,8 @@ internal object ChatIcons {
         }
     }
 
-    /** A spark: the mark of an answer. */
-    val Spark: ImageVector by lazy {
-        filled("Spark") {
-            moveTo(12f, 2.5f); curveTo(12.6f, 7.6f, 16.4f, 11.4f, 21.5f, 12f); curveTo(16.4f, 12.6f, 12.6f, 16.4f, 12f, 21.5f)
-            curveTo(11.4f, 16.4f, 7.6f, 12.6f, 2.5f, 12f); curveTo(7.6f, 11.4f, 11.4f, 7.6f, 12f, 2.5f); close()
-        }
-    }
+    /** A spark: the mark of an answer. The same glyph as the shell's "Ask Themis" entry. */
+    val Spark: ImageVector get() = codes.godwill.themis.ui.theme.ThemisIcons.Spark
 
     /** Down chevron, for the model and key switch. */
     val Expand: ImageVector by lazy { icon("Expand") { moveTo(7f, 10f); lineTo(12f, 15f); lineTo(17f, 10f) } }

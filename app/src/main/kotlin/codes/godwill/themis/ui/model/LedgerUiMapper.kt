@@ -9,6 +9,7 @@ import codes.godwill.themis.core.engine.CurrencyTotals
 import codes.godwill.themis.core.engine.FigureLine
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEntry
+import codes.godwill.themis.core.engine.MatchBasis
 import codes.godwill.themis.core.engine.MonthTotals
 import codes.godwill.themis.core.engine.ReviewReason
 import codes.godwill.themis.core.engine.Treatment
@@ -233,6 +234,14 @@ object LedgerUiMapper {
                 )
             }
 
+        // Transfers paired on the bank's name alone, by the month the money arrived on Airtel Money.
+        val bankNameMatches = ledger.transfers.filter { it.matchedBy == MatchBasis.OWN_BANK_SENDER }.mapNotNull { t ->
+            val into = t.into?.let(byKey::get) ?: return@mapNotNull null
+            val date = TimeFormat.date(into.occurredAtMs)
+            if (YearMonth.from(date) != month) return@mapNotNull null
+            BankNameMatchUi(money(into.amount), date, listOfNotNull(t.out, t.into).map { it.value })
+        }.sortedByDescending { it.date }
+
         return MonthOverviewUi(
             summary = MonthSummaryUi(
                 month = month,
@@ -241,6 +250,7 @@ object LedgerUiMapper {
                 foreign = foreign.map { money(it.total) },
                 accounts = accounts,
                 amounts = amounts,
+                bankNameMatches = bankNameMatches,
             ),
             days = days,
             today = today,

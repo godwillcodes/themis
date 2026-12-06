@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.core.insights.FeeRoute
 import codes.godwill.themis.ui.components.AmountText
+import codes.godwill.themis.ui.components.ThemisCard
+import codes.godwill.themis.ui.theme.HeaderTreatment
 import codes.godwill.themis.ui.format.MoneyFormat
 import codes.godwill.themis.ui.format.SpokenMoney
 import codes.godwill.themis.ui.format.TimeFormat
@@ -73,24 +73,22 @@ fun UsefulCards(useful: UsefulUi, today: LocalDate, onOpenFigure: (String) -> Un
     }
 }
 
+/** A useful card in the skin's own material, as the insights' cards and the month's hero wear it. */
 @Composable
 private fun UsefulCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(Modifier.padding(Spacing.x2), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) { content() }
+    ThemisCard(modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.x1)) { content() }
     }
 }
 
+/** The card's question, set as the insights screen sets its sections; [trailing] a quiet note at the end. */
 @Composable
-private fun CardTitle(text: String, trailing: String? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun CardTitle(text: String, trailing: String? = null, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = if (Themis.look.header == HeaderTreatment.SHOUT) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
         trailing?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -152,11 +150,12 @@ fun UsefulPaceCard(pace: PaceUi, today: LocalDate, onOpenFigure: (String) -> Uni
  */
 @Composable
 private fun DayStrip(days: List<DayMark>, modifier: Modifier = Modifier) {
-    val spent = MaterialTheme.colorScheme.primary
+    // A day with money out is ink, as money out is everywhere in Themis; the accent marks today.
+    val spent = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
     val quiet = Themis.semantic.moneyIn.fg
     val quietFill = Themis.semantic.moneyIn.container
     val ahead = MaterialTheme.colorScheme.surfaceContainerHighest
-    val todayColor = MaterialTheme.colorScheme.onSurface
+    val todayColor = MaterialTheme.colorScheme.primary
     val unknownColor = MaterialTheme.colorScheme.outlineVariant
     val unknown = days.count { it == DayMark.UNKNOWN }
     val counts = intArrayOf(days.count { it == DayMark.SPENT }, days.count { it == DayMark.QUIET }, days.count { it == DayMark.AHEAD })
@@ -260,14 +259,25 @@ private fun DueRow(d: DueSoonUi, today: LocalDate, onOpenFigure: (String) -> Uni
             )
         }
         Spacer(Modifier.width(Spacing.x1_5))
+        // At large text the figure moves under the name, so the name keeps the row's width.
+        val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(whenText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (stacked) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    AmountText(d.usual, style = AmountStyles.Small)
+                    Spacer(Modifier.width(Spacing.x1))
+                    Text(stringResource(R.string.useful_coming_usual_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
-        Spacer(Modifier.width(Spacing.x1))
-        Column(horizontalAlignment = Alignment.End) {
-            AmountText(d.usual, style = AmountStyles.Small)
-            Text(stringResource(R.string.useful_coming_usual_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!stacked) {
+            Spacer(Modifier.width(Spacing.x1))
+            Column(horizontalAlignment = Alignment.End) {
+                AmountText(d.usual, style = AmountStyles.Small)
+                Text(stringResource(R.string.useful_coming_usual_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -294,7 +304,7 @@ fun UsefulFeeRoutesCard(fees: FeeRoutesUi, onOpenFigure: (String) -> Unit, modif
         val track = MaterialTheme.colorScheme.surfaceContainerHighest
         // A route that cost nothing has no bar to draw; the free sends get their own line below.
         fees.routes.filter { it.fees.minor > 0 }.forEach { r ->
-            val label = stringResource(routeLabel(r.route))
+            val label = stringResource(feeRouteLabel(r.route))
             val detail = stringResource(R.string.useful_route_detail, r.withFee, r.payments)
             Column(
                 Modifier
@@ -327,7 +337,8 @@ fun UsefulFeeRoutesCard(fees: FeeRoutesUi, onOpenFigure: (String) -> Unit, modif
     }
 }
 
-private fun routeLabel(route: FeeRoute): Int = when (route) {
+/** A way of moving money, as the fee routes card and its entries page name it. */
+internal fun feeRouteLabel(route: FeeRoute): Int = when (route) {
     FeeRoute.SEND_TO_MPESA -> R.string.useful_route_send_to_mpesa
     FeeRoute.SEND_ON_AIRTEL -> R.string.useful_route_send_on_airtel
     FeeRoute.PAY_VIA_MPESA -> R.string.useful_route_pay_via_mpesa

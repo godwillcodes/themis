@@ -30,6 +30,8 @@ class ThemisApplication : Application(), GraphOwner {
         // The build's digest at every start, not only when a screen opens: the connected build puts its
         // morning schedule back in place; the offline build removes what a connected build left, its schedule included.
         codes.godwill.themis.digest.FlavorDigest.feature(this)
+        // The same for the chat: the offline build deletes any conversations a connected build kept.
+        codes.godwill.themis.chat.FlavorChat.feature(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 ScanScheduler.now(this@ThemisApplication, ScanTrigger.APP_OPEN)

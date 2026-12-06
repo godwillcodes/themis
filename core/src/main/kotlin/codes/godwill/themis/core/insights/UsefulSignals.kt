@@ -24,7 +24,8 @@ data class DueSoon(val charge: RecurringCharge, val expected: LocalDate, val day
  * due date the provider printed.
  */
 data class ComingUp(val due: List<DueSoon>) : HasFigures {
-    override fun figures(): List<Figure> = due.flatMap { listOf(it.charge.typical, it.charge.latest) }
+    /** The occurrences too: the card opens them, so their rows must be loaded with the rest. */
+    override fun figures(): List<Figure> = due.flatMap { listOf(it.charge.typical, it.charge.latest, it.charge.occurrences) }
 
     override fun toString(): String = "ComingUp(${due.size})"
 

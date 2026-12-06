@@ -122,4 +122,11 @@ private class ConnectedDigestFeature(private val app: Application) : DigestFeatu
         val state by controller.state.collectAsStateWithLifecycle()
         DigestPage(state, controller, focus, onBack = { focus = PageFocus.DIGEST; onBack() })
     }
+
+    @Composable
+    override fun KeysPage(onBack: () -> Unit) {
+        val state by controller.state.collectAsStateWithLifecycle()
+        // Opened on the keys, so their back arrow leaves the page rather than showing the digest.
+        DigestPage(state, controller, PageFocus.KEYS, onBack = onBack)
+    }
 }

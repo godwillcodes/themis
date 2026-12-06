@@ -37,6 +37,8 @@ import codes.godwill.themis.ui.format.SpokenMoney
 import codes.godwill.themis.ui.model.EntryFigureUi
 import codes.godwill.themis.ui.model.EntryLineUi
 import codes.godwill.themis.ui.model.FigureTitle
+import codes.godwill.themis.ui.model.UsefulFigureKind
+import codes.godwill.themis.ui.screens.parts.feeRouteLabel
 import codes.godwill.themis.ui.model.InsightsUi
 import codes.godwill.themis.ui.theme.AmountStyles
 import codes.godwill.themis.ui.theme.Spacing
@@ -76,6 +78,11 @@ fun EntryListScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    is FigureTitle.Useful -> Text(
+                        usefulTitle(t),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 Spacer(Modifier.height(Spacing.x1_5))
                 AmountText(figure.total, style = AmountStyles.Hero, fitWidth = true)
@@ -88,6 +95,10 @@ fun EntryListScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                madeOf(figure)?.let { note ->
+                    Spacer(Modifier.height(Spacing.half))
+                    Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         if (figure.groups.all { it.lines.isEmpty() && it.missing == 0 }) {
@@ -136,3 +147,25 @@ private fun lineCaption(line: EntryLineUi): String? = listOfNotNull(
     line.shareBp.takeIf { it > 0 }?.let { stringResource(R.string.entries_share, PercentFormat.share(it)) },
     line.row.amount.takeIf { it != line.amount }?.let { stringResource(R.string.row_part_of, MoneyFormat.format(it)) },
 ).joinToString(" · ").ifEmpty { null }
+
+/** The title of a useful card's figure: "Since payday", "Netflix: the payments behind the guess". */
+/** What the card's own figure was, when the list adds up to more: "Usually KSh 1,000 a time; these add up to the figure above." */
+@Composable
+private fun madeOf(figure: EntryFigureUi): String? {
+    val shown = figure.cardFigure ?: return null
+    val kind = (figure.title as? FigureTitle.Useful)?.kind
+    val amount = MoneyFormat.format(shown)
+    return when (kind) {
+        UsefulFigureKind.CHARGED_TWICE -> stringResource(R.string.useful_entries_twice_made_of, amount)
+        else -> stringResource(R.string.useful_entries_usual_made_of, amount)
+    }
+}
+
+@Composable
+private fun usefulTitle(t: FigureTitle.Useful): String = when (t.kind) {
+    UsefulFigureKind.PACE_PAYDAY -> stringResource(R.string.useful_pace_title_payday)
+    UsefulFigureKind.PACE_MONTH -> stringResource(R.string.useful_pace_title_month)
+    UsefulFigureKind.COMING_UP -> stringResource(R.string.useful_entries_coming_up, t.name ?: stringResource(R.string.useful_coming_unnamed))
+    UsefulFigureKind.FEE_ROUTE -> stringResource(R.string.useful_entries_fees, t.route?.let { stringResource(feeRouteLabel(it)) } ?: stringResource(R.string.useful_fees_title))
+    UsefulFigureKind.CHARGED_TWICE -> t.name?.let { stringResource(R.string.useful_entries_twice, it) } ?: stringResource(R.string.useful_entries_twice_unnamed)
+}

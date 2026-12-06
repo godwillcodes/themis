@@ -1,6 +1,5 @@
 package codes.godwill.themis.ui.theme
 
-import androidx.annotation.FontRes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -19,54 +18,26 @@ import codes.godwill.themis.R
 /**
  * Tabular, lining figures: every digit the same width and sitting on the baseline, so columns of
  * amounts line up and a count-up does not jitter. CSS syntax, which Android's
- * Paint.setFontFeatureSettings accepts. Geist has no "lnum" feature because its only figures are
- * lining; asking for it there is harmless.
+ * Paint.setFontFeatureSettings accepts. Space Grotesk carries both features (and "zero", left
+ * off: a slashed zero reads as a code, not money).
  */
 const val NUMERIC_FEATURES = "\"tnum\", \"lnum\""
 
-/**
- * The bundled faces, all SIL OFL 1.1, shipped byte for byte from google/fonts (licences in
- * third_party/fonts, hashes pinned in scripts/audit.py). Bundled, never downloaded: the offline
- * build has no network, and a downloadable font would ask Google Play services for it.
- */
-enum class FontChoice(@FontRes val res: Int, val displayName: String) {
-    /** Vercel's Geist: crisp, technical, very 2026. Light on disk (169 KB). */
-    GEIST(R.font.geist, "Geist"),
-
-    /**
-     * Inter Tight: the closest free face to Neue Haas Grotesk Display (a commercial Monotype
-     * family that would need a paid embedding licence): neo-grotesque shapes with display-tight
-     * spacing. 582 KB.
-     */
-    INTER_TIGHT(R.font.inter_tight, "Inter Tight"),
-
-    /** Google Sans Flex: Material 3 Expressive's own face, with a roundness axis. 3.9 MB. */
-    GOOGLE_SANS_FLEX(R.font.google_sans_flex, "Google Sans Flex"),
-    ;
-
-    companion object {
-        /**
-         * The face the app ships with: one line to change once the owner has chosen. Geist is the
-         * recommendation (see README, Brand).
-         */
-        val Default = GEIST
-    }
-}
-
+/** The weights the app sets. Space Grotesk's wght axis runs from 300 to 700. */
 private val Weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
 
-/** The variable font as a family with each weight set on its wght axis. */
+/** A weight on the face's axis: anything above 700 is set at 700, anything below 300 at 300. */
+internal fun axisWeight(w: FontWeight): Int = w.weight.coerceIn(300, 700)
+
+/**
+ * The app's one face: Space Grotesk by Florian Karsten, SIL OFL 1.1, the variable file shipped
+ * byte for byte from google/fonts (licence in third_party/fonts/space-grotesk, hash pinned in
+ * scripts/audit.py). Bundled, never downloaded: the offline build has no network, and a
+ * downloadable font would ask Google Play services for it. Each weight is set on the wght axis.
+ */
 @OptIn(ExperimentalTextApi::class)
-fun FontChoice.family(): FontFamily = FontFamily(
-    Weights.map { w ->
-        val settings = if (this == FontChoice.GOOGLE_SANS_FLEX) {
-            // A touch of roundness: the expressive, friendly cut of the face.
-            FontVariation.Settings(FontVariation.weight(w.weight), FontVariation.Setting("ROND", 40f))
-        } else {
-            FontVariation.Settings(FontVariation.weight(w.weight))
-        }
-        Font(res, weight = w, variationSettings = settings)
-    },
+val ThemisFontFamily: FontFamily = FontFamily(
+    Weights.map { w -> Font(R.font.space_grotesk, weight = w, variationSettings = FontVariation.Settings(FontVariation.weight(axisWeight(w)))) },
 )
 
 private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
@@ -83,8 +54,8 @@ private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight, 
  * and headline sizes a step heavier and tighter, titles in semibold, so the hierarchy reads at a
  * glance on the outer screen. Figures are tabular everywhere: times, counts and dates line up too.
  */
-fun typographyFor(font: FontChoice): Typography {
-    val f = font.family()
+fun themisTypography(): Typography {
+    val f = ThemisFontFamily
     return Typography(
         displayLarge = style(f, 57, 60, FontWeight.SemiBold, -0.03),
         displayMedium = style(f, 45, 50, FontWeight.SemiBold, -0.025),
@@ -104,7 +75,7 @@ fun typographyFor(font: FontChoice): Typography {
     )
 }
 
-/** The amount styles for one face. Amounts are the most legible thing on any screen. */
+/** The amount styles. Amounts are the most legible thing on any screen. */
 @Immutable
 data class AmountTypography(
     /** The one number at the top of a screen: the month's money out, a transaction's amount. */
@@ -117,8 +88,8 @@ data class AmountTypography(
     val small: TextStyle,
 ) {
     companion object {
-        fun of(font: FontChoice): AmountTypography {
-            val f = font.family()
+        fun of(): AmountTypography {
+            val f = ThemisFontFamily
             return AmountTypography(
                 hero = style(f, 48, 54, FontWeight.SemiBold, -0.035),
                 figure = style(f, 24, 30, FontWeight.SemiBold, -0.015),
@@ -129,13 +100,13 @@ data class AmountTypography(
     }
 }
 
-/** The default face's type scale. */
-val ThemisTypography: Typography by lazy { typographyFor(FontChoice.Default) }
+/** The app's type scale. */
+val ThemisTypography: Typography by lazy { themisTypography() }
 
-/** The amount styles of the face in use, provided by ThemisTheme. */
-val LocalAmountTypography = staticCompositionLocalOf { AmountTypography.of(FontChoice.Default) }
+/** The amount styles, provided by ThemisTheme. */
+val LocalAmountTypography = staticCompositionLocalOf { AmountTypography.of() }
 
-/** The amount styles of the face in use. */
+/** The amount styles. */
 object AmountStyles {
     val Hero: TextStyle @Composable @ReadOnlyComposable get() = LocalAmountTypography.current.hero
     val Figure: TextStyle @Composable @ReadOnlyComposable get() = LocalAmountTypography.current.figure

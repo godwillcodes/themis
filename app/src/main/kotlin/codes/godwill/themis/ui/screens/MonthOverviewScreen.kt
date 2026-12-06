@@ -135,6 +135,11 @@ fun MonthOverviewScreen(
      */
     topContent: @Composable () -> Unit = {},
     /**
+     * Right under the month's summary, while nothing is filtered: the slot for the pace since
+     * payday (built elsewhere, shown only when it has something to say). Empty by default.
+     */
+    belowHero: @Composable () -> Unit = {},
+    /**
      * The account a balance card opened: the list keeps only its rows for the month, under a bar
      * that says so. Takes the place of [filter]; [onClearFilter] clears it too.
      */
@@ -142,6 +147,8 @@ fun MonthOverviewScreen(
     /** True once after a card tap: scroll the account's bar to the top, then call [onScrolledToAccount]. */
     scrollToAccount: Boolean = false,
     onScrolledToAccount: () -> Unit = {},
+    /** "Not a transfer" on a transfer paired on the bank's name, with the entry keys of its sides. */
+    onNotTransfer: (List<String>) -> Unit = {},
 ) {
     val days = if (account != null) state.onAccount(account) else state.filtered(filter)
     val now by rememberNow()
@@ -180,6 +187,10 @@ fun MonthOverviewScreen(
                 modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
             )
         }
+        // Only while nothing is filtered, so the account bar's place above stays as counted.
+        if (!filtering) {
+            item(key = "below-hero") { belowHero() }
+        }
         if (account != null) {
             item(key = "filter") { AccountFilterBar(account, days.sumOf { it.rows.size }, onClearFilter) }
         } else if (filter != null) {
@@ -192,7 +203,7 @@ fun MonthOverviewScreen(
         }
         if (!filtering) {
             item(key = "set-aside") {
-                MonthSetAsideCard(summary, onFigureClick, Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1))
+                MonthSetAsideCard(summary, onFigureClick, Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1), onNotTransfer = onNotTransfer)
             }
         }
         if (state.isEmpty) {

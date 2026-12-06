@@ -396,6 +396,31 @@ class PromptNotificationTest {
     }
 
     @Test
+    fun `a steady monthly send to one person offers rent first, from the history before it`() {
+        // A month ago: seen only now, long after it happened, so it is history and never asked about.
+        val monthAgo = LocalDateTime.of(2026, 1, 2, 13, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        h.provider.add("AirtelMoney", "TEST0000061. Ksh 15000 sent to JANE EXAMPLE 0700000061 on 02/01/26 at 1:00 PM. Fee: Ksh 0 Bal: Ksh 40000.", monthAgo)
+        h.clock.now += minute
+        sms("AirtelMoney", "TEST0000062. Ksh 15000 sent to JANE EXAMPLE 0700000061 on 01/02/26 at 1:00 PM. Fee: Ksh 0 Bal: Ksh 25000.")
+        scan()
+        assertEquals(1, later().posted, "only the new send is asked about")
+        val n = notifications().single()
+        assertEquals("KSh 15,000 to Jane Example", fact(n))
+        val first = shadowOf(n.actions.first().actionIntent).savedIntent.getStringExtra(PromptActionReceiver.EXTRA_CATEGORY)
+        assertEquals("home.rent", first, "the same amount to the same person a month apart leads with rent")
+    }
+
+    @Test
+    fun `without a month of history the same send is not called rent`() {
+        h.clock.now += minute
+        sms("AirtelMoney", "TEST0000062. Ksh 15000 sent to JANE EXAMPLE 0700000061 on 01/02/26 at 1:00 PM. Fee: Ksh 0 Bal: Ksh 25000.")
+        scan()
+        assertEquals(1, later().posted)
+        val categories = notifications().single().actions.map { shadowOf(it.actionIntent).savedIntent.getStringExtra(PromptActionReceiver.EXTRA_CATEGORY) }
+        assertFalse("home.rent" in categories, "no rhythm, no rent")
+    }
+
+    @Test
     fun `money out and money in with the same person read differently`() {
         h.clock.now += minute
         sms("AirtelMoney", airtelSend(2, 500, 1500))

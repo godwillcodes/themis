@@ -40,6 +40,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,9 +70,13 @@ import codes.godwill.themis.core.chat.AnswerPart
 import codes.godwill.themis.core.chat.ChatAnswer
 import codes.godwill.themis.core.chat.ChatExchange
 import codes.godwill.themis.core.chat.ChatFigure
+import codes.godwill.themis.core.chat.ChatHistory
+import codes.godwill.themis.core.chat.ChatValue
 import codes.godwill.themis.core.chat.StarterSeed
+import codes.godwill.themis.core.digest.DigestText
 import codes.godwill.themis.digest.DigestModel
 import codes.godwill.themis.ui.components.MorphingLoader
+import codes.godwill.themis.ui.theme.InlineFigure
 import codes.godwill.themis.ui.theme.NUMERIC_FEATURES
 import codes.godwill.themis.ui.theme.Skin
 import codes.godwill.themis.ui.theme.Spacing
@@ -78,12 +85,31 @@ import codes.godwill.themis.ui.theme.ThemisIcons
 
 // ---- The owner's question --------------------------------------------------------------------------------
 
-/** The owner's question: a bubble in the skin's hero colours, on the right. */
+/**
+ * The owner's question: a bubble in the skin's hero colours, on the right. Shown as it was sent
+ * ([ChatHistory.sendable]): each part taken out (a phone number, a code, an account ending) is a
+ * muted "removed" mark, so what the owner reads is what went.
+ */
 @Composable
 internal fun QuestionBubble(text: String) {
     val hero = Themis.tokens.hero
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 6.dp, bottomStart = 22.dp)
-    val spoken = stringResource(R.string.chat_you_asked, text)
+    val sent = remember(text) { ChatHistory.sendable(text) }
+    val removedWord = stringResource(R.string.chat_removed)
+    val shown = remember(sent, removedWord, hero) {
+        buildAnnotatedString {
+            val pieces = sent.split(DigestText.REMOVED)
+            pieces.forEachIndexed { i, piece ->
+                append(piece)
+                if (i < pieces.lastIndex) {
+                    withStyle(SpanStyle(color = hero.content.copy(alpha = 0.72f), background = hero.content.copy(alpha = 0.12f), fontStyle = FontStyle.Italic)) {
+                        append("\u2009" + removedWord + "\u2009")
+                    }
+                }
+            }
+        }
+    }
+    val spoken = stringResource(R.string.chat_you_asked, sent.replace(DigestText.REMOVED, removedWord))
     Row(Modifier.fillMaxWidth().padding(start = Spacing.x6), horizontalArrangement = Arrangement.End) {
         Box(
             Modifier
@@ -93,7 +119,7 @@ internal fun QuestionBubble(text: String) {
                 .padding(horizontal = Spacing.x2, vertical = Spacing.x1_5)
                 .semantics(mergeDescendants = true) { contentDescription = spoken },
         ) {
-            Text(text, style = MaterialTheme.typography.bodyLarge, color = hero.content, modifier = Modifier.clearAndSetSemantics {})
+            Text(shown, style = MaterialTheme.typography.bodyLarge, color = hero.content, modifier = Modifier.clearAndSetSemantics {})
         }
     }
 }
@@ -160,30 +186,41 @@ internal fun AnswerCard(
     }
 }
 
-/** One paragraph or list item. Figures sit on a soft pill in the accent colour, in tabular digits. */
+/**
+ * One paragraph or list item. Every figure is set in the text's own ink, semibold, in tabular
+ * digits, on a faint wash of that ink with an underline that says it opens ([InlineFigure]); a
+ * date is quieter (muted ink, a dotted underline, no wash). Never red: in Themis red is the brand,
+ * and money out is ink. A figure the app could not trace stays apart: italic, in a dashed outline.
+ */
 @Composable
 private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val dark = Themis.tokens.dark
-    val figureColor = scheme.primary
-    val figurePill = scheme.primary.copy(alpha = if (dark) 0.20f else 0.10f)
-    val hiddenPill = scheme.onSurfaceVariant.copy(alpha = 0.12f)
+    val t = Themis.tokens
+    val ink = scheme.onSurface
+    val muted = scheme.onSurfaceVariant
+    val wash = ink.copy(alpha = InlineFigure.washAlpha(t.skin, t.dark))
+    val underline = ink.copy(alpha = InlineFigure.UNDERLINE_ALPHA)
     val hiddenWord = stringResource(R.string.chat_untraced_chip)
-    val pills = ArrayList<Pill>()
+    val marks = ArrayList<Mark>()
     val text = buildAnnotatedString {
         for (part in block.parts) {
             when (part) {
                 is AnswerPart.Words -> append(part.text)
                 is AnswerPart.Figure -> {
                     val start = length
-                    val styles = TextLinkStyles(SpanStyle(color = figureColor, fontWeight = FontWeight.SemiBold, fontFeatureSettings = NUMERIC_FEATURES))
-                    withLink(LinkAnnotation.Clickable(part.figure.ref, styles) { onFigure(part.figure) }) { append(FigureText.shown(part.figure)) }
-                    pills += Pill(start, length, figurePill)
+                    val date = part.figure.value is ChatValue.When
+                    val style = if (date) {
+                        SpanStyle(color = muted, fontWeight = FontWeight.Medium, fontFeatureSettings = NUMERIC_FEATURES)
+                    } else {
+                        SpanStyle(color = ink, fontWeight = FontWeight.SemiBold, fontFeatureSettings = NUMERIC_FEATURES)
+                    }
+                    withLink(LinkAnnotation.Clickable(part.figure.ref, TextLinkStyles(style)) { onFigure(part.figure) }) { append(FigureText.shown(part.figure)) }
+                    marks += if (date) Mark(start, length, MarkKind.DATE, muted) else Mark(start, length, MarkKind.FIGURE, wash, underline)
                 }
                 AnswerPart.Untraced -> {
                     val start = length
-                    withStyle(SpanStyle(color = scheme.onSurfaceVariant, fontStyle = FontStyle.Italic)) { append(hiddenWord) }
-                    pills += Pill(start, length, hiddenPill)
+                    withStyle(SpanStyle(color = muted, fontStyle = FontStyle.Italic)) { append(hiddenWord) }
+                    marks += Mark(start, length, MarkKind.HIDDEN, muted.copy(alpha = 0.6f))
                 }
             }
         }
@@ -191,41 +228,65 @@ private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) 
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val density = LocalDensity.current
     val padX = with(density) { 4.dp.toPx() }
-    val radius = with(density) { 6.dp.toPx() }
+    val radius = with(density) { InlineFigure.corner(t.skin).toPx() }
     Row {
         if (block.bullet) {
-            Text("•", style = MaterialTheme.typography.bodyLarge, color = scheme.primary, modifier = Modifier.padding(end = Spacing.x1).clearAndSetSemantics {})
+            Text("•", style = MaterialTheme.typography.bodyLarge, color = muted, modifier = Modifier.padding(end = Spacing.x1).clearAndSetSemantics {})
         }
         Text(
             text,
             style = MaterialTheme.typography.bodyLarge,
-            color = scheme.onSurface,
+            color = ink,
             onTextLayout = { layout = it },
             modifier = Modifier.drawBehind {
                 val l = layout ?: return@drawBehind
-                for (p in pills) drawPill(l, p, padX, radius)
+                for (m in marks) drawMark(l, m, padX, radius)
             },
         )
     }
 }
 
-private class Pill(val start: Int, val end: Int, val color: Color)
+private enum class MarkKind { FIGURE, DATE, HIDDEN }
 
-/** A rounded highlight behind [p], one piece per line it runs over. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPill(l: TextLayoutResult, p: Pill, padX: Float, radius: Float) {
+/** What is drawn behind a run of text: a figure's wash and underline, a date's dotted line, or the hidden word's dashed outline. */
+private class Mark(val start: Int, val end: Int, val kind: MarkKind, val color: Color, val line: Color = color)
+
+/** [m] behind its run, one piece per line it runs over. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(l: TextLayoutResult, m: Mark, padX: Float, radius: Float) {
     val length = l.layoutInput.text.length
-    if (p.start >= p.end || p.end > length) return
-    val first = l.getLineForOffset(p.start)
-    val last = l.getLineForOffset(p.end - 1)
+    if (m.start >= m.end || m.end > length) return
+    val first = l.getLineForOffset(m.start)
+    val last = l.getLineForOffset(m.end - 1)
+    val hair = 1.dp.toPx()
     for (line in first..last) {
-        val s = maxOf(p.start, l.getLineStart(line))
-        val e = minOf(p.end, l.getLineEnd(line, visibleEnd = true))
+        val s = maxOf(m.start, l.getLineStart(line))
+        val e = minOf(m.end, l.getLineEnd(line, visibleEnd = true))
         if (s >= e) continue
-        val left = l.getBoundingBox(s).left - padX
-        val right = l.getBoundingBox(e - 1).right + padX
+        val left = l.getBoundingBox(s).left
+        val right = l.getBoundingBox(e - 1).right
         val top = l.getLineTop(line) + 1f
         val bottom = l.getLineBottom(line) - 1f
-        drawRoundRect(p.color, Offset(left, top), Size(right - left, bottom - top), CornerRadius(radius))
+        val baseline = l.getLineBaseline(line)
+        val r = CornerRadius(minOf(radius, (bottom - top) / 2f))
+        when (m.kind) {
+            MarkKind.FIGURE -> {
+                drawRoundRect(m.color, Offset(left - padX, top), Size(right - left + padX * 2, bottom - top), r)
+                // The underline: under the digits, inside the wash, so the figure reads as something to tap.
+                val y = minOf(baseline + 3 * hair, bottom - 2 * hair)
+                drawLine(m.line, Offset(left, y), Offset(right, y), strokeWidth = 1.5f * hair, cap = StrokeCap.Round)
+            }
+            MarkKind.DATE -> {
+                val y = minOf(baseline + 3 * hair, bottom - hair)
+                drawLine(
+                    m.color, Offset(left, y), Offset(right, y), strokeWidth = 1.5f * hair, cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(hair, 3 * hair)),
+                )
+            }
+            MarkKind.HIDDEN -> drawRoundRect(
+                m.color, Offset(left - padX, top), Size(right - left + padX * 2, bottom - top), r,
+                style = Stroke(hair, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * hair, 2 * hair))),
+            )
+        }
     }
 }
 

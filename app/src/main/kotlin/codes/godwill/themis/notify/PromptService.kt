@@ -72,7 +72,8 @@ class PromptService(
         val history = store.currentPromptHistory()
         val firstSeen = store.firstSeenLookup()
         val candidates = ledger.entries.filter { PromptRules.notifiable(it, seenAtMs(it, firstSeen), baseline) }
-        val plan = prompts(candidates, memory, history, now, firstSeen)
+        // Only new entries are asked about, but the rhythm rule (a send on the usual day, the rent hint) reads the whole history.
+        val plan = prompts(candidates, memory, history, now, firstSeen, context = ledger.entries)
         // The buttons offer only categories the data gives a reason for, never an invented one.
         val offered = CategoryCatalog.inEvidence(ledger.entries, memory, store.currentOwn())
         val quiet = settings()

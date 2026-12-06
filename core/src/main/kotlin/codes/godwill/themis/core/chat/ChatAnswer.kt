@@ -79,6 +79,56 @@ class ChatAnswer(val template: String, val blocks: List<AnswerBlock>, val untrac
             """(?i)\b(?:(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a few|several|hundred)[\s-]+)*(?:hundreds?|thousands?|millions?|billions?|laki|elfu|milioni)\b(?:[\s-]+(?:moja|mbili|tatu|nne|tano|sita|saba|nane|tisa|kumi))?""",
         )
 
+        private const val SW_UNIT = "moja|mbili|tatu|nne|tano|sita|saba|nane|tisa|kumi"
+        private const val SW_TENS = "ishirini|thelathini|arobaini|hamsini|sitini|sabini|themanini|tisini"
+        private const val SW_BIG = "mia|elfu|laki|milioni"
+
+        /**
+         * A number in Swahili, in either order ("mia tano", "elfu mbili", "mbili elfu"), joined by
+         * "na", with "shilingi" before it. "Mia" on its own is also a name, so it is a figure only
+         * beside another number word or after "shilingi".
+         */
+        private val SWAHILI = Regex(
+            """(?i)\b(?:shilingi\s+)?(?:(?:$SW_UNIT|$SW_TENS|$SW_BIG)(?:[\s-]+(?:na[\s-]+)?(?:$SW_UNIT|$SW_TENS|$SW_BIG))+""" +
+                """|shilingi\s+mia|$SW_UNIT|$SW_TENS|elfu|laki|milioni)\b""",
+        )
+
+        private const val ORDINALS = "fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|" +
+            "sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth|(?:twenty|thirty)[\\s-](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)"
+
+        /**
+         * A proportion or an amount in other words: "half", "a third", "three quarters", "a
+         * grand", "zero"; and an ordinal, which in an answer about money is a date ("the
+         * fifteenth"). "First", "second" and "third" are prose too ("the first time"), so they
+         * count only after "the" with nothing but punctuation, "of", "and" or "or" after them.
+         * "Half" after "first", "second", "last" or "other" is a part of a span ("the second half
+         * of the month"), and "a third party" is not a fraction; Swahili "nusu", "robo" and
+         * "sifuri" are, as is "one" closing a phrase ("seven hundred and one").
+         */
+        private val OTHER_WORDS = Regex(
+            """(?i)\b(?:(?:one|two|three|four|five|six|seven|eight|nine|ten)\s+and\s+a\s+half""" +
+                """|(?:a|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]+(?:third|quarter|$ORDINALS)s?(?![\s-]+part(?:y|ies)\b)""" +
+                """|halves|(?<!\b(?:first|second|last|other|latter|former)\s)half""" +
+                """|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|twenty|fifty|a\s+few|a\s+couple\s+of|several)\s+grand(?!\s+total)""" +
+                """|zero|nought|nusu|robo|sifuri|$ORDINALS)\b""" +
+                """|(?i)(?<=\bthe\s)(?:first|second|third)\b(?=\s*(?:[,.;:!?)]|$|of\b|and\b|or\b))""" +
+                // "One" after a number word ("seven hundred and one"): part of the phrase before it.
+                """|(?i)(?<=\b(?:hundred|thousand|million|billion|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[\s-]{1,3}(?:and[\s-]{1,3})?)one\b""",
+        )
+
+        /** A strict Roman numeral of two letters or more ("XII"), in capitals. */
+        private val ROMAN_TOKEN = Regex("""\b[IVXLCDM]{2,}\b""")
+        private val ROMAN = Regex("""M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})""")
+
+        /** Capital words that are also valid Roman numerals but mean something else in an answer. */
+        private val ROMAN_WORDS = setOf("CD", "DC", "CV", "XL", "MD", "MIX", "MI", "DI", "LI", "CC", "MC", "CI", "MM", "DL", "LD", "CL", "ID", "DIV", "MCC", "MDL")
+
+        private fun romanHits(s: String): Sequence<IntRange> =
+            ROMAN_TOKEN.findAll(s).filter { it.value !in ROMAN_WORDS && ROMAN.matches(it.value) }.map { it.range }
+
+        /** What may stand between two number words of one phrase ("hundred and fifty", "mia tano na hamsini"). */
+        private val JOIN = Regex("""(?i)[\s-]+(?:(?:and|na)[\s-]+)?""")
+
         /** A currency word standing just before a filled amount, which carries its own ("KSh {f3}"). */
         private val CURRENCY_BEFORE = Regex("""(?i)\b(?:k?shs?\.?|kes|ksh\.?)\s*$""")
 
@@ -89,12 +139,13 @@ class ChatAnswer(val template: String, val blocks: List<AnswerBlock>, val untrac
          * Checks [text] against [book] and splits it into blocks of words and figures:
          * - a reference the book holds becomes the figure, filled from the app's own numbers;
          * - a reference it does not hold, anything else in braces, a run of digits outside a
-         *   reference (other than inside a name a tool sent, [FigureBook.namesWithDigits]) and a
-         *   magnitude in words each become [AnswerPart.Untraced], counted in [ChatAnswer.untraced];
+         *   reference (other than inside a name a tool sent, [FigureBook.namesWithDigits]), a
+         *   number, magnitude, fraction or date in words (English or Swahili) and a Roman numeral
+         *   each become [AnswerPart.Untraced], counted in [ChatAnswer.untraced];
          * - markdown emphasis and headings are dropped; lines starting "- ", "* ", "• " or "1. "
          *   become list items; blank lines separate paragraphs.
          */
-        fun parse(text: String, book: FigureBook): ChatAnswer {
+        fun parse(text: String, book: FigureBook, totalsOnly: Boolean = false): ChatAnswer {
             val cut = if (text.length <= MAX_CHARS) text else text.take(MAX_CHARS).substringBeforeLast(' ') + "…"
             val clean = MARKUP.replace(cut.replace("\r\n", "\n"), "")
             val blocks = ArrayList<AnswerBlock>()
@@ -104,7 +155,7 @@ class ChatAnswer(val template: String, val blocks: List<AnswerBlock>, val untrac
                 val t = paragraph.toString().trim()
                 paragraph.clear()
                 if (t.isEmpty()) return
-                val (parts, n) = parts(t, book)
+                val (parts, n) = parts(t, book, totalsOnly)
                 untraced += n
                 blocks += AnswerBlock(parts, bullet)
             }
@@ -128,13 +179,14 @@ class ChatAnswer(val template: String, val blocks: List<AnswerBlock>, val untrac
         }
 
         /** The parts of one block, and how many of them are untraced. */
-        private fun parts(text: String, book: FigureBook): Pair<List<AnswerPart>, Int> {
+        private fun parts(text: String, book: FigureBook, totalsOnly: Boolean): Pair<List<AnswerPart>, Int> {
             val out = ArrayList<AnswerPart>()
             var untraced = 0
             var i = 0
             for (m in REFERENCE.findAll(text)) {
                 untraced += words(text.substring(i, m.range.first), book, out)
-                val figure = book[m.groupValues[1].ifEmpty { m.groupValues[2] }]
+                // A totals-only answer may use only figures made in totals only.
+                val figure = book[m.groupValues[1].ifEmpty { m.groupValues[2] }]?.takeIf { !totalsOnly || it.totalsOnly }
                 if (figure == null) {
                     out += AnswerPart.Untraced
                     untraced++
@@ -169,15 +221,27 @@ class ChatAnswer(val template: String, val blocks: List<AnswerBlock>, val untrac
                     from = at + name.length
                 }
             }
-            val hits = (BRACED.findAll(s) + DIGITS.findAll(s) + MAGNITUDE.findAll(s) + NUMBER_WORDS.findAll(s))
-                .map { it.range }
-                .filter { r -> protected.none { p -> r.first >= p.first && r.last <= p.last } }
-                .sortedWith(compareBy<IntRange> { it.first }.thenByDescending { it.last })
+            val marks = (BRACED.findAll(s) + DIGITS.findAll(s)).map { it.range to false }
+            val wordHits = (MAGNITUDE.findAll(s) + NUMBER_WORDS.findAll(s) + SWAHILI.findAll(s) + OTHER_WORDS.findAll(s)).map { it.range } + romanHits(s)
+            val hits = (marks + wordHits.map { it to true })
+                .filter { (r, _) -> protected.none { p -> r.first >= p.first && r.last <= p.last } }
+                .sortedWith(compareBy<Pair<IntRange, Boolean>> { it.first.first }.thenByDescending { it.first.last })
                 .toList()
+            // Overlapping hits are one; number words joined only by spaces, a hyphen, "and" or "na"
+            // are one phrase ("mbili elfu", "a hundred and fifty"), hidden whole.
+            val spans = ArrayList<Pair<IntRange, Boolean>>()
+            for ((r, word) in hits) {
+                val last = spans.lastOrNull()
+                when {
+                    last != null && r.first <= last.first.last -> spans[spans.size - 1] = (last.first.first..maxOf(last.first.last, r.last)) to (last.second && word)
+                    last != null && word && last.second && JOIN.matches(s.substring(last.first.last + 1, r.first)) ->
+                        spans[spans.size - 1] = (last.first.first..r.last) to true
+                    else -> spans += r to word
+                }
+            }
             var n = 0
             var i = 0
-            for (r in hits) {
-                if (r.first < i) continue
+            for ((r, _) in spans) {
                 if (r.first > i) out += AnswerPart.Words(s.substring(i, r.first))
                 out += AnswerPart.Untraced
                 n++

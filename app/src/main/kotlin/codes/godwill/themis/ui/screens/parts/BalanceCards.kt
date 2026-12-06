@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -155,6 +156,165 @@ fun AccountBalanceCards(
     val target = asking
     if (target != null && onSetBalance != null) {
         BalanceDialog(target, onDismiss = { asking = null }, onSave = { m -> asking = null; onSetBalance(target, m) })
+    }
+}
+
+/**
+ * Home's balances, sized for the first screenful: the combined total with its composition bar,
+ * then each account as a compact card (its provider mark, the balance, how far to trust it and
+ * when it last moved, and from a week of balances a small line of the last thirty days). Side by
+ * side; stacked at large font sizes, where two columns would squeeze the figures. Tapping a card
+ * opens [onOpen] for it: the full card ([AccountBalanceDetail]) in a sheet or the detail pane.
+ */
+@Composable
+fun CompactBalanceCards(model: BalancesUi, onOpen: (AccountUi) -> Unit, modifier: Modifier = Modifier) {
+    if (model.accounts.isEmpty()) return
+    val stacked = LocalDensity.current.fontScale >= 1.5f || model.accounts.size == 1
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.x1_5)) {
+        BalancesHeader(model.combined)
+        if (stacked) {
+            model.accounts.forEach { a -> CompactCard(a, model.nowMs, { onOpen(a.account) }, Modifier.fillMaxWidth()) }
+        } else {
+            EqualHeightRow(model.accounts.size, Spacing.x1_5) { i, m ->
+                val a = model.accounts[i]
+                CompactCard(a, model.nowMs, { onOpen(a.account) }, m)
+            }
+        }
+    }
+}
+
+/**
+ * One account in full, as home's compact card opens it: the detailed card (the month's opening
+ * and closing balances, the lines between them that add up, Update or Add my balance), then the
+ * way to the account's payments for the month. For a sheet on the outer screen or the detail pane
+ * on the inner one. Shows nothing when the account has gone from [model].
+ */
+@Composable
+fun AccountBalanceDetail(
+    model: BalancesUi,
+    account: AccountUi,
+    onShowPayments: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSetBalance: ((AccountUi, UiMoney) -> Unit)? = null,
+) {
+    val a = model.of(account) ?: return
+    var asking by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.x2)) {
+        BalanceCard(a, model.nowMs, onShowPayments, onSetBalance?.let { { _: AccountUi -> asking = true } }, Modifier.fillMaxWidth())
+        if (a.entries > 0) {
+            codes.godwill.themis.ui.components.ThemisButton(
+                stringResource(R.string.bal_sheet_payments),
+                onClick = onShowPayments,
+                modifier = Modifier.fillMaxWidth(),
+                emphasis = codes.godwill.themis.ui.components.ButtonEmphasis.TONAL,
+            )
+        }
+    }
+    if (asking && onSetBalance != null) {
+        BalanceDialog(account, onDismiss = { asking = false }, onSave = { m -> asking = false; onSetBalance(account, m) })
+    }
+}
+
+/** [AccountBalanceDetail] in a sheet in the skin's material, for the outer screen. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun AccountBalanceSheet(
+    model: BalancesUi,
+    account: AccountUi,
+    onShowPayments: () -> Unit,
+    onDismiss: () -> Unit,
+    onSetBalance: ((AccountUi, UiMoney) -> Unit)? = null,
+) {
+    val look = Themis.look
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = look.sheetCorner, topEnd = look.sheetCorner),
+        containerColor = look.sheet,
+    ) {
+        AccountBalanceDetail(
+            model, account, onShowPayments,
+            modifier = Modifier
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(start = Spacing.x2, end = Spacing.x2, bottom = Spacing.x3),
+            onSetBalance = onSetBalance,
+        )
+    }
+}
+
+/** A compact card: the account's identity and balance at a glance. The whole card is one button. */
+@Composable
+private fun CompactCard(a: AccountBalanceUi, nowMs: Long, onOpen: () -> Unit, modifier: Modifier) {
+    val t = Themis.tokens
+    val look = lookFor(a.account)
+    val shape = RoundedCornerShape(t.shapes.card)
+    val name = stringResource(a.account.label)
+    val trustText = trustLine(a, nowMs)
+    val spoken = if (a.amount != null) {
+        stringResource(R.string.bal_card_spoken, name, SpokenMoney.amount(a.amount), trustText)
+    } else {
+        stringResource(R.string.bal_card_unknown_spoken, name, unknownBody(a))
+    }
+    val askAbsa = a.amount == null && a.entries > 0 && a.account == AccountUi.ABSA
+    Box(
+        modifier
+            .clip(shape)
+            .background(look.fill)
+            .border(1.dp, look.border, shape)
+            .clickable(onClickLabel = stringResource(R.string.bal_compact_open, name), onClick = onOpen)
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val c = Offset(size.width * look.glowAt.x, size.height * look.glowAt.y)
+            drawCircle(Brush.radialGradient(listOf(look.glow, Color.Transparent), center = c, radius = size.maxDimension * 0.8f), radius = size.maxDimension, center = c)
+            if (t.skin == Skin.NOIR) {
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent), endY = size.height * 0.4f))
+            }
+            look.watermark?.let { w ->
+                val r = size.height * 0.5f
+                drawCircle(w, radius = r, center = Offset(size.width - r * 0.3f, r * 0.2f), style = Stroke(width = r * 0.2f))
+            }
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp).clearAndSetSemantics {}) {
+            // Mark and way in on one line, the name on its own below: the full name fits even on the
+            // inner screen's narrow pane, and cards side by side keep their lines level.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProviderMonogram(a.account, size = 22.dp, ring = Color.White.copy(alpha = if (a.account == AccountUi.AIRTEL_MONEY) 0.95f else 0f))
+                Spacer(Modifier.weight(1f))
+                Icon(ThemisIcons.ChevronRight, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.height(Spacing.x1))
+            Text(name, style = MaterialTheme.typography.labelLarge, color = look.content, maxLines = 2)
+            Spacer(Modifier.height(2.dp))
+            if (a.amount != null) {
+                val text = remember(a.amount) { amountText(a.amount) }
+                BasicText(
+                    text,
+                    style = AmountStyles.Hero.copy(color = look.content.copy(alpha = if (a.trust == BalanceTrust.STALE) 0.72f else 1f)),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 26.sp, stepSize = 1.sp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(stringResource(R.string.bal_compact_unknown), style = MaterialTheme.typography.titleMedium, color = look.content)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TrustGlyph(a.trust, look.accent, Modifier.size(10.dp))
+                Spacer(Modifier.width(6.dp))
+                val line = when {
+                    askAbsa -> stringResource(R.string.bal_compact_add)
+                    // The glyph already says how fresh; the card keeps to the age so it stays on one line.
+                    a.asOfMs != null -> agoText(a.asOfMs, nowMs).replaceFirstChar { it.uppercase() }
+                    else -> trustText
+                }
+                Text(line, style = MaterialTheme.typography.labelSmall, color = look.muted, maxLines = 2)
+            }
+            if (a.amount != null && a.hasTrend) {
+                Spacer(Modifier.height(Spacing.x1))
+                Sparkline(a.trend, look, Modifier.fillMaxWidth().height(22.dp))
+            }
+        }
     }
 }
 

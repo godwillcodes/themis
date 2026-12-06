@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.activity.compose.setContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import codes.godwill.themis.chat.ChatActions
 import codes.godwill.themis.chat.ChatController
@@ -176,5 +179,59 @@ class ChatShots {
         compose.shoot("chat/figure_outer_dark_font_2x", Device.OUTER, dark = true, fontScale = 2f) {
             Box(Modifier.fillMaxSize()) { FigureSheet(s.total, lines, onOpenEntry = { _: TransactionKey -> }, onDismiss = {}) }
         }
+    }
+
+    /** The chat as the shell shows it: behind "Ask Themis", in the shell, with the conversation above. */
+    private inner class ShellChat(private val state: ChatUiState) : codes.godwill.themis.chat.ChatFeature {
+        override val available = true
+
+        @Composable
+        override fun Page(onBack: (() -> Unit)?, onOpenEntry: (TransactionKey) -> Unit, onOpenKeys: () -> Unit) {
+            ChatScreen(state, Actions(data), onBack = onBack, onOpenEntry = onOpenEntry, onOpenKeys = onOpenKeys)
+        }
+    }
+
+    /** Home with the chat available; with [open], "Ask Themis" tapped. The whole screen is captured. */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    private fun shell(name: String, device: Device, open: Boolean, dark: Boolean = false, skin: Skin = Skin.INK) {
+        val chat = ShellChat(base(sample().conversation))
+        org.robolectric.RuntimeEnvironment.setQualifiers(device.qualifiers + (if (dark) "-night" else "-notnight") + "-xxhdpi")
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        controller.get().setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                codes.godwill.themis.ui.theme.LocalAppearance provides codes.godwill.themis.ui.theme.Appearance(
+                    mode = if (dark) codes.godwill.themis.ui.theme.ThemeMode.DARK else codes.godwill.themis.ui.theme.ThemeMode.LIGHT, skin = skin,
+                ),
+                codes.godwill.themis.ui.theme.LocalReducedMotion provides true,
+                codes.godwill.themis.ui.adaptive.LocalIgnoreWindowPosture provides true,
+                codes.godwill.themis.chat.LocalChat provides chat,
+            ) {
+                codes.godwill.themis.ui.theme.ThemisTheme {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        codes.godwill.themis.ui.ThemisAppContent(
+                            codes.godwill.themis.ui.preview.sampleAppState().copy(balances = codes.godwill.themis.ui.model.BalanceFixtures.week),
+                            codes.godwill.themis.ui.ThemisActions(),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        if (open) {
+            compose.onNodeWithContentDescription("Ask Themis").performClick()
+            compose.waitForIdle()
+        }
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/$name.png")
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun inTheShell() {
+        shell("chat/shell_home_outer_ink_light", Device.OUTER, open = false)
+        shell("chat/shell_home_outer_noir_dark", Device.OUTER, open = false, dark = true, skin = Skin.NOIR)
+        shell("chat/shell_home_inner_bold_light", Device.INNER, open = false, skin = Skin.BOLD)
+        shell("chat/shell_chat_outer_ink_light", Device.OUTER, open = true)
+        shell("chat/shell_chat_outer_noir_dark", Device.OUTER, open = true, dark = true, skin = Skin.NOIR)
+        shell("chat/shell_chat_inner_ink_light", Device.INNER, open = true)
+        shell("chat/shell_chat_inner_noir_dark", Device.INNER, open = true, dark = true, skin = Skin.NOIR)
     }
 }

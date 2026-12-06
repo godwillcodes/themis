@@ -187,7 +187,6 @@ class ThemisViewModel(
         onThemeMode: (codes.godwill.themis.ui.theme.ThemeMode) -> Unit = {},
         onSkin: (codes.godwill.themis.ui.theme.Skin) -> Unit = {},
         onMatchWallpaper: (Boolean) -> Unit = {},
-        onFont: (codes.godwill.themis.ui.theme.FontChoice) -> Unit = {},
     ) = ThemisActions(
         onAllowSms = onAllowSms,
         onOpenSettings = onOpenSettings,
@@ -200,6 +199,8 @@ class ThemisViewModel(
         onReviewAction = { item, action ->
             if (action == ReviewAction.SHOW_MESSAGE) showMessages(item.messageKeys) else launch { ReviewAnswers.answer(repository, item, action) }
         },
+        onNotTransfer = { keys -> launch { repository.markNotTransfers(keys.map(TransactionKey::restore)) } },
+        onUndoNotTransfer = { keys -> launch { repository.markTransfers(keys.map(TransactionKey::restore), null) } },
         onRequestCategory = { key -> ui.update { it.copy(pickerKey = key) } },
         onCategoryAnswer = { key, answer ->
             ui.update { it.copy(pickerKey = null) }
@@ -225,6 +226,7 @@ class ThemisViewModel(
             }
         },
         onDismissPicker = { ui.update { it.copy(pickerKey = null) } },
+        onShowEntry = { key -> ui.update { it.copy(shownKeys = (it.shownKeys - key + key).takeLast(SHOWN_KEYS)) } },
         onSaveAccounts = { absa, airtel ->
             ui.update { it.copy(editingAccounts = false) }
             launch { AccountAnswers.save(repository, absa, airtel) }
@@ -281,7 +283,6 @@ class ThemisViewModel(
             onThemeMode = onThemeMode,
             onSkin = onSkin,
             onMatchWallpaper = onMatchWallpaper,
-            onFont = onFont,
         ),
     )
 
@@ -398,6 +399,9 @@ class ThemisViewModel(
 
     companion object {
         private const val STOP_TIMEOUT_MS = 5_000L
+
+        /** How many entries opened from the chat keep their details loaded: enough to go back and forth. */
+        private const val SHOWN_KEYS = 8
 
         /** What the settings page says about an import. */
         fun restoreStatus(result: ImportResult): BackupStatusUi = when (result) {

@@ -106,6 +106,62 @@ class OwnerDecisionsTest {
         assertTrue(l.review.none { it.reason == ReviewReason.UNCONFIRMED_TRANSFER })
     }
 
+    /**
+     * The coordinator's decision on pairing by the bank's name: kept, shown under the month's
+     * "Set aside" with a note, and one tap on "Not a transfer" makes the debit spending and the
+     * receipt income (a friend's send from Absa looks the same as a top-up).
+     */
+    @Test
+    fun `a transfer paired on the bank's name is listed under Set aside, and Not a transfer makes it spending and income`() {
+        h.provider.add(
+            "AbsaBank",
+            "Dear Customer a Debit has been made for KES2,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries",
+            t0,
+        )
+        h.provider.add("AirtelMoney", "TEST0000046. You have received Ksh 2,000 from ABSA BANK KENYA on 01/02/26 1:06 PM. Bal: Ksh 2,000.", t0 + 360_000, t0 + 360_000)
+        scan()
+        assertTrue(ledger().entries.all { it.treatment == Treatment.TRANSFER })
+        val month = java.time.YearMonth.of(2026, 2)
+        val match = LedgerUiMapper.overview(ledger(), month, t0 + 3_600_000).summary.bankNameMatches.single()
+        assertEquals(2, match.keys.size)
+        assertEquals(200_000L, match.amount.minor)
+
+        runBlocking { h.repository.markNotTransfers(match.keys.map(TransactionKey::restore)) }
+        fun check(l: Ledger) {
+            assertEquals(Treatment.SPENDING, l.entries.single { it.account.name == "ABSA" }.treatment)
+            assertEquals(Treatment.INCOME, l.entries.single { it.account.name == "AIRTEL_MONEY" }.treatment)
+            assertEquals(emptyList(), l.transfers)
+            assertTrue(LedgerUiMapper.overview(l, month, t0 + 3_600_000).summary.bankNameMatches.isEmpty())
+        }
+        check(ledger())
+        scan()
+        check(ledger())
+    }
+
+    /** The snackbar's Undo takes both marks off: the engine pairs the two again, and the line is back under Set aside. */
+    @Test
+    fun `Undo after Not a transfer pairs the bank's-name match again`() {
+        h.provider.add(
+            "AbsaBank",
+            "Dear Customer a Debit has been made for KES2,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries",
+            t0,
+        )
+        h.provider.add("AirtelMoney", "TEST0000046. You have received Ksh 2,000 from ABSA BANK KENYA on 01/02/26 1:06 PM. Bal: Ksh 2,000.", t0 + 360_000, t0 + 360_000)
+        scan()
+        val month = java.time.YearMonth.of(2026, 2)
+        val keys = LedgerUiMapper.overview(ledger(), month, t0 + 3_600_000).summary.bankNameMatches.single().keys.map(TransactionKey::restore)
+        runBlocking { h.repository.markNotTransfers(keys) }
+        assertTrue(ledger().entries.none { it.treatment == Treatment.TRANSFER })
+        runBlocking { h.repository.markTransfers(keys, null) }
+        fun check(l: Ledger) {
+            assertTrue(l.entries.all { it.treatment == Treatment.TRANSFER })
+            assertEquals(1, LedgerUiMapper.overview(l, month, t0 + 3_600_000).summary.bankNameMatches.size)
+        }
+        check(ledger())
+        scan()
+        check(ledger())
+    }
+
     @Test
     fun `rejecting a refund link makes the engine choose the other debit, and confirming it removes the review`() {
         // Two card debits of the same amount, then one reversal: the engine guesses the latest debit.

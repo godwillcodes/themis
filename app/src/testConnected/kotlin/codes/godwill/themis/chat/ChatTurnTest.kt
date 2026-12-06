@@ -62,6 +62,18 @@ class ChatTurnTest {
         assertTrue(client.keys.all { it == key.value })
     }
 
+    @Test fun `a pasted message in the question, new or earlier, sends none of its numbers, codes or endings`() = runBlocking {
+        val pasted = "TEST0000001 Confirmed. KES 1,250.00 sent to JANE EXAMPLE 0700000001 from XX0000. What was this for?"
+        val earlier = codes.godwill.themis.core.chat.ChatExchange(pasted, DigestTestData.asOf - 1, answer = "A send to a person.")
+        val c = ChatConversation("c1", DigestTestData.asOf, listOf(earlier), FigureBook())
+        val client = ScriptedClient(ChatTestData.text("Looks like a send."))
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(c, pasted, ChatTestData.data())
+        val body = client.bodies.single()
+        for (bad in listOf("0700000001", "TEST0000001", "XX0000")) assertFalse(body.contains(bad), "the request held $bad")
+        assertTrue(body.contains("[removed]"))
+        assertTrue(body.contains("What was this for?"))
+    }
+
     @Test fun `totals only offers three tools, names nobody and refuses a listing even when asked for one`() = runBlocking {
         val client = ScriptedClient(ChatTestData.tools(*everyTool), ChatTestData.text("All done."))
         ChatTurn(client, DigestModel.HAIKU, DigestScope.TOTALS_ONLY, key).ask(conversation(), "Where did my money go?", ChatTestData.data())

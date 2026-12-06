@@ -1,5 +1,6 @@
 package codes.godwill.themis.core.parsers
 
+import codes.godwill.themis.core.testing.CpuTime
 import codes.godwill.themis.core.Direction
 import codes.godwill.themis.core.EventKind
 import codes.godwill.themis.core.EventStatus
@@ -150,9 +151,8 @@ class PesaLinkParserTest {
         )
         parse("warm up")
         for (body in inputs) {
-            val start = System.nanoTime()
-            val outcome = parse(body)
-            val elapsedMs = (System.nanoTime() - start) / 1_000_000
+            // CPU time, so a busy machine cannot fail it; catastrophic backtracking would take seconds.
+            val (outcome, elapsedMs) = CpuTime.measure { parse(body) }
             assertIs<Outcome.Unknown>(outcome)
             assertTrue(elapsedMs < 100, "took $elapsedMs ms")
         }

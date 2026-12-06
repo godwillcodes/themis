@@ -194,6 +194,8 @@ class DigestShots {
                     val state by c.state.collectAsStateWithLifecycle()
                     DigestPage(state, c, PageFocus.SUMMARIES, onBack = onBack)
                 }
+
+                @Composable override fun KeysPage(onBack: () -> Unit) = Unit
             }
             RuntimeEnvironment.setQualifiers("w791dp-h820dp-land" + (if (dark) "-night" else "-notnight") + "-xxhdpi")
             val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()

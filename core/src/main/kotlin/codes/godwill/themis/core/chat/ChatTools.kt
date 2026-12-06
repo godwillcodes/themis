@@ -76,7 +76,13 @@ enum class ChatTool(val id: String, val fullOnly: Boolean) {
  * In totals only ([DigestScope.TOTALS_ONLY]) the tools are those of [ChatTool.offered] and they
  * follow the digest's totals-only rules: amounts are sent rounded to ten shillings (the app still
  * shows them exact), no business or person is named, no single payment is listed, own category
- * names are not sent, and a total made only of payments to one person is withheld.
+ * names are not sent, and a total made only of payments to one person is withheld. No figure
+ * withheld can be worked out by adding or taking away the figures of the same result: a
+ * comparison whose change is one payment or one person's is withheld whole, and a withheld group
+ * is folded into "everything else" or takes the overall total with it ([groups], [compare]).
+ * Across calls the conversation's [SentGuard] holds it: a figure that, with any figures this
+ * conversation sent before in totals only, would tell one payment or one person's amount is
+ * withheld. Figures sent in different conversations are not checked against each other.
  */
 class ChatTools(private val data: ChatData, private val scope: DigestScope, private val book: FigureBook) {
     private val full = scope == DigestScope.FULL_DETAIL
@@ -252,14 +258,35 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
 
     private fun keys(f: Figure): List<TransactionKey> = f.lines.map { it.key }.distinct()
 
-    private fun amountRef(f: Figure, label: String): JsonValue.Obj =
-        book.json(book.add(ChatValue.Amount(f.total), f.lines.map { it.key }, label, rounded = !full, parts = f.lines.map { it.amount }))
+    /** An amount's reference, or in totals only [withheld] when, with what this chat sent before, it would tell one person ([SentGuard]). */
+    private fun amountRef(f: Figure, label: String): JsonValue.Obj {
+        if (!guarded(f.lines.map { it.key }.associateWith { 1 })) return withheld()
+        return book.json(book.add(ChatValue.Amount(f.total), f.lines.map { it.key }, label, rounded = !full, parts = f.lines.map { it.amount }, totalsOnly = !full))
+    }
 
-    private fun countRef(n: Int, keys: List<TransactionKey>, label: String): JsonValue.Obj =
-        book.json(book.add(ChatValue.Count(n), keys, label))
+    private fun countRef(n: Int, keys: List<TransactionKey>, label: String): JsonValue.Obj {
+        if (!guarded(keys.associateWith { 1 })) return withheld()
+        return book.json(book.add(ChatValue.Count(n), keys, label, totalsOnly = !full))
+    }
+
+    /** Whether a reference is one the model was given, not [withheld]. */
+    private fun sent(ref: JsonValue.Obj): Boolean = "ref" in ref.fields
+
+    /**
+     * Totals only: whether a figure made of [row] (a coefficient per entry) may go, given every
+     * figure this conversation sent in totals only. Always true in full detail.
+     */
+    private fun guarded(row: Map<TransactionKey, Int>): Boolean = full || book.guard.admits(row, ::who)
+
+    /** Who an entry is with, for [SentGuard]: one text for every payment with one person, a text of its own for any other entry. */
+    private fun who(k: TransactionKey): String {
+        val id = byKey[k]?.let(CounterpartyId::of)
+        if (id == null || id.kind != CounterpartyKind.PERSON) return "entry\u0000" + k.value
+        return "person\u0000" + minOf(id.value, id.unifiedWith(people - id).value)
+    }
 
     private fun whenRef(text: String, keys: List<TransactionKey>, label: String): JsonValue.Obj =
-        book.json(book.add(ChatValue.When(text), keys, label))
+        book.json(book.add(ChatValue.When(text), keys, label, totalsOnly = !full))
 
     /** Every person in the ledger, so one person printed with and without a number counts once. */
     private val people: List<CounterpartyId> by lazy {
@@ -271,18 +298,36 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
      * every one a payment with the same person. Such a total would tell one payment or one
      * person's amount, which totals only never shares.
      */
-    private fun onePerson(vararg figures: Figure): Boolean {
+    private fun onePerson(vararg figures: Figure): Boolean = onePersonKeys(figures.flatMap { f -> f.lines.map { it.key } })
+
+    /** [onePerson] over entry keys: true when [keys] are one payment, or are all payments with one person. */
+    private fun onePersonKeys(keys: Collection<TransactionKey>): Boolean {
         if (full) return false
-        val lines = figures.flatMap { it.lines }
-        if (lines.isEmpty()) return false
-        if (lines.map { it.key }.distinct().size == 1) return true
+        val distinct = keys.distinct()
+        if (distinct.isEmpty()) return false
+        if (distinct.size == 1) return true
         // Unified both ways round, then the smaller of the pair, so "name only" and "name and number" meet.
-        val ids = lines.map { line -> byKey[line.key]?.let(CounterpartyId::of)?.let { id -> minOf(id.value, id.unifiedWith(people - id).value) } }
+        val ids = distinct.map { k -> byKey[k]?.let(CounterpartyId::of)?.let { id -> minOf(id.value, id.unifiedWith(people - id).value) } }
         val first = ids.first() ?: return false
         return CounterpartyId(first).kind == CounterpartyKind.PERSON && ids.all { it == first }
     }
 
-    private fun withheld() = Json.obj("withheld" to Json.str("a single payment, or made only of payments with one person; not shared in totals-only mode"))
+    /**
+     * Totals only: true when the pair of totals [a] and [b] would tell one payment or one person's
+     * amount: either side on its own, or their difference. The difference is made of the entries
+     * in one side and not the other (the ones in both cancel), so two spans a day apart cannot
+     * show the one payment between them.
+     */
+    private fun pairReveals(a: Figure, b: Figure): Boolean {
+        if (full) return false
+        if (onePerson(a) || onePerson(b)) return true
+        val ka = keys(a).toSet()
+        val kb = keys(b).toSet()
+        return onePersonKeys((ka - kb) + (kb - ka))
+    }
+
+    private fun withheld(more: String = "") =
+        Json.obj("withheld" to Json.str("a single payment, or made only of payments with one person; not shared in totals-only mode$more"))
 
     // ---- Grouping -------------------------------------------------------------------------------
 
@@ -370,17 +415,29 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             "flow" to Json.str(flow.words),
         )
         if (!full) out["amounts"] = Json.str("rounded to the nearest ten shillings; the app shows the exact figure in place of each reference")
-        if (onePerson(all)) {
+        // Groups first: a withheld group can mean the overall total must be withheld too.
+        val grouped = if (by != GroupBy.NONE) groups(by, lines, all, top, label) else null
+        if (onePerson(all) || grouped?.hidesTotal == true) {
             out["total"] = withheld()
         } else {
             out["total"] = amountRef(all, label)
             out["count"] = countRef(lines.map { it.first.key }.distinct().size, keys(all), "payments in " + label)
         }
-        if (by != GroupBy.NONE) out["groups"] = groups(by, lines, all, top, label)
+        if (grouped != null) out["groups"] = grouped.json
         return JsonValue.Obj(out)
     }
 
-    private fun groups(by: GroupBy, lines: List<Pair<LedgerEntry, Money?>>, all: Figure, top: Int, label: String): JsonValue {
+    /** A total's groups as sent, and whether the overall total must be withheld so no withheld group can be worked out from it. */
+    private class Grouped(val json: JsonValue, val hidesTotal: Boolean)
+
+    /**
+     * The groups of a total. In totals only, a group that is one payment or one person is withheld
+     * and counted in "everything else" with the groups past the top, so the overall total less
+     * the groups shown never isolates it. When "everything else" is itself one payment or one
+     * person, it is withheld too, and so are the overall total and every share ([Grouped.hidesTotal]):
+     * the groups shown then add up to nothing that tells the withheld part.
+     */
+    private fun groups(by: GroupBy, lines: List<Pair<LedgerEntry, Money?>>, all: Figure, top: Int, label: String): Grouped {
         val grouped = LinkedHashMap<String, MutableList<Pair<LedgerEntry, Money?>>>()
         for (l in lines) grouped.getOrPut(groupKey(by, l.first)) { ArrayList() } += l
         var ordered = grouped.entries.map { it.key to figure(it.value) }
@@ -391,29 +448,35 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         }
         val shown = ordered.take(top)
         val rest = ordered.drop(top)
+        val withheldShown = shown.filter { onePerson(it.second) }
+        val elseFigure = Figure.of(currency, (rest + withheldShown).flatMap { it.second.lines })
+        val elseGroups = rest.size + withheldShown.size
+        val hidesTotal = elseGroups > 0 && onePerson(elseFigure)
         val items = ArrayList<JsonValue>()
         for ((key, f) in shown) {
             val name = key.substringBefore('\u0000')
             book.noteName(name)
             if (onePerson(f)) {
-                items += Json.obj("name" to Json.str(name), "total" to withheld())
+                items += Json.obj("name" to Json.str(name), "total" to withheld(if (hidesTotal) "" else "; counted in everything else"))
                 continue
             }
+            val total = amountRef(f, "$name, $label")
             val fields = linkedMapOf<String, JsonValue>(
                 "name" to Json.str(name),
-                "total" to amountRef(f, "$name, $label"),
+                "total" to total,
                 "count" to countRef(keys(f).size, keys(f), "payments: $name, $label"),
             )
-            if (all.total.minorUnits > 0) fields["share"] = book.json(book.add(ChatValue.Share(shareBp(f.total.minorUnits, all.total.minorUnits)), keys(f), "share: $name, $label"))
+            if (!hidesTotal && sent(total) && all.total.minorUnits > 0) {
+                fields["share"] = book.json(book.add(ChatValue.Share(shareBp(f.total.minorUnits, all.total.minorUnits)), keys(f), "share: $name, $label", totalsOnly = !full))
+            }
             items += JsonValue.Obj(fields)
         }
-        if (rest.isNotEmpty()) {
-            val f = Figure.of(currency, rest.flatMap { it.second.lines })
-            val restItem = linkedMapOf<String, JsonValue>("name" to Json.str("everything else"), "groups" to countRef(rest.size, emptyList(), "other groups, $label"))
-            if (!onePerson(f)) restItem["total"] = amountRef(f, "everything else, $label")
+        if (elseGroups > 0) {
+            val restItem = linkedMapOf<String, JsonValue>("name" to Json.str("everything else"), "groups" to countRef(elseGroups, emptyList(), "other groups, $label"))
+            if (!hidesTotal) restItem["total"] = amountRef(elseFigure, "everything else, $label")
             items += JsonValue.Obj(restItem)
         }
-        return JsonValue.Arr(items)
+        return Grouped(JsonValue.Arr(items), hidesTotal)
     }
 
     private fun compare(args: Map<String, JsonValue>): JsonValue.Obj {
@@ -432,39 +495,65 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             "flow" to Json.str(flow.words),
         )
         if (!full) out["amounts"] = Json.str("rounded to the nearest ten shillings; the app shows the exact figure in place of each reference")
-        out["total"] = pair("total", figure(la), figure(lb), flowLabel(flow), pa, pb)
+        val ta = figure(la)
+        val tb = figure(lb)
+        var groups: JsonValue? = null
+        // In totals only, the overall pair less the groups sent must not tell a withheld part either.
+        var hideTotal = false
         if (by != GroupBy.NONE) {
             val ga = la.groupBy { groupKey(by, it.first) }
             val gb = lb.groupBy { groupKey(by, it.first) }
             val keys = (ga.keys + gb.keys).sortedWith(
                 compareByDescending<String> { k -> maxOf(figure(ga[k].orEmpty()).total.minorUnits, figure(gb[k].orEmpty()).total.minorUnits) }.thenBy { it },
             )
-            keys.take(top).forEach { book.noteName(it.substringBefore('\u0000')) }
-            out["groups"] = JsonValue.Arr(keys.take(top).map { k -> pair(k.substringBefore('\u0000'), figure(ga[k].orEmpty()), figure(gb[k].orEmpty()), flowLabel(flow), pa, pb) })
+            val listed = keys.take(top)
+            listed.forEach { book.noteName(it.substringBefore('\u0000')) }
+            val sides = listed.associateWith { k -> figure(ga[k].orEmpty()) to figure(gb[k].orEmpty()) }
+            val sent = listed.filter { k -> sides.getValue(k).let { (a, b) -> !pairReveals(a, b) } }.toSet()
+            val unsent = keys.filter { it !in sent }
+            val hiddenA = Figure.of(currency, unsent.flatMap { k -> figure(ga[k].orEmpty()).lines })
+            val hiddenB = Figure.of(currency, unsent.flatMap { k -> figure(gb[k].orEmpty()).lines })
+            hideTotal = pairReveals(hiddenA, hiddenB)
+            groups = JsonValue.Arr(listed.map { k -> sides.getValue(k).let { (a, b) -> pair(k.substringBefore('\u0000'), a, b, flowLabel(flow), pa, pb) } })
             if (keys.size > top) out["more_groups"] = countRef(keys.size - top, emptyList(), "groups not listed")
         }
+        out["total"] = if (hideTotal) Json.obj("name" to Json.str("total"), "totals" to withheld()) else pair("total", ta, tb, flowLabel(flow), pa, pb)
+        if (groups != null) out["groups"] = groups
         return JsonValue.Obj(out)
     }
 
     /** One line of a comparison: both totals and the change, sent as a size with the direction in words. */
     private fun pair(name: String, fa: Figure, fb: Figure, flowLabel: String, pa: String, pb: String): JsonValue.Obj {
-        // Each side on its own: one side made of one person's payments would show through the change.
-        if (onePerson(fa) || onePerson(fb)) return Json.obj("name" to Json.str(name), "totals" to withheld())
+        // Each side on its own, and the entries that make the change: any of them being one payment
+        // or one person's would show through (in totals only).
+        if (pairReveals(fa, fb)) return Json.obj("name" to Json.str(name), "totals" to withheld())
         val change = fa.total - fb.total
         val direction = when {
             change.minorUnits > 0 -> "up"
             change.minorUnits < 0 -> "down"
             else -> "same"
         }
+        val inPeriod = amountRef(fa, "$name, $flowLabel, $pa")
+        val inCompared = amountRef(fb, "$name, $flowLabel, $pb")
         val fields = linkedMapOf<String, JsonValue>(
             "name" to Json.str(name),
-            "in_period" to amountRef(fa, "$name, $flowLabel, $pa"),
-            "in_compared" to amountRef(fb, "$name, $flowLabel, $pb"),
+            "in_period" to inPeriod,
+            "in_compared" to inCompared,
             "direction" to Json.str(direction),
         )
-        if (direction != "same") {
+        // A change goes only beside both its sides: with one withheld it would stand in for it.
+        if (!sent(inPeriod) || !sent(inCompared)) {
+            if (direction != "same") fields["change"] = withheld()
+        } else if (direction != "same") {
             val both = (keys(fa) + keys(fb)).distinct().sortedBy { byKey[it]?.occurredAtMs ?: 0L }
-            fields["change"] = book.json(book.add(ChatValue.Amount(change, unsigned = true), both, "change: $name, $flowLabel", rounded = !full))
+            val row = HashMap<TransactionKey, Int>()
+            for (k in keys(fa)) row[k] = (row[k] ?: 0) + 1
+            for (k in keys(fb)) row[k] = (row[k] ?: 0) - 1
+            fields["change"] = if (guarded(row)) {
+                book.json(book.add(ChatValue.Amount(change, unsigned = true), both, "change: $name, $flowLabel", rounded = !full, totalsOnly = !full))
+            } else {
+                withheld()
+            }
         }
         return JsonValue.Obj(fields)
     }
@@ -517,7 +606,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         val c = cat(e)
         val fields = linkedMapOf<String, JsonValue>(
             "when" to whenRef(dateText(d) + ", " + time, listOf(e.key), "when"),
-            "amount" to book.json(book.add(ChatValue.Amount(amount), listOf(e.key), (name ?: "payment") + ", " + dateText(d), parts = listOf(amount))),
+            "amount" to book.json(book.add(ChatValue.Amount(amount), listOf(e.key), (name ?: "payment") + ", " + dateText(d), parts = listOf(amount), totalsOnly = !full)),
             "direction" to Json.str(if (e.kind in INFLOW_KINDS) "in" else "out"),
             "counts_as" to Json.str(treatmentWords(e.treatment)),
             "with" to Json.str(name ?: NO_NAME),
@@ -525,7 +614,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             "account" to Json.str(accountName(e.account)),
         )
         e.fee?.takeIf { it.minorUnits > 0 && it.currency == currency }?.let {
-            fields["fee"] = book.json(book.add(ChatValue.Amount(it), listOf(e.key), "fee, " + dateText(d), parts = listOf(it)))
+            fields["fee"] = book.json(book.add(ChatValue.Amount(it), listOf(e.key), "fee, " + dateText(d), parts = listOf(it), totalsOnly = !full))
         }
         data.detail.notes[e.key]?.let { DigestText.scrub(it, DigestText.NOTE_CHARS) }?.let { fields["your_note"] = Json.str(it) }
         data.detail.labels[e.key]?.mapNotNull { DigestText.scrub(it, DigestText.LABEL_CHARS) }?.takeIf { it.isNotEmpty() }?.let { l ->
@@ -553,8 +642,8 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                         RecurringStatus.STOPPED -> "seems to have stopped"
                     },
                 ),
-                "typical" to book.json(book.add(ChatValue.Amount(c.typical.total), keys(c.typical), "typical payment, $name")),
-                "latest" to book.json(book.add(ChatValue.Amount(c.latest.total), keys(c.latest), "latest payment, $name")),
+                "typical" to book.json(book.add(ChatValue.Amount(c.typical.total), keys(c.typical), "typical payment, $name", totalsOnly = !full)),
+                "latest" to book.json(book.add(ChatValue.Amount(c.latest.total), keys(c.latest), "latest payment, $name", totalsOnly = !full)),
                 "times_seen" to countRef(occurrences.size, occurrences, "payments to $name"),
                 "last_paid" to whenRef(dateText(c.lastDate), keys(c.latest), "last paid"),
                 "next_expected" to whenRef(dateText(c.nextExpected), emptyList(), "next expected"),
@@ -578,14 +667,14 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             val byMonth = list.groupBy { YearMonth.from(DigestPeriod.dateOf(it.occurredAtMs)) }.toSortedMap().entries.toList().takeLast(months)
             Json.obj(
                 "account" to Json.str(name),
-                "latest" to book.json(book.add(ChatValue.Amount(latest.balanceAfter!!), listOf(latest.key), "$name balance")),
+                "latest" to book.json(book.add(ChatValue.Amount(latest.balanceAfter!!), listOf(latest.key), "$name balance", totalsOnly = !full)),
                 "as_of" to whenRef(dateText(DigestPeriod.dateOf(latest.occurredAtMs)), listOf(latest.key), "$name balance date"),
                 "month_ends" to JsonValue.Arr(
                     byMonth.map { (m, l) ->
                         val last = l.last()
                         Json.obj(
                             "month" to Json.str(monthText(m)),
-                            "last_balance" to book.json(book.add(ChatValue.Amount(last.balanceAfter!!), listOf(last.key), "$name balance, ${monthText(m)}")),
+                            "last_balance" to book.json(book.add(ChatValue.Amount(last.balanceAfter!!), listOf(last.key), "$name balance, ${monthText(m)}", totalsOnly = !full)),
                         )
                     },
                 ),

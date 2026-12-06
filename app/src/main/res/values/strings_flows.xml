@@ -182,8 +182,6 @@
     <string name="settings_pick_section_title">Pick a setting</string>
     <string name="settings_pick_section_body">Choose anything on the left and it opens here.</string>
     <string name="settings_index_appearance">%1$s, %2$s</string>
-    <string name="settings_font_label">Typeface</string>
-    <string name="settings_font_sample">KSh 1,250</string>
     <string name="settings_cancel">Cancel</string>
 
     <string name="settings_section_notifications">Notifications</string>

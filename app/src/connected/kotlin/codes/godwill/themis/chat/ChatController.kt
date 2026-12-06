@@ -7,6 +7,7 @@ import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatData
 import codes.godwill.themis.core.chat.ChatExchange
 import codes.godwill.themis.core.chat.ChatFigure
+import codes.godwill.themis.core.chat.ChatHistory
 import codes.godwill.themis.core.chat.ChatStarters
 import codes.godwill.themis.core.chat.ChatTool
 import codes.godwill.themis.core.chat.FigureBook
@@ -201,25 +202,28 @@ class ChatController(
         answer(last.question, replacingFailed = true)
     }
 
-    private fun answer(q: String, replacingFailed: Boolean) {
+    private fun answer(typed: String, replacingFailed: Boolean) {
         val s = mutable.value
         if (!s.consented) return
+        // The question as it is sent: what a pasted message holds of numbers, codes and endings is
+        // taken out first. It is kept and shown this way, so the bubble is what went.
+        val q = ChatHistory.sendable(typed)
         val base = s.open ?: ChatConversation(newId(), clock(), emptyList(), FigureBook())
         val conversation = if (replacingFailed) ChatConversation(base.id, base.createdAtMs, base.exchanges.dropLast(1), base.book) else base
         mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList())) }
-        val model = s.model
-        val detail = s.scope
         val started = generation
         work = scope.launch {
             val askedAt = clock()
-            val result = try {
-                run(conversation, q, model, detail, s.keys.activeId)
+            val asked = try {
+                run(conversation, q, Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), s.model, s.scope), s.keys.activeId)
             } catch (cancelled: CancellationException) {
                 // Stopped: nothing is kept, and the question goes back to the composer.
-                mutable.update { it.copy(pending = null, returnedDraft = q, draftVersion = it.draftVersion + 1) }
+                mutable.update { it.copy(pending = null, returnedDraft = typed, draftVersion = it.draftVersion + 1) }
                 throw cancelled
             }
-            val totalsOnly = detail == DigestScope.TOTALS_ONLY
+            val result = asked.result
+            val model = asked.model
+            val totalsOnly = asked.scope == DigestScope.TOTALS_ONLY
             val exchange = when (result) {
                 is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
                 is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
@@ -261,29 +265,47 @@ class ChatController(
         }
     }
 
-    /** Reads the key and the data, then asks. Every failure is a [TurnResult.Failed]; only cancellation escapes. */
-    private suspend fun run(conversation: ChatConversation, q: String, model: DigestModel, detail: DigestScope, keyId: String?): TurnResult {
-        if (keyId == null) return TurnResult.Failed(ChatProblem.NO_KEY, null, 0)
+    /** How a question went, and the model and detail it was asked with. */
+    private class Asked(val result: TurnResult, val model: DigestModel, val scope: DigestScope)
+
+    /**
+     * Reads the key and the data, then the model and the detail as they are set now (they can
+     * change in Settings after the page was opened), then asks. Every failure is a
+     * [TurnResult.Failed] with [before]'s model and detail; only cancellation escapes.
+     */
+    private suspend fun run(conversation: ChatConversation, q: String, before: Asked, keyId: String?): Asked {
+        fun failed(p: ChatProblem) = Asked(TurnResult.Failed(p, null, 0), before.model, before.scope)
+        if (keyId == null) return failed(ChatProblem.NO_KEY)
         val key: ApiKey = try {
             withContext(io) { keys.read(keyId) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: ApiKeyUnavailable) {
-            return TurnResult.Failed(ChatProblem.KEY_UNREADABLE, null, 0)
+            return failed(ChatProblem.KEY_UNREADABLE)
         } catch (_: ApiKeyBusy) {
-            return TurnResult.Failed(ChatProblem.KEY_BUSY, null, 0)
+            return failed(ChatProblem.KEY_BUSY)
         } catch (_: Exception) {
-            return TurnResult.Failed(ChatProblem.KEY_BUSY, null, 0)
-        } ?: return TurnResult.Failed(ChatProblem.NO_KEY, null, 0)
+            return failed(ChatProblem.KEY_BUSY)
+        } ?: return failed(ChatProblem.NO_KEY)
         val fresh = try {
             withContext(io) { source(clock()) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
-        } ?: return TurnResult.Failed(ChatProblem.NO_DATA, null, 0)
+        } ?: return failed(ChatProblem.NO_DATA)
         data = fresh
-        return try {
+        // Read now, not at refresh: a switch to totals only made since then must hold for this question.
+        // If they cannot be read, totals only is the safe choice.
+        val (model, detail) = try {
+            withContext(io) { ai.model to ai.scope }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            before.model to DigestScope.TOTALS_ONLY
+        }
+        mutable.update { it.copy(model = model, scope = detail) }
+        val result = try {
             ChatTurn(client, model, detail, key).ask(conversation, q, fresh) { tool ->
                 mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(steps = p.steps + tool)) } ?: s }
             }
@@ -294,6 +316,7 @@ class ChatController(
         } catch (_: StackOverflowError) {
             TurnResult.Failed(ChatProblem.BAD_RESPONSE, null, 0)
         }
+        return Asked(result, model, detail)
     }
 
     /** Stops the question being answered. A request already on its way may still be billed. */
@@ -361,7 +384,7 @@ class ChatController(
     }
 
     /** The answer of [exchange], checked and filled from the conversation's figures. */
-    override fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer? = exchange.answer?.let { ChatAnswer.parse(it, conversation.book) }
+    override fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer? = exchange.answer?.let { ChatAnswer.parse(it, conversation.book, exchange.totalsOnly) }
 
     /** The payments behind [figure], newest first, from the data the tools last ran on. */
     override fun entriesOf(figure: ChatFigure): List<EntryLine> = linesOf(figure, data)

@@ -201,7 +201,8 @@ class ChatControllerTest {
         val client = ScriptedClient(ChatTestData.text("You sent the most to JANE EXAMPLE."))
         val c = controller(client)
         c.send("Who did I send the most to? My number is 0700000001.")
-        assertTrue(client.bodies.single().contains("0700000001"), "the question goes as typed; the consent says so")
+        assertFalse(client.bodies.single().contains("0700000001"), "a number in the question is taken out before it goes")
+        assertEquals("Who did I send the most to? My number is [removed].", c.state.value.open!!.exchanges.single().question, "kept and shown as sent")
         ai.scope = codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY
         c.refresh()
         c.send("And last month?")
@@ -214,6 +215,20 @@ class ChatControllerTest {
         c.refresh()
         c.send("And the month before?")
         assertTrue(client.bodies.last().contains("JANE EXAMPLE"))
+    }
+
+    @Test fun `a switch to totals only made after the page opened holds for the next question`() {
+        preferences.consented = true
+        val client = ScriptedClient(ChatTestData.text("All done."))
+        val c = controller(client)
+        assertEquals(codes.godwill.themis.core.digest.DigestScope.FULL_DETAIL, c.state.value.scope)
+        // Changed in Settings with the chat already open: no refresh.
+        ai.scope = codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY
+        c.send("Where did my money go?")
+        val body = client.bodies.single()
+        assertTrue(body.contains("The owner chose totals only"), "the totals-only system text is sent")
+        assertFalse(body.contains("\"list_transactions\""), "a full-detail tool was offered")
+        assertTrue(c.state.value.open!!.exchanges.single().totalsOnly)
     }
 
     @Test fun `Stop pressed while the answer is being saved still shows it, and the page is not stuck`() {

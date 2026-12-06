@@ -52,6 +52,8 @@ import codes.godwill.themis.ui.theme.MotionToken
 import codes.godwill.themis.ui.theme.Skin
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
+import codes.godwill.themis.ui.theme.ThemisIcons
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import codes.godwill.themis.ui.theme.themisSpec
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -62,6 +64,8 @@ import dev.chrisbanes.haze.hazeChild
  * The outer screen's navigation: a floating pill of frosted glass over the content (Haze blur,
  * Android 12+). The selected tab grows to show its name on a brand-red pill; the others are
  * icons alone, each still a 48 dp target with its name for TalkBack. A tick of haptics on change.
+ * With [onAsk] (the connected build's chat), "Ask Themis" floats beside it as its own round
+ * button in the skin's hero colours: always one thumb away, never mistaken for a tab.
  */
 @Composable
 internal fun FloatingNavBar(
@@ -70,6 +74,8 @@ internal fun FloatingNavBar(
     onTab: (AppTab) -> Unit,
     haze: HazeState?,
     modifier: Modifier = Modifier,
+    onAsk: (() -> Unit)? = null,
+    asking: Boolean = false,
 ) {
     val t = Themis.tokens
     val shape = RoundedCornerShape(t.shapes.bar)
@@ -83,7 +89,12 @@ internal fun FloatingNavBar(
     Row(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(bottom = Spacing.x2)
+            .padding(bottom = Spacing.x2),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+    Row(
+        Modifier
             .shadow(if (t.skin == Skin.NOIR) 0.dp else 10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
             .clip(shape)
             .then(glassModifier)
@@ -94,11 +105,47 @@ internal fun FloatingNavBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AppTab.entries.forEach { item ->
-            BarItem(item, selected = item == tab, reviewCount = reviewCount) {
+            BarItem(item, selected = item == tab && !asking, reviewCount = reviewCount) {
                 if (item != tab) haptics.tick()
                 onTab(item)
             }
         }
+    }
+    if (onAsk != null) AskButton(onAsk, asking, size = 64.dp)
+    }
+}
+
+/**
+ * "Ask Themis": a round button in the skin's hero gradient with the spark the chat's answers
+ * carry, so the way in and what comes back look like one thing. A ring marks it while the chat
+ * is open (the inner screen's rail and the tabletop bar stay on screen beside it).
+ */
+@Composable
+internal fun AskButton(onClick: () -> Unit, open: Boolean, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val t = Themis.tokens
+    val hero = t.hero
+    val haptics = rememberHaptics()
+    val label = stringResource(R.string.shell_ask)
+    val ring = MaterialTheme.colorScheme.primary
+    Box(
+        modifier
+            .size(size)
+            .shadow(if (t.skin == Skin.NOIR) 0.dp else 10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+            .clip(CircleShape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(hero.container, hero.containerEnd)))
+            .border(if (open) 2.5.dp else 1.dp, if (open) ring else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (t.skin == Skin.INK) 0.9f else 0.35f), CircleShape)
+            .selectable(selected = open, role = Role.Button, onClick = { if (!open) haptics.tick(); onClick() })
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        // A soft glow behind the spark, in the hero's own glow colour.
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(listOf(hero.glow.copy(alpha = 0.55f), Color.Transparent), center = center, radius = this.size.minDimension * 0.55f),
+                radius = this.size.minDimension * 0.55f,
+            )
+        }
+        Icon(ThemisIcons.Spark, contentDescription = null, tint = hero.accent, modifier = Modifier.size(size * 0.4f))
     }
 }
 
@@ -144,7 +191,14 @@ internal val LocalMarkInRail = androidx.compose.runtime.staticCompositionLocalOf
  * pill with its name underneath, the selected one in the brand red.
  */
 @Composable
-internal fun ThemisRail(tab: AppTab, reviewCount: Int, onTab: (AppTab) -> Unit, modifier: Modifier = Modifier) {
+internal fun ThemisRail(
+    tab: AppTab,
+    reviewCount: Int,
+    onTab: (AppTab) -> Unit,
+    modifier: Modifier = Modifier,
+    onAsk: (() -> Unit)? = null,
+    asking: Boolean = false,
+) {
     val reduced = LocalReducedMotion.current
     val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
@@ -159,9 +213,20 @@ internal fun ThemisRail(tab: AppTab, reviewCount: Int, onTab: (AppTab) -> Unit, 
         verticalArrangement = Arrangement.spacedBy(Spacing.x2),
     ) {
         ThemisMark(size = 36.dp, color = c.primary)
-        Spacer(Modifier.height(Spacing.x3))
+        Spacer(Modifier.height(Spacing.x1))
+        // "Ask Themis" heads the rail, where Material puts a rail's main action.
+        if (onAsk != null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                AskButton(onAsk, asking, size = 56.dp)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.shell_ask_short), style = MaterialTheme.typography.labelMedium, color = if (asking) c.onSurface else c.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
+            }
+            Spacer(Modifier.height(Spacing.x1))
+        } else {
+            Spacer(Modifier.height(Spacing.x2))
+        }
         AppTab.entries.forEach { item ->
-            val selected = item == tab
+            val selected = item == tab && !asking
             val fill by animateColorAsState(if (selected) c.primary else Color.Transparent, themisSpec(MotionToken.EFFECTS, reduced), label = "rail-fill")
             val content by animateColorAsState(if (selected) c.onPrimary else c.onSurfaceVariant, themisSpec(MotionToken.EFFECTS, reduced), label = "rail-content")
             val label = stringResource(item.label)

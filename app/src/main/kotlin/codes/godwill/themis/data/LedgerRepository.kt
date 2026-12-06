@@ -350,11 +350,24 @@ class LedgerRepository(
 
     /**
      * True: this is a transfer to or from an account of the owner's (a one-sided transfer when
-     * nothing pairs with it). False: the owner says it is not; the engine has no input for that,
-     * so it puts the review item aside. Null: let the engine decide.
+     * nothing pairs with it). False: the owner says it is not a transfer at all; the engine never
+     * pairs it on its own or makes it a one-sided transfer, so it counts as the spending or income
+     * it is ([codes.godwill.themis.core.engine.OwnerDecisions.notTransfers]). A false mark made
+     * before this meaning, when it only put the review item aside, is read the same way. Null:
+     * let the engine decide.
      */
     suspend fun markAsTransfer(key: TransactionKey, isTransfer: Boolean?): ScanResult {
         db.edits().insert(TransferMarkEditRow(txKey = key.value, isTransfer = isTransfer, madeAtMs = clock()))
+        return ingestor.rebuildLedger(ScanTrigger.OWNER_EDIT)
+    }
+
+    /** [markAsTransfer] false for each of [keys] (both sides of one transfer), with one rebuild. */
+    suspend fun markNotTransfers(keys: List<TransactionKey>): ScanResult = markTransfers(keys, false)
+
+    /** [markAsTransfer] for each of [keys] with one rebuild: null takes the marks off ("Undo" of [markNotTransfers]). */
+    suspend fun markTransfers(keys: List<TransactionKey>, isTransfer: Boolean?): ScanResult {
+        val now = clock()
+        keys.distinct().forEach { db.edits().insert(TransferMarkEditRow(txKey = it.value, isTransfer = isTransfer, madeAtMs = now)) }
         return ingestor.rebuildLedger(ScanTrigger.OWNER_EDIT)
     }
 

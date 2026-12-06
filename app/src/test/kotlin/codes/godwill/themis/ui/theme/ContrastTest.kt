@@ -90,6 +90,28 @@ class ContrastTest {
         assertTrue(all.size > 6 * 250)
     }
 
+    @Test fun `figures in the chat's answers - ink on their wash, the underline, the quieter dates`() {
+        val failures = ThemisPalette.all.flatMap { (skin, dark, p) ->
+            val s = p.scheme
+            val name = "${skin.name.lowercase()}-${if (dark) "dark" else "light"}"
+            // The chat's page and its cards: a figure's wash is drawn over either.
+            listOf("surface" to s.surface, "surfaceContainerLow" to s.surfaceContainerLow).flatMap { (bn, page) ->
+                val wash = PaletteMix.color(page, s.onSurface, InlineFigure.washAlpha(skin, dark))
+                val underline = PaletteMix.color(wash, s.onSurface, InlineFigure.UNDERLINE_ALPHA)
+                listOf(
+                    Pair("$name figure on its wash over $bn", s.onSurface, wash, Contrast.AA_TEXT),
+                    Pair("$name figure underline on its wash over $bn", underline, wash, Contrast.AA_NON_TEXT),
+                    Pair("$name date on $bn", s.onSurfaceVariant, page, Contrast.AA_TEXT),
+                )
+            }
+        }.filter { Contrast.ratio(it.fg, it.bg) < it.min }.map { "%s: %.2f < %.1f".format(it.name, Contrast.ratio(it.fg, it.bg), it.min) }
+        assertTrue("Contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
+        // The wash is visible: it differs from the page in every skin.
+        ThemisPalette.all.forEach { (skin, dark, p) ->
+            assertNotEquals(p.scheme.surface, PaletteMix.color(p.scheme.surface, p.scheme.onSurface, InlineFigure.washAlpha(skin, dark)))
+        }
+    }
+
     @Test fun `every skin look pair passes - chart bars on their track, chips, illustrations`() {
         val failures = ThemisPalette.all.flatMap { (skin, dark, p) ->
             val look = SkinLook.of(skin, dark, p.scheme)

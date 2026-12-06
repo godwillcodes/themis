@@ -83,10 +83,8 @@ import codes.godwill.themis.ui.screens.parts.RowDivider
 import codes.godwill.themis.ui.screens.parts.RowEnd
 import codes.godwill.themis.ui.screens.parts.SettingsRow
 import codes.godwill.themis.ui.theme.AmountStyles
-import codes.godwill.themis.ui.theme.FontChoice
 import codes.godwill.themis.ui.theme.LocalReducedMotion
 import codes.godwill.themis.ui.theme.MotionToken
-import codes.godwill.themis.ui.theme.family
 import codes.godwill.themis.ui.theme.themisSpec
 import java.time.LocalDate
 import codes.godwill.themis.ui.components.AppearanceSection
@@ -136,8 +134,6 @@ class SettingsActions(
     val onDeleteCategory: (id: String, moveTo: String?) -> Unit = { _, _ -> },
     /** Light, dark or follow the phone. Applied at once. */
     val onThemeMode: (ThemeMode) -> Unit = {},
-    /** The typeface. Applied at once. */
-    val onFont: (FontChoice) -> Unit = {},
     /** The skin. Applied at once. */
     val onSkin: (Skin) -> Unit = {},
     /** "Match my wallpaper" (dynamic colour) on or off. */
@@ -304,8 +300,6 @@ private fun SectionBody(section: SettingsSection, state: SettingsUi, actions: Se
             FlowCard(card) {
                 Column(Modifier.padding(vertical = Spacing.x2)) {
                     AppearanceSection(appearance, actions.onThemeMode, actions.onSkin, actions.onMatchWallpaper)
-                    Spacer(Modifier.height(Spacing.x2))
-                    FontPicker(appearance.font, actions.onFont)
                 }
             }
         }
@@ -403,60 +397,6 @@ private fun summaryColor(section: SettingsSection, state: SettingsUi): Color = w
     section == SettingsSection.NOTIFICATIONS && !state.notificationsAllowed -> Themis.semantic.warning.fg
     section == SettingsSection.LOCK && state.lock?.let { it.enabled && !it.phoneHasScreenLock } == true -> Themis.semantic.warning.fg
     else -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-/**
- * The typeface: three cards, each showing an amount set in its own face, the chosen one ringed.
- * Applied at once, everywhere.
- */
-@Composable
-private fun FontPicker(font: FontChoice, onFont: (FontChoice) -> Unit) {
-    val haptics = rememberHaptics()
-    val reduced = LocalReducedMotion.current
-    Column(Modifier.padding(horizontal = Spacing.x2)) {
-        Text(
-            stringResource(R.string.settings_font_label),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(Spacing.x1))
-        val stacked = LocalDensity.current.fontScale >= 1.5f
-        val items: @Composable (FontChoice, Modifier) -> Unit = { f, m ->
-            val selected = f == font
-            val edge by animateColorAsState(
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                themisSpec(MotionToken.EFFECTS, reduced), label = "font-edge",
-            )
-            val shape = RoundedCornerShape(Themis.tokens.shapes.tile)
-            Column(
-                m
-                    .clip(shape)
-                    .border(BorderStroke(if (selected) 2.dp else 1.dp, edge), shape)
-                    .selectable(selected = selected, role = Role.RadioButton) { haptics.tick(); onFont(f) }
-                    .padding(Spacing.x1_5),
-            ) {
-                val family = remember(f) { f.family() }
-                Text(
-                    stringResource(R.string.settings_font_sample),
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = family),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
-                Text(f.displayName, style = MaterialTheme.typography.labelMedium.copy(fontFamily = family), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (stacked) {
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) {
-                FontChoice.entries.forEach { items(it, Modifier.fillMaxWidth()) }
-            }
-        } else {
-            Row(Modifier.selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.x1)) {
-                FontChoice.entries.forEach { items(it, Modifier.weight(1f).fillMaxHeight()) }
-            }
-        }
-    }
 }
 
 @Composable

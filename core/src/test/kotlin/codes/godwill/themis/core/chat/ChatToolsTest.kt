@@ -282,4 +282,273 @@ class ChatToolsTest {
         val out = ChatTools(data(), DigestScope.FULL_DETAIL, FigureBook()).run("totals", Json.obj("from" to s("2026-09-01"), "to" to s("2026-11-30"), "counterparty" to s("!!!")))
         assertTrue(out.isError)
     }
+
+    // ---- Totals only: nothing withheld can be worked out from what is sent --------------------
+
+    @Test
+    fun `totals only withholds a comparison whose change is one payment, even when both sides are many`() {
+        // Spans that differ by one day holding one payment: both sides are several payments, but the change is that one.
+        val book = FigureBook()
+        val out = ChatTools(data(), DigestScope.TOTALS_ONLY, book).run(
+            "compare_periods",
+            Json.obj("from" to s("2026-09-01"), "to" to s("2026-11-06"), "vs_from" to s("2026-09-01"), "vs_to" to s("2026-11-05")),
+        )
+        assertFalse(out.isError)
+        val total = obj((Json.parse(out.content, 200_000) as JsonValue.Obj).fields["total"])
+        assertTrue(total.containsKey("totals"), "the pair is withheld whole")
+        assertFalse(total.containsKey("change"))
+        assertFalse(total.containsKey("in_period"))
+        // The bakery payment of that day (KSh 655) is in no figure sent, alone or as a difference of two.
+        val sent = book.all().mapNotNull { (it.value as? ChatValue.Amount)?.money?.minorUnits }
+        assertTrue(sent.none { it == 65_500L })
+        assertTrue(sent.none { a -> sent.any { b -> a - b == 65_500L } })
+    }
+
+    @Test
+    fun `totals only withholds the overall total when it less the groups shown would tell a withheld group`() {
+        val span = arrayOf("from" to s("2026-09-01"), "to" to s("2026-11-30"), "group_by" to s("subcategory"))
+        val janeTotal = 340_000L // 1,500 + 1,500 + 400: the family group, all payments to one person.
+        // Without the one Uber trip, the family group is the only group withheld.
+        val noUber = Fx.ledger(ledger.entries.filterNot { it.key.value.endsWith("uber") })
+        for (top in listOf(20, 2)) {
+            val book = FigureBook()
+            val out = ChatTools(data(noUber), DigestScope.TOTALS_ONLY, book).run("totals", Json.obj(*span, "top" to JsonValue.Num(top.toString())))
+            val r = Json.parse(out.content, 200_000) as JsonValue.Obj
+            val groups = (r.fields["groups"] as JsonValue.Arr).items.map { obj(it) }
+            val shownGroups = groups.mapNotNull { g -> (g["total"] as? JsonValue.Obj)?.fields?.get("ref")?.let { amount(book, ref(g["total"])).minorUnits } }
+            val total = (r.fields["total"] as JsonValue.Obj).fields["ref"]?.let { amount(book, ref(r.fields["total"])).minorUnits }
+            if (total != null) {
+                assertTrue(total - shownGroups.sum() != janeTotal, "top=$top: total less the groups shown is the withheld group")
+                assertTrue(shownGroups.none { it == janeTotal })
+            }
+            assertTrue(book.all().none { (it.value as? ChatValue.Amount)?.money?.minorUnits == janeTotal }, "top=$top")
+            if (top == 20) {
+                // Every other group is listed, so "everything else" would be the family group alone: the total and shares go too.
+                assertTrue(total == null, "the overall total is withheld")
+                assertTrue(groups.none { it.containsKey("share") })
+            } else {
+                // Past the top there are other groups to fold it into: the family group is counted in "everything else".
+                assertTrue(total != null)
+                val rest = groups.last()
+                assertEquals("everything else", (rest["name"] as JsonValue.Str).value)
+                assertTrue(amount(book, ref(rest["total"])).minorUnits > janeTotal)
+            }
+        }
+    }
+
+    /**
+     * For random synthetic ledgers and random totals-only calls, no single payment's amount and
+     * no one person's payments can be had by adding and taking away the amounts one result sends.
+     * Each amount sent is a sum over its entries; the change of a pair is its first side less its
+     * second. A part is derivable when some combination of those sums is made of that part's
+     * entries alone: rank of the figures drops when the part's entries are taken out.
+     */
+    @Test
+    fun `property - no single payment or one person's total is derivable from one totals-only result`() {
+        val people = listOf("0700000011" to "JANE EXAMPLE", "0700000012" to "JOHN EXAMPLE", "0700000013" to "MARY EXAMPLE")
+        val shops = listOf("NAIVAS WESTLANDS", "SUNRISE BAKERY", "EXAMPLE CORNER SHOP")
+        val cats = listOf("food.groceries", "food.eating_out", "people.family", "people.friends", "bills.airtime", null)
+        val groupings = listOf("none", "category", "subcategory", "account", "weekday", "month")
+        var checked = 0
+        for (seed in 1..60) {
+            val rnd = java.util.Random(seed.toLong())
+            val n = 2 + rnd.nextInt(14)
+            val entries = (0 until n).map { i ->
+                val at = Fx.ms(2026, 10 + rnd.nextInt(2), 1 + rnd.nextInt(20), 8 + rnd.nextInt(10))
+                val amount = 50L + rnd.nextInt(3000)
+                when (rnd.nextInt(3)) {
+                    0 -> people[rnd.nextInt(people.size)].let { (num, name) ->
+                        Fx.entry("r$seed-$i", at, amount, EventKind.SEND_TO_PERSON, Provider.AIRTEL_MONEY, fee = 1L + rnd.nextInt(30), name = name, number = num)
+                    }
+                    1 -> Fx.card("r$seed-$i", at, amount, shops[rnd.nextInt(shops.size)])
+                    else -> Fx.entry("r$seed-$i", at, amount, EventKind.ACCOUNT_CREDIT, Provider.ABSA, Treatment.INCOME, name = people[rnd.nextInt(people.size)].second)
+                }
+            }
+            val l = Fx.ledger(entries)
+            val catOf = entries.associate { it.key to cats[rnd.nextInt(cats.size)] }
+            val personOf = entries.associate { e ->
+                e.key to codes.godwill.themis.core.categories.CounterpartyId.of(e)?.takeIf { it.kind == codes.godwill.themis.core.categories.CounterpartyKind.PERSON }?.value
+            }
+            fun day() = "2026-" + (10 + rnd.nextInt(2)) + "-" + (1 + rnd.nextInt(20)).toString().padStart(2, '0')
+            fun spanArgs(fromKey: String, toKey: String): Array<Pair<String, JsonValue>> {
+                val a = day()
+                val b = day()
+                return arrayOf(fromKey to s(minOf(a, b)), toKey to s(maxOf(a, b)))
+            }
+            repeat(8) {
+                val book = FigureBook()
+                val tools = ChatTools(ChatData(DigestDetail(l, categoryOf = { e -> catOf[e.key] }), DigestFixture.asOf), DigestScope.TOTALS_ONLY, book)
+                val common = arrayOf(
+                    "flow" to s(listOf("out", "in", "fees")[rnd.nextInt(3)]),
+                    "group_by" to s(groupings[rnd.nextInt(groupings.size)]),
+                    "top" to JsonValue.Num((1 + rnd.nextInt(5)).toString()),
+                )
+                val out = if (rnd.nextBoolean()) {
+                    tools.run("totals", Json.obj(*spanArgs("from", "to"), *common))
+                } else {
+                    // Overlapping spans half the time: the difference of the two sides is the attack.
+                    val a = spanArgs("from", "to")
+                    val b = if (rnd.nextBoolean()) spanArgs("vs_from", "vs_to") else arrayOf("vs_from" to a[0].second, "vs_to" to s(day()))
+                    val bFixed = if ((b[0].second as JsonValue.Str).value > (b[1].second as JsonValue.Str).value) arrayOf(b[0].first to b[1].second, b[1].first to b[0].second) else b
+                    tools.run("compare_periods", Json.obj(*a, *bFixed, *common))
+                }
+                if (out.isError) return@repeat
+                val parsed = Json.parse(out.content, 400_000) as JsonValue.Obj
+                // A share is a group's amount over the total: sent only beside a total that is sent.
+                if (out.content.contains("\"share\"")) assertTrue((parsed.fields["total"] as JsonValue.Obj).fields.containsKey("ref"), "seed $seed: a share without its total")
+                val vectors = sentVectors(parsed, book)
+                val leaks = derivableParts(vectors, personOf)
+                assertTrue(leaks.isEmpty(), "seed $seed: a withheld part is derivable from one result")
+                checked++
+            }
+        }
+        assertTrue(checked > 200, "enough calls ran: $checked")
+    }
+
+    /**
+     * The third-eye finding: a grouped call withholds the family group (and the total), then the
+     * same span ungrouped would send the total, and total less the groups shown is the family.
+     * The conversation's guard withholds the second total.
+     */
+    @Test
+    fun `totals only - a second call cannot be subtracted from the first to tell a withheld group`() {
+        val span = arrayOf("from" to s("2026-09-01"), "to" to s("2026-11-30"))
+        val noUber = Fx.ledger(ledger.entries.filterNot { it.key.value.endsWith("uber") })
+        val personOf = noUber.entries.associate { e ->
+            e.key to codes.godwill.themis.core.categories.CounterpartyId.of(e)?.takeIf { it.kind == codes.godwill.themis.core.categories.CounterpartyKind.PERSON }?.value
+        }
+        val book = FigureBook()
+        val tools = ChatTools(data(noUber), DigestScope.TOTALS_ONLY, book)
+        val vectors = ArrayList<Map<String, Int>>()
+        for (args in listOf(Json.obj(*span, "group_by" to s("subcategory"), "top" to JsonValue.Num("20")), Json.obj(*span), Json.obj(*span, "category" to s("people")))) {
+            val out = tools.run("totals", args)
+            vectors += sentVectors(Json.parse(out.content, 200_000), book)
+        }
+        assertEquals(emptyList(), derivableParts(vectors, personOf))
+        assertTrue(book.all().none { (it.value as? ChatValue.Amount)?.money?.minorUnits == 340_000L })
+        // Still useful: the groups of the first call were sent.
+        assertTrue(vectors.size >= 3)
+    }
+
+    /** The guard is kept with the conversation: a book read back from the phone refuses the same subtraction. */
+    @Test
+    fun `totals only - the guard survives the conversation being saved and read back`() {
+        val span = arrayOf("from" to s("2026-09-01"), "to" to s("2026-11-30"))
+        val noUber = Fx.ledger(ledger.entries.filterNot { it.key.value.endsWith("uber") })
+        val first = FigureBook()
+        ChatTools(data(noUber), DigestScope.TOTALS_ONLY, first).run("totals", Json.obj(*span, "group_by" to s("subcategory"), "top" to JsonValue.Num("20")))
+        val back = FigureBook.decode(Json.parse(Json.render(FigureBook.encode(first.keeping(emptySet(), 10))), 2_000_000))
+        assertEquals(first.guard.rows.size, back.guard.rows.size)
+        val out = Json.parse(ChatTools(data(noUber), DigestScope.TOTALS_ONLY, back).run("totals", Json.obj(*span)).content, 200_000) as JsonValue.Obj
+        assertTrue((out.fields["total"] as JsonValue.Obj).fields.containsKey("withheld"))
+        // A guard that cannot be read shares nothing more rather than something it cannot check.
+        val broken = FigureBook.decode(Json.obj("guard" to Json.str("not a guard")))
+        assertTrue(broken.guard.sealed)
+    }
+
+    /** Across a whole conversation of random totals-only calls, nothing withheld can be had from everything sent. */
+    @Test
+    fun `property - no single payment or one person's total is derivable from a whole totals-only conversation`() {
+        val people = listOf("0700000011" to "JANE EXAMPLE", "0700000012" to "JOHN EXAMPLE", "0700000013" to "MARY EXAMPLE")
+        val shops = listOf("NAIVAS WESTLANDS", "SUNRISE BAKERY", "EXAMPLE CORNER SHOP")
+        val cats = listOf("food.groceries", "food.eating_out", "people.family", "people.friends", "bills.airtime", null)
+        val groupings = listOf("none", "category", "subcategory", "account", "weekday", "month")
+        var sentAny = 0
+        for (seed in 1..40) {
+            val rnd = java.util.Random(1000L + seed)
+            val n = 2 + rnd.nextInt(14)
+            val entries = (0 until n).map { i ->
+                val at = Fx.ms(2026, 10 + rnd.nextInt(2), 1 + rnd.nextInt(20), 8 + rnd.nextInt(10))
+                val amount = 50L + rnd.nextInt(3000)
+                when (rnd.nextInt(3)) {
+                    0 -> people[rnd.nextInt(people.size)].let { (num, name) ->
+                        Fx.entry("c$seed-$i", at, amount, EventKind.SEND_TO_PERSON, Provider.AIRTEL_MONEY, fee = 1L + rnd.nextInt(30), name = name, number = num)
+                    }
+                    1 -> Fx.card("c$seed-$i", at, amount, shops[rnd.nextInt(shops.size)])
+                    else -> Fx.entry("c$seed-$i", at, amount, EventKind.ACCOUNT_CREDIT, Provider.ABSA, Treatment.INCOME, name = people[rnd.nextInt(people.size)].second)
+                }
+            }
+            val l = Fx.ledger(entries)
+            val catOf = entries.associate { it.key to cats[rnd.nextInt(cats.size)] }
+            val personOf = entries.associate { e ->
+                e.key to codes.godwill.themis.core.categories.CounterpartyId.of(e)?.takeIf { it.kind == codes.godwill.themis.core.categories.CounterpartyKind.PERSON }?.value
+            }
+            fun day() = "2026-" + (10 + rnd.nextInt(2)) + "-" + (1 + rnd.nextInt(20)).toString().padStart(2, '0')
+            fun spanArgs(fromKey: String, toKey: String): Array<Pair<String, JsonValue>> {
+                val a = day()
+                val b = day()
+                return arrayOf(fromKey to s(minOf(a, b)), toKey to s(maxOf(a, b)))
+            }
+            val book = FigureBook()
+            val vectors = ArrayList<Map<String, Int>>()
+            repeat(10) {
+                val tools = ChatTools(ChatData(DigestDetail(l, categoryOf = { e -> catOf[e.key] }), DigestFixture.asOf), DigestScope.TOTALS_ONLY, book)
+                val common = arrayOf(
+                    "flow" to s(listOf("out", "in", "fees")[rnd.nextInt(3)]),
+                    "group_by" to s(groupings[rnd.nextInt(groupings.size)]),
+                    "top" to JsonValue.Num((1 + rnd.nextInt(5)).toString()),
+                )
+                val out = if (rnd.nextBoolean()) {
+                    tools.run("totals", Json.obj(*spanArgs("from", "to"), *common))
+                } else {
+                    val a = spanArgs("from", "to")
+                    val b = spanArgs("vs_from", "vs_to")
+                    tools.run("compare_periods", Json.obj(*a, *b, *common))
+                }
+                if (out.isError) return@repeat
+                vectors += sentVectors(Json.parse(out.content, 400_000), book)
+            }
+            sentAny += vectors.size
+            assertEquals(emptyList(), derivableParts(vectors, personOf), "seed $seed: a withheld part is derivable from the conversation")
+        }
+        assertTrue(sentAny > 100, "the guard still lets figures through: $sentAny")
+    }
+
+    /** Each amount sent in [result], as the entries it adds (+1) and takes away (-1). A pair's change is its first side less its second. */
+    private fun sentVectors(result: JsonValue, book: FigureBook): List<Map<String, Int>> {
+        val out = ArrayList<Map<String, Int>>()
+        fun vec(r: String): Map<String, Int>? = book[r]?.takeIf { it.value is ChatValue.Amount && it.parts != null }?.entries?.associate { it.value to 1 }
+        fun walk(v: JsonValue) {
+            when (v) {
+                is JsonValue.Obj -> {
+                    val f = v.fields
+                    if (f.containsKey("in_period") && f.containsKey("in_compared") && (f["change"] as? JsonValue.Obj)?.fields?.containsKey("ref") == true) {
+                        val a = vec(ref(f["in_period"])).orEmpty()
+                        val b = vec(ref(f["in_compared"])).orEmpty()
+                        if (f.containsKey("change")) out += (a.keys + b.keys).associateWith { (a[it] ?: 0) - (b[it] ?: 0) }.filterValues { it != 0 }
+                    }
+                    val r = (f["ref"] as? JsonValue.Str)?.value
+                    if (r != null) vec(r)?.let { out += it }
+                    f.values.forEach(::walk)
+                }
+                is JsonValue.Arr -> v.items.forEach(::walk)
+                else -> Unit
+            }
+        }
+        walk(result)
+        return out
+    }
+
+    /** The parts (one entry, or one person's entries) some combination of [vectors] is made of alone. */
+    private fun derivableParts(vectors: List<Map<String, Int>>, personOf: Map<codes.godwill.themis.core.TransactionKey, String?>): List<String> {
+        if (vectors.isEmpty()) return emptyList()
+        val keys = vectors.flatMap { it.keys }.distinct()
+        fun rank(cols: List<String>): Int {
+            val m = vectors.map { v -> cols.map { (v[it] ?: 0).toDouble() }.toDoubleArray() }.toMutableList()
+            var rank = 0
+            for (c in cols.indices) {
+                val pivot = (rank until m.size).firstOrNull { Math.abs(m[it][c]) > 1e-9 } ?: continue
+                m[rank] = m[pivot].also { m[pivot] = m[rank] }
+                for (r in m.indices) if (r != rank && Math.abs(m[r][c]) > 1e-9) {
+                    val k = m[r][c] / m[rank][c]
+                    for (j in cols.indices) m[r][j] -= k * m[rank][j]
+                }
+                rank++
+            }
+            return rank
+        }
+        val full = rank(keys)
+        val parts = keys.map { listOf(it) } + keys.groupBy { k -> personOf.entries.firstOrNull { it.key.value == k }?.value }.filterKeys { it != null }.values
+        return parts.filter { part -> rank(keys - part.toSet()) < full }.map { it.size.toString() + " entries" }
+    }
 }

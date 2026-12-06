@@ -263,6 +263,15 @@ object ThemisIcons {
         }
     }
 
+    /** A four-point spark: Themis answering (the chat), filled rather than stroked so it reads as a mark. */
+    val Spark: ImageVector by lazy {
+        ImageVector.Builder(name = "Themis.Spark", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2.5f); curveTo(12.6f, 7.6f, 16.4f, 11.4f, 21.5f, 12f); curveTo(16.4f, 12.6f, 12.6f, 16.4f, 12f, 21.5f)
+                curveTo(11.4f, 16.4f, 7.6f, 12.6f, 2.5f, 12f); curveTo(7.6f, 11.4f, 11.4f, 7.6f, 12f, 2.5f); close()
+            }.build()
+    }
+
     private fun icon(name: String, autoMirror: Boolean = false, draw: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(
             name = "Themis.$name",

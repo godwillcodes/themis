@@ -3,6 +3,7 @@ package codes.godwill.themis.core.insights
 import codes.godwill.themis.core.insights.Fx.entry
 import codes.godwill.themis.core.insights.Fx.ms
 import org.junit.jupiter.api.Tag
+import codes.godwill.themis.core.testing.CpuTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -105,14 +106,12 @@ class InsightPropertiesTest {
         val d = Synthetic.data(50_000, days = 365)
         val input = Synthetic.input(d)
         repeat(2) { headline(Insights.compute(input), d.asOf) } // warm the JIT
-        val best = (1..3).minOf {
-            System.gc()
-            val t0 = System.nanoTime()
+        // The fastest of five, in this thread's CPU time: a busy machine slows the wall clock, not this.
+        val best = CpuTime.bestMs {
             val all = Insights.compute(Synthetic.input(d))
             headline(all, d.asOf)
-            (System.nanoTime() - t0) / 1_000_000
         }
-        println("insights performance: entries=${d.ledger.entries.size} bestMs=$best")
-        assertTrue(best < 1_000, "all insights on 50,000 entries take under a second")
+        println("insights performance: entries=${d.ledger.entries.size} bestCpuMs=$best")
+        assertTrue(best < 1_000, "all insights on 50,000 entries take under a second of CPU time, took $best ms")
     }
 }

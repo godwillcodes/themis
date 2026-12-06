@@ -114,4 +114,22 @@ class UsefulShots {
         val due = sample.copy(pace = sample.pace!!.copy(nextPayday = today, day = 31, cycleDays = 31, days = List(31) { i -> if (i == 30) DayMark.TODAY else DayMark.SPENT }))
         compose.shoot("useful/payday_due_dark", Device.OUTER, dark = true) { Cards(due) }
     }
+
+    /** The insights screen as the app shows it, scrolled to where coming up, fee routes and worth a look sit, under the headline. */
+    @Composable
+    private fun Insights() {
+        val insights = codes.godwill.themis.ui.preview.SampleMeaning.insights.copy(month = java.time.YearMonth.from(today), useful = sample)
+        val first = 2 + maxOf(insights.headline.size, 1)
+        codes.godwill.themis.ui.screens.InsightsScreen(
+            insights, today, onOpenFigure = {}, onPreviousMonth = {}, onNextMonth = {},
+            listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = first),
+        )
+    }
+
+    @Test fun onTheInsightsScreen() {
+        compose.shoot("useful/insights_ink_light", Device.OUTER) { Insights() }
+        compose.shoot("useful/insights_noir_dark", Device.OUTER, dark = true, skin = Skin.NOIR) { Insights() }
+        compose.shoot("useful/insights_bold_light", Device.OUTER, skin = Skin.BOLD) { Insights() }
+        compose.shoot("useful/insights_font_2x", Device.OUTER, fontScale = 2f) { Insights() }
+    }
 }

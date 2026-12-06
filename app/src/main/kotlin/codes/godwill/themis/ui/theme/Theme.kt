@@ -58,11 +58,6 @@ data class Appearance(
     val skin: Skin = Skin.INK,
     /** "Match my wallpaper" (dynamic colour). Off by default: the brand is the default. */
     val matchWallpaper: Boolean = false,
-    /**
-     * The typeface the owner picked in Appearance (saved with the rest of it); FontChoice.Default
-     * until they choose another.
-     */
-    val font: FontChoice = FontChoice.Default,
 )
 
 /** The owner's appearance, provided at the root of the activity. */
@@ -118,14 +113,14 @@ data class ThemisTokens(
     fun category(slot: CategorySlot): Color = categories[slot.ordinal]
 }
 
-internal fun ThemePalette.tokens(skin: Skin, dark: Boolean, font: FontChoice) = ThemisTokens(
+internal fun ThemePalette.tokens(skin: Skin, dark: Boolean) = ThemisTokens(
     skin = skin,
     dark = dark,
     semantic = SemanticColors.of(this),
     hero = with(hero) { HeroColors(Color(container), Color(containerEnd), Color(content), Color(contentMuted), Color(accent), Color(track), Color(glow)) },
     categories = categories.map(::Color),
     shapes = SkinShapes.of(skin),
-    amounts = AmountTypography.of(font),
+    amounts = AmountTypography.of(),
     look = SkinLook.of(skin, dark, scheme),
 )
 
@@ -215,7 +210,7 @@ object PaletteMix {
 }
 
 private val LocalThemisTokens = staticCompositionLocalOf {
-    ThemisPalette.Light.tokens(Skin.INK, dark = false, font = FontChoice.Default)
+    ThemisPalette.Light.tokens(Skin.INK, dark = false)
 }
 
 /**
@@ -233,7 +228,6 @@ fun ThemisTheme(
     darkTheme: Boolean = LocalAppearance.current.mode.isDark(isSystemInDarkTheme()),
     dynamicColor: Boolean = LocalAppearance.current.matchWallpaper,
     skin: Skin = LocalAppearance.current.skin,
-    font: FontChoice = LocalAppearance.current.font,
     content: @Composable () -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
@@ -245,8 +239,8 @@ fun ThemisTheme(
     } else {
         palette.scheme.toColorScheme(darkTheme)
     }
-    val tokens = remember(palette, skin, darkTheme, font) { palette.tokens(skin, darkTheme, font) }
-    val typography = remember(font) { typographyFor(font) }
+    val tokens = remember(palette, skin, darkTheme) { palette.tokens(skin, darkTheme) }
+    val typography = ThemisTypography
     CompositionLocalProvider(
         LocalThemisTokens provides tokens,
         LocalAmountTypography provides tokens.amounts,

@@ -14,7 +14,6 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import codes.godwill.themis.ui.theme.Appearance
-import codes.godwill.themis.ui.theme.FontChoice
 import codes.godwill.themis.ui.theme.LocalAppearance
 import codes.godwill.themis.ui.theme.LocalReducedMotion
 import codes.godwill.themis.ui.theme.Skin
@@ -49,14 +48,13 @@ fun ComposeTestRule.shoot(
     device: Device = Device.OUTER,
     dark: Boolean = false,
     skin: Skin = Skin.INK,
-    font: FontChoice = FontChoice.Default,
     fontScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     RuntimeEnvironment.setQualifiers(device.qualifiers + (if (dark) "-night" else "-notnight") + "-xxhdpi")
     val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     controller.get().setContent {
-        val appearance = Appearance(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, skin = skin, font = font)
+        val appearance = Appearance(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, skin = skin)
         val density = LocalDensity.current
         CompositionLocalProvider(
             LocalAppearance provides appearance,

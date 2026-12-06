@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The connected build only (phase 9, the optional AI digest). Adds the INTERNET permission and
-  the network security config, which allows TLS to api.anthropic.com alone and no cleartext.
-  The only request ever made is a digest the owner has seen on the "what will be sent" screen
-  and sent with an explicit tap. The build checks that this build asks for exactly the offline
-  build's permissions plus INTERNET (verifyConnected<Type>MergedManifest).
+  The connected build only (the optional AI features). Adds the INTERNET permission and the
+  network security config, which allows TLS to api.anthropic.com alone and no cleartext. Every
+  request goes to api.anthropic.com, with the owner's own key, on one of these paths only:
+    - the digest: after the owner has seen it on the "what will be sent" screen and tapped Send;
+    - morning summaries: on schedule, only after the owner turned one on and agreed to its consent
+      (what goes, the key, the cost); off again with one tap;
+    - the chat: after the owner agreed, once, to what it sends, and then only on Send (or "Ask
+      again" on a question already sent);
+    - "Test key" in AI keys: one request of one word, on the owner's tap, to check the key.
+  The build checks that this build asks for exactly the offline build's permissions plus
+  INTERNET (verifyConnected<Type>MergedManifest).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 

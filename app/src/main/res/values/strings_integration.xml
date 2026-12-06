@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wave 2 integration: the way into the AI chat, the compact balance cards and the useful cards' entries. Themis voice. -->
+<resources>
+    <!-- A transfer under "Set aside" paired only because the Airtel Money message names the bank as the sender. -->
+    <string name="set_aside_bank_match">%1$s from Absa to Airtel Money, %2$s</string>
+    <string name="set_aside_bank_match_note">Matched by the bank’s name</string>
+    <string name="set_aside_not_transfer">Not a transfer</string>
+    <string name="set_aside_not_transfer_done">Counted as spending and income</string>
+    <string name="set_aside_undo">Undo</string>
+    <!-- The way into the chat (connected build only; the offline build never shows it) -->
+    <string name="shell_ask">Ask Themis</string>
+    <string name="shell_ask_short">Ask</string>
+    <string name="shell_ask_hint">Ask about your money</string>
+
+    <!-- Compact balance cards on home, and the full card they open -->
+    <string name="bal_compact_open">Open %1$s</string>
+    <string name="bal_compact_unknown">No balance yet</string>
+    <string name="bal_compact_add">Add yours</string>
+    <string name="bal_sheet_payments">Show its payments</string>
+    <string name="bal_sheet_close">Close</string>
+
+    <!-- The entries behind a useful card's figure -->
+    <string name="useful_entries_coming_up">%1$s: the payments behind the guess</string>
+    <string name="useful_entries_fees">%1$s: the fees</string>
+    <string name="useful_entries_twice">%1$s: both charges</string>
+    <string name="useful_entries_twice_unnamed">Both bank charges</string>
+    <!-- Under the total of a useful card's list, when the card showed one payment and the list holds several. -->
+    <string name="useful_entries_usual_made_of">The card’s %1$s is the usual payment. The figure above is all of these together.</string>
+    <string name="useful_entries_twice_made_of">The card’s %1$s is one charge. The figure above is both together.</string>
+</resources>

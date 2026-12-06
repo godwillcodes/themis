@@ -34,6 +34,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.screens.parts.UsefulComingUpCard
+import codes.godwill.themis.ui.screens.parts.UsefulFeeRoutesCard
+import codes.godwill.themis.ui.screens.parts.UsefulHeadsUpCard
 import codes.godwill.themis.ui.components.BarList
 import codes.godwill.themis.ui.components.CoverageBar
 import codes.godwill.themis.ui.components.EmptyState
@@ -99,6 +102,14 @@ fun InsightsScreen(
                 headline = true,
                 modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
             )
+        }
+        // What to do with this month (the pace is on home): only for the month running now, as each is about today.
+        val useful = state.useful.takeIf { state.month == java.time.YearMonth.from(today) }
+        if (useful != null) {
+            val card = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1)
+            if (useful.comingUp.isNotEmpty()) item(key = "u-coming") { UsefulComingUpCard(useful.comingUp, today, onOpenFigure, card) }
+            useful.feeRoutes?.let { f -> item(key = "u-fees") { UsefulFeeRoutesCard(f, onOpenFigure, card) } }
+            useful.headsUp?.let { h -> item(key = "u-heads") { UsefulHeadsUpCard(h, onOpenFigure, card) } }
         }
         state.sections.forEach { section ->
             item(key = "s-${section.section}") {

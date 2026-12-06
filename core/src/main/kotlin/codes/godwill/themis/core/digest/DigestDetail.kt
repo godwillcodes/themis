@@ -120,6 +120,60 @@ object DigestText {
     private val SPACES = Regex("""\s{2,}""")
     private val BEFORE_PUNCTUATION = Regex("""\s+([,.;:])""")
 
+    /** What [marked] leaves where it took an identifier out. */
+    const val REMOVED = "[removed]"
+
+    private const val HOLE = "\uE000"
+    private val PRIVATE_USE = Regex("""\p{Co}+""")
+    private val HOLES = Regex("""\uE000(?:[\s\uE000]*\uE000)?""")
+
+    /**
+     * [s] with every identifier [scrub] takes out (links, email addresses, account endings,
+     * references, long numbers) replaced by [REMOVED], neighbours as one. Kept as written
+     * otherwise: no trimming, no length cap. For text the owner wrote and the app sends, so the
+     * owner can be shown exactly what went.
+     */
+    fun holes(s: String): String {
+        // Invisible format characters (zero-width spaces and joiners) go before the scan, so they
+        // cannot split a number the scan would take out; other control characters but line
+        // breaks and tabs become spaces. Applying it again then changes nothing.
+        var t = PRIVATE_USE.replace(java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC), " ")
+        t = OTHER_CONTROL.replace(FORMAT.replace(t, ""), " ")
+        // A calendar date ("2026-11-01", "1/11/2026") is no identifier, and a question needs it:
+        // held out of the scan, then put back.
+        val dates = ArrayList<String>()
+        t = DATE.replace(t) { m ->
+            if (!plausibleDate(m) || dates.size >= 0x100) return@replace m.value
+            dates += m.value
+            DATE_MARK + (DATE_INDEX + dates.size - 1).toChar()
+        }
+        for (r in listOf(URL, EMAIL, MASKED, ID, LONG_NUMBER)) t = r.replace(t, HOLE)
+        t = HOLES.replace(t, Regex.escapeReplacement(REMOVED))
+        return DATE_BACK.replace(t) { m -> dates.getOrNull(m.value[1].code - DATE_INDEX) ?: REMOVED }
+    }
+
+    private val FORMAT = Regex("""\p{Cf}+""")
+    private val OTHER_CONTROL = Regex("""[\p{Cc}&&[^\t\n\r]]+""")
+    private const val DATE_MARK = "\uE001"
+    private const val DATE_INDEX = 0xE100
+    // Not part of a longer run of numbers and separators ("12-11-26-00-01" is a number in pairs, not a date).
+    private val DATE = Regex("""(?<![\p{L}\p{N}])(?<!\p{N}[/.-])(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})([/.-])(\d{1,2})\5(\d{4}|\d{2}))(?![\p{L}\p{N}])(?![/.-]\p{N})""")
+    private val DATE_BACK = Regex("""\uE001[\uE100-\uE1FF]""")
+
+    private fun plausibleDate(m: MatchResult): Boolean {
+        val g = m.groupValues
+        return if (g[1].isNotEmpty()) {
+            g[2].toInt() in 1..12 && g[3].toInt() in 1..31
+        } else {
+            val a = g[4].toInt()
+            val b = g[6].toInt()
+            a in 1..31 && b in 1..31 && (a <= 12 || b <= 12)
+        }
+    }
+
+    /** [holes] on one line, spaces collapsed: a question as it is sent and shown. */
+    fun marked(s: String): String = SPACES.replace(CONTROL.replace(holes(s), " "), " ").trim()
+
     /** [s] without identifiers, on one line, at most [max] characters; null when nothing is left. */
     fun scrub(s: String?, max: Int): String? {
         if (s == null) return null

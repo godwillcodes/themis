@@ -190,11 +190,24 @@ data class MonthSummaryUi(
      * The whole amount for most figures; the fee under Fees; the gap before it under Unexplained.
      */
     val amounts: Map<Figure, Map<String, UiMoney>> = emptyMap(),
+    /**
+     * The month's transfers paired only because an Airtel Money receipt names the bank as its
+     * sender: almost always the owner's own top-up, but a friend's send from their Absa account
+     * minutes after an Absa debit of the same amount would pair the same way. Shown under
+     * "Set aside" with a note and "Not a transfer".
+     */
+    val bankNameMatches: List<BankNameMatchUi> = emptyList(),
 ) {
     fun total(f: Figure): UiMoney = figures[f] ?: UiMoney.ZERO
     fun count(f: Figure): Int = keys[f]?.size ?: 0
 
     override fun toString(): String = "MonthSummaryUi($month, hidden)"
+}
+
+/** One transfer paired on the bank's name: its amount, the day the money arrived, and the entry keys of its sides. */
+@Immutable
+data class BankNameMatchUi(val amount: UiMoney, val date: java.time.LocalDate, val keys: List<String>) {
+    override fun toString(): String = "BankNameMatchUi(hidden)"
 }
 
 @Immutable

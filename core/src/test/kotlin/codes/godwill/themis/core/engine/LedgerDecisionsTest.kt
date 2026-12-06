@@ -110,6 +110,24 @@ class LedgerDecisionsTest {
         assertEquals(listOf(Transfer(null, am("TEST0000040"), MatchBasis.OWN_IDENTITY)), ledger.transfers)
     }
 
+    /**
+     * "Not a transfer" now means ordinary money (decided in wave 2): a mark of false the owner
+     * made before, when it only set the review item aside, is read with the new meaning. On a
+     * receipt from the owner's own name with nothing to pair it, that is income.
+     */
+    @Test
+    fun `an earlier not-a-transfer mark on a one-sided own-identity receipt makes it income`() {
+        val events = listOf(receipt("r", 3000, "TEST0000041", 3, 3000, "JANE EXAMPLE"))
+        assertEquals(listOf(Transfer(null, am("TEST0000041"), MatchBasis.OWN_IDENTITY)), build(events).transfers, "without the mark: a one-sided transfer")
+        val decisions = OwnerDecisions(notTransfers = setOf(am("TEST0000041")))
+        val ledger = build(events, decisions)
+        assertEquals(emptyList(), ledger.transfers)
+        assertEquals(Treatment.INCOME, ledger.of(am("TEST0000041")).treatment)
+        assertEquals(emptyList(), ledger.review)
+        assertEquals(emptyList(), ledger.staleDecisions)
+        assertStableUnderShuffle(events, decisions)
+    }
+
     @Test
     fun `a marked entry is a one-sided transfer with no review item`() {
         val events = listOf(debit("d", 3000, ms(0)))

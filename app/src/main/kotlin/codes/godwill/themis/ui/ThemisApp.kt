@@ -9,6 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import codes.godwill.themis.R
+import codes.godwill.themis.chat.LocalChat
 import codes.godwill.themis.digest.LocalDigest
 import codes.godwill.themis.ui.components.EmptyState
 import codes.godwill.themis.ui.components.ErrorState
@@ -64,7 +69,13 @@ import codes.godwill.themis.ui.components.SharedScopes
 import codes.godwill.themis.ui.model.BalancesUi
 import codes.godwill.themis.ui.model.AccountUi
 import codes.godwill.themis.ui.model.UiMoney
-import codes.godwill.themis.ui.screens.parts.AccountBalanceCards
+import codes.godwill.themis.ui.screens.parts.AccountBalanceDetail
+import codes.godwill.themis.ui.screens.parts.AccountBalanceSheet
+import codes.godwill.themis.ui.screens.parts.CompactBalanceCards
+import codes.godwill.themis.ui.screens.parts.UsefulPaceCard
+import codes.godwill.themis.ui.components.PageTopBar
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.verticalScroll
 import codes.godwill.themis.ui.model.AccountsPromptUi
 import codes.godwill.themis.ui.model.CategoryChoicesUi
 import codes.godwill.themis.ui.model.CategoryPickerUi
@@ -176,6 +187,10 @@ data class ThemisActions(
     val onPreviousMonth: () -> Unit = {},
     val onNextMonth: () -> Unit = {},
     val onReviewAction: (ReviewItemUi, ReviewAction) -> Unit = { _, _ -> },
+    /** "Not a transfer" on a transfer paired on the bank's name: each of these entry keys is marked not a transfer. */
+    val onNotTransfer: (List<String>) -> Unit = {},
+    /** Undo of [onNotTransfer]: the marks on these entry keys are taken off, so the engine pairs them again. */
+    val onUndoNotTransfer: (List<String>) -> Unit = {},
     /** Open the category sheet for this transaction key. */
     val onRequestCategory: (String) -> Unit = {},
     val onCategoryAnswer: (String, CategoryAnswer) -> Unit = { _, _ -> },
@@ -198,6 +213,11 @@ data class ThemisActions(
     val settings: SettingsActions = SettingsActions(),
     /** The owner gave the balance an account holds now (Absa's texts print none). */
     val onSetBalance: (AccountUi, UiMoney) -> Unit = { _, _ -> },
+    /**
+     * A transaction from outside this month's screens is about to open (the chat's figures name
+     * entries of any month): the data layer loads its detail, so the selection can resolve.
+     */
+    val onShowEntry: (String) -> Unit = {},
 )
 
 enum class AppTab(val label: Int, val icon: ImageVector) {
@@ -251,7 +271,20 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     // "Add a reason" and "Choose" open a choice here; every other review answer goes to the data layer.
     var gapToken by rememberSaveable { mutableStateOf<String?>(null) }
     var chooseToken by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Not a transfer" takes the line away at once; the snackbar offers the way back.
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    val snackScope = rememberCoroutineScope()
+    val notTransferDone = stringResource(R.string.set_aside_not_transfer_done)
+    val undoLabel = stringResource(R.string.set_aside_undo)
     val reviewActions = actions.copy(
+        onNotTransfer = { keys ->
+            actions.onNotTransfer(keys)
+            snackScope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar(notTransferDone, actionLabel = undoLabel, duration = androidx.compose.material3.SnackbarDuration.Long)
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) actions.onUndoNotTransfer(keys)
+            }
+        },
         onReviewAction = { item, action ->
             when (action) {
                 ReviewAction.EXPLAIN_GAP -> gapToken = SelectionToken.of(item.id)
@@ -280,6 +313,10 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     // Set by a card tap and cleared once the month list has scrolled to the account's bar, so a
     // tab switch, a fold or a rescan never moves the owner's place again.
     var accountScrollPending by rememberSaveable { mutableStateOf(false) }
+    // The account whose full balance card is open (a sheet on the outer screen, the detail pane on the inner).
+    var balanceOpen by rememberSaveable { mutableStateOf<AccountUi?>(null) }
+    // An entry the chat asked to open, as a token, until its detail has loaded and it can be selected.
+    var pendingEntry by rememberSaveable { mutableStateOf<String?>(null) }
     val selectable = state.selectableKeys
     val resolved = remember(selectedToken, selectable) { SelectionToken.resolve(selectedToken, selectable) }
     // An earlier key (a settlement since merged into its hold) opens the entry by its current key.
@@ -293,12 +330,39 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
             selected != null && selected != resolved -> selectedToken = SelectionToken.of(selected)
         }
     }
-    val select: (String?) -> Unit = { key -> selectedToken = key?.let(SelectionToken::of) }
+    val select: (String?) -> Unit = { key ->
+        selectedToken = key?.let(SelectionToken::of)
+        if (key != null) balanceOpen = null
+    }
+    // The chat's entry is selected once the data layer has loaded it; a rebuild that drops it leaves nothing selected.
+    LaunchedEffect(pendingEntry, selectable) {
+        val token = pendingEntry ?: return@LaunchedEffect
+        if (SelectionToken.resolve(token, selectable) != null) {
+            selectedToken = token
+            balanceOpen = null
+            pendingEntry = null
+        }
+    }
+    val openEntry: (String) -> Unit = { key ->
+        if (key in selectable) {
+            select(key)
+        } else {
+            pendingEntry = SelectionToken.of(key)
+            actions.onShowEntry(key)
+        }
+    }
+    // A tab switch closes everything opened on the tab left: a page, the full balance card, and
+    // an entry the chat asked for that has not loaded yet (it must not open later, elsewhere).
+    val switchTab: (AppTab) -> Unit = { t ->
+        tab = t
+        page = null
+        balanceOpen = null
+        pendingEntry = null
+    }
     // A notification asked for a tab (the weekly summary opens Insights): show it, then say so.
     LaunchedEffect(state.openTab) {
         state.openTab?.let { asked ->
-            tab = asked
-            page = null
+            switchTab(asked)
             selectedToken = null
             actions.onTabOpened()
         }
@@ -306,6 +370,8 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     LaunchedEffect(state.openDigest) {
         if (state.openDigest) {
             page = PAGE_DIGEST
+            balanceOpen = null
+            pendingEntry = null
             selectedToken = null
             actions.onTabOpened()
         }
@@ -330,9 +396,12 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         onSelect = select,
         onFilter = { filter = it; accountFilter = null },
         onAccount = { accountFilter = it; accountScrollPending = it != null; if (it != null) filter = null },
-        onTab = { tab = it; page = null },
+        onTab = switchTab,
         page = page,
-        onPage = { page = it },
+        onPage = { page = it; pendingEntry = null },
+        balance = balanceOpen,
+        onBalance = { balanceOpen = it; if (it != null) selectedToken = null },
+        onOpenEntry = openEntry,
         settingsSection = settingsSection,
         onSettingsSection = { settingsSection = it },
         hiddenGroups = hiddenGroups.toSet(),
@@ -346,7 +415,10 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         onGroupPicker = { groupPickerToken = SelectionToken.of(it) },
     )
 
-    AdaptiveShell(panes, tab, selected, state.review.count, onTab = { tab = it; page = null; select(null) }, onBack = { select(null) })
+    AdaptiveShell(panes, tab, selected, state.review.count, onTab = { switchTab(it); select(null) }, onBack = { select(null) })
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        androidx.compose.material3.SnackbarHost(snackbar)
+    }
 
     state.picker?.let { picker ->
         CategoryPickerSheet(
@@ -407,6 +479,9 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
 private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCount: Int, onTab: (AppTab) -> Unit, onBack: () -> Unit) {
     val hinge = currentHinge()
     val haze = remember { HazeState() }
+    // "Ask Themis" (the connected build's chat): beside the bar or on the rail, only when there is a chat.
+    val onAsk: (() -> Unit)? = if (LocalChat.current.available) ({ panes.onPage(PAGE_CHAT) }) else null
+    val asking = panes.page == PAGE_CHAT && onAsk != null
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         when (val layout = ShellLayout.of(maxWidth, maxHeight, hinge)) {
             ShellLayout.Compact -> Box(Modifier.fillMaxSize()) {
@@ -414,23 +489,34 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
                 // keeps the end of every list clear of it; a safe guess until it is first measured.
                 val density = LocalDensity.current
                 var barHeight by remember { mutableStateOf(Spacing.floatingBarClearance) }
+                // The chat is a page of its own on the outer screen: its composer takes the bar's
+                // place at the bottom, and its back arrow (or the back gesture) returns.
+                val bottom = if (asking) {
+                    Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                } else {
+                    Modifier.padding(bottom = barHeight + Spacing.x1)
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .haze(haze)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(bottom = barHeight + Spacing.x1)
+                        .then(bottom)
                         .consumeWindowInsets(WindowInsets.safeDrawing),
                 ) { SinglePane(panes, selected, Modifier, onBack) }
-                FloatingNavBar(
-                    tab, reviewCount, onTab, haze,
-                    Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = with(density) { it.height.toDp() } },
-                )
+                if (!asking) {
+                    FloatingNavBar(
+                        tab, reviewCount, onTab, haze,
+                        Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = with(density) { it.height.toDp() } },
+                        onAsk = onAsk,
+                    )
+                }
+                panes.BalanceSheet()
             }
             // The rail carries the mark, so the pages beside it leave theirs out.
             is ShellLayout.TwoPane -> CompositionLocalProvider(LocalMarkInRail provides true) {
                 Row(Modifier.fillMaxSize()) {
-                    ThemisRail(tab, reviewCount, onTab = onTab)
+                    ThemisRail(tab, reviewCount, onTab = onTab, onAsk = onAsk, asking = asking)
                     // Settings is a list and detail of its own: it takes both panes.
                     if (panes.WidePage()) return@Row
                     Box(
@@ -441,8 +527,10 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
                             .consumeWindowInsets(WindowInsets.safeDrawing),
                     ) { panes.List() }
                     Spacer(Modifier.width(layout.gap))
-                    DetailCard(Modifier.weight(1f)) { panes.Detail(onBack = null) }
+                    DetailCard(Modifier.weight(1f)) { panes.Detail(onBack = panes.detailClose) }
                 }
+                // Back closes a detail opened from the chat, or a balance card, before anything else.
+                panes.detailClose?.let { close -> BackHandler(onBack = close) }
             }
             is ShellLayout.Tabletop -> Column(Modifier.fillMaxSize()) {
                 Box(
@@ -454,9 +542,10 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
                 ) { panes.List() }
                 Spacer(Modifier.height(layout.gap))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    DetailCard(Modifier.fillMaxSize().padding(bottom = Spacing.floatingBarClearance)) { panes.Detail(onBack = null) }
-                    FloatingNavBar(tab, reviewCount, onTab, null, Modifier.align(Alignment.BottomCenter))
+                    DetailCard(Modifier.fillMaxSize().padding(bottom = Spacing.floatingBarClearance)) { panes.Detail(onBack = panes.detailClose) }
+                    FloatingNavBar(tab, reviewCount, onTab, null, Modifier.align(Alignment.BottomCenter), onAsk = onAsk, asking = asking)
                 }
+                panes.detailClose?.let { close -> BackHandler(onBack = close) }
             }
         }
     }
@@ -532,7 +621,37 @@ private class Panes(
     val onHideGroup: (id: String, skipped: Boolean) -> Unit,
     val onShowSkipped: () -> Unit,
     val onGroupPicker: (String) -> Unit,
+    /** The account whose full balance card is open, and how to open or close one. */
+    val balance: AccountUi?,
+    val onBalance: (AccountUi?) -> Unit,
+    /** Opens a transaction by its key, whatever its month (the chat's figures). */
+    val onOpenEntry: (String) -> Unit,
 ) {
+    /**
+     * How the detail pane closes on a wide screen. The detail usually stays beside the list, so
+     * there is nothing to close; opened from the chat, or showing a balance card, it closes back
+     * to the page that opened it.
+     */
+    val detailClose: (() -> Unit)?
+        get() = when {
+            selected != null && page == PAGE_CHAT -> ({ onSelect(null) })
+            selected == null && balance != null -> ({ onBalance(null) })
+            else -> null
+        }
+
+    /** The full balance card as a sheet over the outer screen. */
+    @Composable
+    fun BalanceSheet() {
+        val account = balance ?: return
+        if (state.balances.of(account) == null) return
+        AccountBalanceSheet(
+            state.balances, account,
+            onShowPayments = { onBalance(null); onAccount(account) },
+            onDismiss = { onBalance(null) },
+            onSetBalance = actions.onSetBalance,
+        )
+    }
+
     @Composable
     fun List() {
         if (page != null && Page()) return
@@ -579,15 +698,30 @@ private class Panes(
                     account = account,
                     scrollToAccount = accountScrollPending,
                     onScrolledToAccount = onAccountScrolled,
-                    // The balance cards: each opens its account's rows for the month; Absa, whose
-                    // texts print no balance, takes one from the owner.
+                    onNotTransfer = actions.onNotTransfer,
+                    // The balances, compact so the month's hero stays in the first screenful: each
+                    // card opens its account in full (a sheet here, the detail pane when wide),
+                    // with its month, its lines that add up, the balance to give and its payments.
                     topContent = {
-                        AccountBalanceCards(
+                        CompactBalanceCards(
                             model = state.balances,
-                            onOpenAccount = { onAccount(it) },
-                            onSetBalance = actions.onSetBalance,
+                            onOpen = { onBalance(it) },
                             modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
                         )
+                    },
+                    // The pace since payday, under the hero, when it has something to say: this
+                    // month only, as the pace is about the cycle running now.
+                    belowHero = {
+                        val month = o.value.summary.month
+                        val useful = (state.insights as? LoadState.Ready)?.value
+                        val pace = useful?.takeIf { it.month == month && month == java.time.YearMonth.from(state.today) }?.useful?.pace
+                        if (pace != null && (pace.outSoFar.minor > 0 || pace.projected != null)) {
+                            UsefulPaceCard(
+                                pace, state.today,
+                                onOpenFigure = { onPage(PAGE_FIGURE + SelectionToken.of(it)) },
+                                modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+                            )
+                        }
                     },
                 )
             }
@@ -642,6 +776,29 @@ private class Panes(
             return true
         }
         val digest = LocalDigest.current
+        val chat = LocalChat.current
+        // The chat (connected build) lays out its conversations and the chat side by side, so it
+        // takes both panes. A transaction opened from it shows as usual instead: the chat in the
+        // list pane and the transaction beside it, until it is closed.
+        if (page == PAGE_CHAT && chat.available && selected == null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { ChatPage(chat) }
+            return true
+        }
+        // The AI keys, opened from the chat, back to the chat.
+        if (page == PAGE_CHAT_KEYS && digest.available) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { digest.KeysPage(onBack = { onPage(PAGE_CHAT) }) }
+            return true
+        }
         // The AI digest (connected build) lays out its own summaries and reading side by side, so
         // it takes both panes too rather than squeezing into the list pane.
         if (page == PAGE_DIGEST && digest.available) {
@@ -690,8 +847,16 @@ private class Panes(
     @Composable
     private fun Page(): Boolean {
         val p = page ?: return false
-        // "Message reading" opens from the settings page and goes back to it.
-        BackHandler { onPage(if (p == PAGE_MESSAGE_READING) PAGE_SETTINGS else null) }
+        // "Message reading" opens from the settings page and goes back to it; the AI keys opened from the chat go back to the chat.
+        BackHandler {
+            onPage(
+                when (p) {
+                    PAGE_MESSAGE_READING -> PAGE_SETTINGS
+                    PAGE_CHAT_KEYS -> PAGE_CHAT
+                    else -> null
+                },
+            )
+        }
         when {
             p == PAGE_FIRST_RUN -> {
                 val firstRun = state.firstRun ?: return false
@@ -738,6 +903,17 @@ private class Panes(
                 if (!digest.available) return false
                 digest.Page(onBack = { onPage(PAGE_SETTINGS) })
             }
+            // The connected build's chat: a page of its own, back to where it was opened from.
+            p == PAGE_CHAT -> {
+                val chat = LocalChat.current
+                if (!chat.available) return false
+                ChatPage(chat)
+            }
+            p == PAGE_CHAT_KEYS -> {
+                val digest = LocalDigest.current
+                if (!digest.available) return false
+                digest.KeysPage(onBack = { onPage(PAGE_CHAT) })
+            }
             p == PAGE_UNLABELLED -> UnlabelledScreen(state.unlabelled, onBack = { onPage(null) }, onLabel = actions.onRequestCategory)
             p.startsWith(PAGE_FIGURE) -> {
                 val insights = (state.insights as? LoadState.Ready)?.value ?: return false
@@ -756,9 +932,33 @@ private class Panes(
         return true
     }
 
+    /** The chat, with its figures opening their transactions and its key settings opening the digest's. */
+    @Composable
+    private fun ChatPage(chat: codes.godwill.themis.chat.ChatFeature) {
+        chat.Page(
+            onBack = { onPage(null) },
+            onOpenEntry = { key -> onOpenEntry(key.value) },
+            onOpenKeys = { onPage(PAGE_CHAT_KEYS) },
+        )
+    }
+
     @Composable
     fun Detail(onBack: (() -> Unit)?, key: String? = selected) {
         val detail = state.detailFor(key)
+        val account = balance
+        if (detail == null && account != null && state.balances.of(account) != null) {
+            // A balance card opened on the inner screen: the full card in the detail pane.
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                PageTopBar(stringResource(account.label), onBack = onBack)
+                AccountBalanceDetail(
+                    state.balances, account,
+                    onShowPayments = { onBalance(null); onAccount(account) },
+                    modifier = Modifier.padding(start = Spacing.x2, end = Spacing.x2, bottom = Spacing.x3),
+                    onSetBalance = actions.onSetBalance,
+                )
+            }
+            return
+        }
         if (detail == null) {
             EmptyState(
                 ThemisIcons.Overview,
@@ -784,4 +984,6 @@ private const val PAGE_UNLABELLED = "unlabelled"
 private const val PAGE_SETTINGS = "settings"
 private const val PAGE_MESSAGE_READING = "message_reading"
 private const val PAGE_DIGEST = "digest"
+private const val PAGE_CHAT = "chat"
+private const val PAGE_CHAT_KEYS = "chat_keys"
 private const val PAGE_FIGURE = "figure:"

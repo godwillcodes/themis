@@ -141,12 +141,9 @@ WRAPPER_JAR = "gradle/wrapper/gradle-wrapper.jar"
 # under app/src/main/res/font/. Any other .ttf or .otf is unreadable binary and fails.
 FONT_PATH = re.compile(r"^app/src/main/res/font/[a-z0-9_]+\.ttf$")
 ALLOWED_FONTS = {
-    # Geist[wght].ttf, google/fonts ofl/geist (SIL OFL 1.1)
-    "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
-    # InterTight[wght].ttf, google/fonts ofl/intertight (SIL OFL 1.1)
-    "b81b73dcb64df3c230cabade7df6c5773bf863233f24c9ee51087519f1f88b6f",
-    # GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf v5.000, google/fonts ofl/googlesansflex (SIL OFL 1.1)
-    "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba",
+    # SpaceGrotesk[wght].ttf, google/fonts ofl/spacegrotesk (SIL OFL 1.1), upstream
+    # floriankarsten/space-grotesk at commit 03507d024a01282884232081fc6011c09ff4e849
+    "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
 }
 MAGIC = {
     "png": lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"),
@@ -1046,11 +1043,18 @@ def self_test(private):
     expect("7b png outside res is not allowed", decode("x/" + res, tiny_png())[1])
     expect("7b real wrapper jar passes", decode(WRAPPER_JAR, b"PK\x03\x04rest")[1], False)
     expect("7b fake wrapper jar refused", decode(WRAPPER_JAR, b"junk")[1])
-    font = "app/src/main/res/font/geist.ttf"
-    # Adding a font is a reviewed change to this file: the set is exactly the three bundled faces.
-    expect("7c the font allowlist holds exactly the three bundled fonts", len(ALLOWED_FONTS) != 3, False)
+    font = "app/src/main/res/font/space_grotesk.ttf"
+    # Adding a font is a reviewed change to this file: the set is exactly the one bundled face.
+    expect("7c the font allowlist holds exactly the one bundled font", len(ALLOWED_FONTS) != 1, False)
     expect("7c unknown font refused", decode(font, b"\x00\x01\x00\x00" + os.urandom(64))[1])
-    expect("7c font outside res/font refused", decode("app/src/main/res/raw/geist.ttf", b"\x00\x01\x00\x00" + os.urandom(64))[1])
+    expect("7c font outside res/font refused", decode("app/src/main/res/raw/space_grotesk.ttf", b"\x00\x01\x00\x00" + os.urandom(64))[1])
+    # The pinned file itself passes, and one changed byte does not.
+    pinned = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "main", "res", "font", "space_grotesk.ttf")
+    if os.path.exists(pinned):
+        with open(pinned, "rb") as fh:
+            real = fh.read()
+        expect("7c the pinned Space Grotesk passes", decode(font, real)[1], False)
+        expect("7c one changed byte is refused", decode(font, real[:-1] + bytes([real[-1] ^ 1]))[1])
 
     # 25 and 12b: private layer on synthetic data, so this runs in CI too
     fake = PrivateValues()

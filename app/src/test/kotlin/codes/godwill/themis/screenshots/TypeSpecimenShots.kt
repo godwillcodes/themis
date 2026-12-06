@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import codes.godwill.themis.testing.TestApp
 import codes.godwill.themis.ui.theme.AmountStyles
-import codes.godwill.themis.ui.theme.FontChoice
 import codes.godwill.themis.ui.theme.Themis
 import org.junit.Rule
 import org.junit.Test
@@ -26,25 +25,23 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** One type specimen per bundled face: amounts in tabular figures, headings, body, labels. */
+/** The type specimen of the app's one face: amounts in tabular figures, headings, body, labels. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = TestApp::class, sdk = [35])
 class TypeSpecimenShots {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun specimens() {
-        FontChoice.entries.forEach { font ->
-            compose.shoot("board/type_${font.name.lowercase()}", Device.COMPONENT, font = font) { Specimen(font) }
-        }
+    @Test fun specimen() {
+        compose.shoot("board/type_space_grotesk", Device.COMPONENT) { Specimen() }
     }
 }
 
 @Composable
-private fun Specimen(font: FontChoice) {
+private fun Specimen() {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(font.displayName.uppercase(), style = MaterialTheme.typography.labelMedium, color = Themis.tokens.hero.accent)
+        Text("SPACE GROTESK", style = MaterialTheme.typography.labelMedium, color = Themis.tokens.hero.accent)
         Text("KSh 48,250", style = AmountStyles.Hero, color = c.onSurface)
         Text("Your month, at a glance", style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
         Text(

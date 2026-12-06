@@ -96,4 +96,70 @@ class ChatAnswerTest {
         for (t in listOf("", "{", "}", "{{f1}}", "{f1}{f2}", "f", "{f}", "\u0000", "١٢٣", "x".repeat(10_000))) ChatAnswer.parse(t, book())
         assertEquals(JsonValue.Null, JsonValue.Null)
     }
+
+    @Test
+    fun `numbers in Swahili, fractions, Roman numerals, ordinal dates and other words are hidden whole`() {
+        // Each case: the text, and the words that must not be shown.
+        val cases = listOf(
+            "You spent shilingi mia tano on lunch." to listOf("shilingi", "mia", "tano"),
+            "Spent mbili elfu" to listOf("mbili", "elfu"),
+            "Kodi: elfu tatu na mia tano." to listOf("elfu", "tatu", "mia", "tano"),
+            "Kodi ilikuwa hamsini." to listOf("hamsini"),
+            "Half of it went to food." to listOf("Half"),
+            "A third of your money went on rent." to listOf("third"),
+            "About a quarter went to fees." to listOf("quarter"),
+            "Spending rose by a fifth." to listOf("fifth"),
+            "Fees ate up a tenth of it." to listOf("tenth"),
+            "Three quarters went on food." to listOf("Three", "quarters"),
+            "You spent a grand on fuel." to listOf("grand"),
+            "That's a ton: XII payments." to listOf("XII"),
+            "You sent money on the first, the fifteenth and the thirtieth." to listOf("first", "fifteenth", "thirtieth"),
+            "It came on the twenty-first of October." to listOf("twenty-first"),
+            "zero" to listOf("zero"),
+            "You paid Jane Example one hundred and fifty bob." to listOf("hundred", "fifty", " and "),
+            "five hundred bob" to listOf("five", "hundred"),
+            "eleven payments" to listOf("eleven"),
+            "You have a hundred bob left" to listOf("hundred"),
+            "Ulitumia nusu ya mshahara." to listOf("nusu"),
+            "Robo ya pesa ilienda kwa chakula." to listOf("Robo"),
+            "Salio ni sifuri." to listOf("sifuri"),
+            "You paid seven hundred and one bob." to listOf("seven", "hundred", "one"),
+            "It came to one and a half thousand." to listOf("one", "half", "thousand"),
+        )
+        for ((text, gone) in cases) {
+            val a = ChatAnswer.parse(text, book())
+            assertTrue(a.untraced >= 1, text)
+            val shown = shown(a)
+            for (g in gone) assertFalse(shown.contains(g, ignoreCase = true), "$text => $shown")
+        }
+        // A phrase is one hidden figure, not a hidden word beside a shown one.
+        assertEquals(1, ChatAnswer.parse("Spent mbili elfu", book()).untraced)
+        assertEquals(1, ChatAnswer.parse("You spent shilingi mia tano on lunch.", book()).untraced)
+    }
+
+    @Test
+    fun `ordinary sentences are left whole`() {
+        val prose = listOf(
+            "Food took the crown this month.",
+            "That was the first time you paid there.",
+            "The second card is your Absa one.",
+            "This quarter looks calm.",
+            "Mia sent you something.",
+            "The grand total is {f1}.",
+            "Your CV and the DC trip were not in it.",
+            "One payment stood out, on behalf of the house.",
+            "Sawa, here's your week.",
+            "The civic fee and a mixed bag of groceries.",
+            "You spent more in the second half of the month.",
+            "In the first half of November things were quiet.",
+            "Mostly a third-party charge.",
+            "A third party collected it.",
+            "The MDL payment was not in it.",
+        )
+        for (text in prose) {
+            val a = ChatAnswer.parse(text, book())
+            assertEquals(0, a.untraced, text)
+            assertEquals(text.replace("{f1}", "KSh 12,345.50"), shown(a), text)
+        }
+    }
 }

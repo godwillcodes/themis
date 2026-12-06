@@ -10,6 +10,7 @@ import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.TemplateId
 import org.junit.jupiter.api.Tag
 import java.time.LocalDateTime
+import codes.godwill.themis.core.testing.CpuTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -64,27 +65,25 @@ class LedgerPerformanceTest {
         return evs
     }
 
-    /** The fastest of three runs, in milliseconds, so one garbage collection does not decide the result. */
-    private fun timeMs(events: List<ParsedEvent>): Long = (1..3).minOf {
-        System.gc()
-        val t0 = System.nanoTime()
-        engine.build(events, own)
-        (System.nanoTime() - t0) / 1_000_000
-    }
+    /**
+     * The fastest of five runs, in milliseconds of this thread's CPU time ([CpuTime]): a busy
+     * machine (the full suite runs its test classes in parallel) slows the wall clock, not this.
+     */
+    private fun timeMs(events: List<ParsedEvent>): Long = CpuTime.bestMs { engine.build(events, own) }
 
     @Test
-    fun `performance - 50,000 events build within two seconds and 100,000 in under three times that`() {
-        val n50 = inbox(50_000)
-        val n100 = inbox(100_000)
+    fun `performance - 50,000 events build within two seconds and four times as many events take well under sixteen times as long`() {
         engine.build(inbox(5_000), own) // warm the JIT
-        val timings = listOf(5_000, 10_000, 25_000).associateWith { timeMs(inbox(it)) }.toMutableMap()
-        val t50 = timeMs(n50)
-        val t100 = timeMs(n100)
-        timings[50_000] = t50
-        timings[100_000] = t100
-        timings.toSortedMap().forEach { (n, t) -> println("performance events=$n ms=$t") }
-        assertTrue(t50 <= 2_000, "50,000 events took $t50 ms")
-        assertTrue(t100 < 3 * maxOf(t50, 1), "100,000 events took $t100 ms against $t50 ms for 50,000")
+        val timings = listOf(5_000, 10_000, 25_000, 50_000, 100_000).associateWith { timeMs(inbox(it)) }
+        timings.forEach { (n, t) -> println("performance events=$n cpuMs=$t") }
+        val t25 = maxOf(timings.getValue(25_000), 1)
+        val t50 = timings.getValue(50_000)
+        val t100 = timings.getValue(100_000)
+        assertTrue(t50 <= 2_000, "50,000 events took $t50 ms of CPU time")
+        // Growth, not a stopwatch: four times the events at roughly linear cost is about four
+        // times the time; a pairwise (quadratic) step would be sixteen. Eight leaves room for
+        // noise in a small measurement and still catches quadratic growth.
+        assertTrue(t100 < 8 * t25, "100,000 events took $t100 ms against $t25 ms for 25,000")
     }
 
     @Test
@@ -106,7 +105,7 @@ class LedgerPerformanceTest {
         }
         engine.build(evs.take(500), own)
         val t = timeMs(evs)
-        println("performance dense events=${evs.size} ms=$t")
-        assertTrue(t <= 2_000, "a dense day took $t ms")
+        println("performance dense events=${evs.size} cpuMs=$t")
+        assertTrue(t <= 2_000, "a dense day took $t ms of CPU time")
     }
 }

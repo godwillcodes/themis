@@ -1,0 +1,49 @@
+package codes.godwill.themis.chat
+
+import android.app.Application
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** The offline build's chat is the no-op, and asking for it removes what a connected build kept. */
+@RunWith(AndroidJUnit4::class)
+class OfflineChatTest {
+
+    @Test fun `the offline feature shows nothing`() {
+        val feature = FlavorChat.feature(ApplicationProvider.getApplicationContext<Application>())
+        assertSame(NoChat, feature)
+        assertFalse(feature.available)
+    }
+
+    @Test fun `the cleanup deletes the conversations and the consent, and nothing else`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val files = listOf(ChatStorage.CONVERSATIONS_FILE, ChatStorage.CONVERSATIONS_FILE + ChatStorage.TEMP_SUFFIX)
+            .map { File(app.noBackupFilesDir, it).apply { writeText("made up") } }
+        app.getSharedPreferences(ChatStorage.PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean("consented", true).commit()
+        val other = File(app.noBackupFilesDir, "message-key.v1").apply { writeText("kept") }
+
+        OfflineChatCleanup.run(app)
+
+        files.forEach { assertFalse(it.exists(), it.name) }
+        assertFalse(app.getSharedPreferences(ChatStorage.PREFERENCES, Context.MODE_PRIVATE).contains("consented"))
+        assertTrue(other.exists(), "nothing else is touched")
+        other.delete()
+    }
+
+    @Test fun `the first call runs the cleanup`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val kept = File(app.noBackupFilesDir, ChatStorage.CONVERSATIONS_FILE).apply { writeText("made up") }
+        FlavorChat.cleaned = false
+        FlavorChat.feature(app)
+        // The cleanup runs off the main thread; wait for it, up to a generous bound.
+        val until = System.nanoTime() + 10_000_000_000L
+        while (kept.exists() && System.nanoTime() < until) Thread.sleep(5)
+        assertFalse(kept.exists())
+    }
+}

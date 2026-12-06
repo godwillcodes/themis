@@ -332,6 +332,37 @@ sealed interface FigureTitle {
     data class Bar(val kind: BarListKind?, val label: String?) : FigureTitle {
         override fun toString(): String = "Bar($kind, hidden)"
     }
+
+    /**
+     * A figure on one of the useful cards (see [UsefulUi]). [name] is the merchant's or person's
+     * display name for a payment coming up or a possible double charge; [route] the way of moving
+     * money for a fee route.
+     */
+    data class Useful(
+        val kind: UsefulFigureKind,
+        val name: String? = null,
+        val route: codes.godwill.themis.core.insights.FeeRoute? = null,
+    ) : FigureTitle {
+        override fun toString(): String = "Useful($kind, hidden)"
+    }
+}
+
+/** Which useful card a figure belongs to, for the entries page's title. */
+enum class UsefulFigureKind {
+    /** Money out since payday. */
+    PACE_PAYDAY,
+
+    /** Money out this month so far (no payday found). */
+    PACE_MONTH,
+
+    /** The payments a "coming up" guess is based on. */
+    COMING_UP,
+
+    /** The fees of one way of moving money. */
+    FEE_ROUTE,
+
+    /** Both charges of a possible double charge. */
+    CHARGED_TWICE,
 }
 
 /**
@@ -345,6 +376,13 @@ data class EntryFigureUi(
     val total: UiMoney,
     val derived: Boolean,
     val groups: List<EntryGroupUi>,
+    /**
+     * The amount the card showed when it is not [total]: a useful card's "usual" payment opens
+     * every payment it was worked out from, and a double charge shows one charge but opens both.
+     * The page names it and says what [total] is made of, so the tapped figure is never
+     * contradicted. Null when the card showed [total].
+     */
+    val cardFigure: UiMoney? = null,
 ) {
     val count: Int get() = groups.sumOf { it.lines.size + it.missing }
 

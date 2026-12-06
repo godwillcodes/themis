@@ -88,6 +88,8 @@ data class AppUi(
     val permission: PermissionState,
     /** The transaction whose "what was this for?" sheet is open. */
     val pickerKey: String? = null,
+    /** Transactions opened from outside this month's screens (the chat), newest last, a few at most. */
+    val shownKeys: List<String> = emptyList(),
     val messagePreview: MessagePreviewUi? = null,
     /** "Your accounts" is open again, from the month screen. */
     val editingAccounts: Boolean = false,
@@ -187,7 +189,9 @@ object AppStateBuilder {
         val unlabelledKeys = meaning.unlabelled.orEmpty()
         // And the entry a notification asked to label, whatever its month.
         val pickerKeys = listOfNotNull(ui.pickerKey?.let { runCatching { TransactionKey.restore(it) }.getOrNull() })
-        val wanted = (monthKeys + reviewKeys + partners + refunded + insightKeys + unlabelledKeys + pickerKeys).distinct()
+        // And the entries the chat opened, whatever their month.
+        val shownKeys = ui.shownKeys.mapNotNull { runCatching { TransactionKey.restore(it) }.getOrNull() }
+        val wanted = (monthKeys + reviewKeys + partners + refunded + insightKeys + unlabelledKeys + pickerKeys + shownKeys).distinct()
         val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, categoryOf)
         // An entry's earlier keys, so a selection made before a rebuild (a settlement that has since
         // merged into its hold, say) still opens it.
