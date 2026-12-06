@@ -21,6 +21,8 @@ data class AllInsights(
     val places: Places,
     val purposes: Purposes,
     val completeness: Completeness,
+    /** What to do with this month: pay cycle, pace, coming up, fee routes and more. Null only when built by hand. */
+    val useful: UsefulInsights? = null,
 ) : HasFigures {
     /** Each calculation by its name, in question order. */
     fun sections(): Map<String, HasFigures> = linkedMapOf(
@@ -29,7 +31,8 @@ data class AllInsights(
         "people" to people, "places" to places, "purposes" to purposes, "completeness" to completeness,
     )
 
-    override fun figures(): List<Figure> = sections().values.flatMap { it.figures() }
+    /** Every figure, the useful pieces' included, so the rows behind any of them can be loaded. */
+    override fun figures(): List<Figure> = sections().values.flatMap { it.figures() } + (useful?.figures().orEmpty())
 
     override fun toString(): String = "AllInsights(hidden)"
 }
@@ -38,6 +41,7 @@ object Insights {
     /** Runs every calculation once over one shared context. Pure. */
     fun compute(input: InsightInput): AllInsights {
         val ctx = InsightContext.of(input)
+        val recurring = recurring(ctx)
         return AllInsights(
             asOfMs = ctx.asOfMs,
             month = ctx.month,
@@ -48,13 +52,14 @@ object Insights {
             timing = timing(ctx),
             movingMoneyCost = movingMoneyCost(ctx),
             walletFunding = walletFunding(ctx),
-            recurring = recurring(ctx),
+            recurring = recurring,
             changes = changes(ctx),
             standsOut = standsOut(ctx),
             people = people(ctx),
             places = places(ctx),
             purposes = purposes(ctx),
             completeness = completeness(ctx),
+            useful = useful(ctx, recurring),
         )
     }
 }

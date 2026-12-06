@@ -70,7 +70,11 @@ class ToStringTest {
             FailedRun(listOf(MessageKey("m1")), Fx.ms(2026, 3, 4, 13), Fx.ms(2026, 3, 4, 14)),
             TopUp(Fx.key("k1234"), true, 4567), ForeignCurrency("USD", all.movingMoneyCost.fees, all.movingMoneyCost.fees, listOf("US")),
             Basis(Comparison.NONE, 4000, 5000, Confidence.HIGH),
+            QuietDays(1234, 5678, 9999, listOf(LocalDate.of(2026, 3, 4)), LocalDate.of(2026, 3, 1)),
+            TwiceCharged(all.movingMoneyCost.fees, all.movingMoneyCost.fees, 4321, "m:EXAMPLE 1234"),
         )
+        // The useful pieces are reached through AllInsights.useful above; this pins that they are there.
+        assertTrue(all.useful != null)
         walk(extra, setOf("US", "KE"))
     }
 }

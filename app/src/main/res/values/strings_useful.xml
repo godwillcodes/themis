@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "what to do with this month" pieces: pace, coming up, fee routes and heads-up. Themis voice: fact first, then the wink. -->
+<resources>
+    <!-- Pace -->
+    <string name="useful_pace_title_payday">Since payday</string>
+    <string name="useful_pace_title_month">This month so far</string>
+    <string name="useful_pace_day_of">Day %1$d of %2$d</string>
+    <string name="useful_pace_projection">On pace for %1$s by %2$s</string>
+    <string name="useful_pace_projection_month_end">month end</string>
+    <string name="useful_pace_too_early">The pace shows from day 7. Early days are all noise.</string>
+    <string name="useful_pace_previous">Same days last time: %1$s</string>
+    <string name="useful_pace_first_guess">Payday spotted from two pays, so treat it as a first guess.</string>
+    <string name="useful_pace_payday_due">Payday is due, so this cycle is nearly done.</string>
+    <string name="useful_pace_strip_description">Day strip: %1$d days spent on, %2$d with nothing spent, %3$d to go.</string>
+    <string name="useful_pace_strip_description_unknown">Day strip: %1$d days spent on, %2$d with nothing spent, %3$d to go, and %4$d from before your messages start.</string>
+    <plurals name="useful_quiet_days">
+        <item quantity="one">%d no-spend day so far</item>
+        <item quantity="other">%d no-spend days so far</item>
+    </plurals>
+    <plurals name="useful_quiet_streak">
+        <item quantity="one">Yesterday cost nothing. Your wallet had a lie-in.</item>
+        <item quantity="other">%d days in a row with nothing spent. Your wallet is on holiday.</item>
+    </plurals>
+    <string name="useful_open_spending">Show me</string>
+
+    <!-- Coming up -->
+    <string name="useful_coming_title">Coming up</string>
+    <string name="useful_coming_subtitle">Regulars due in the next week, going by your history</string>
+    <string name="useful_coming_usual">Usually %1$s</string>
+    <string name="useful_coming_usual_label">usually</string>
+    <string name="useful_coming_today">Expected today</string>
+    <string name="useful_coming_tomorrow">Expected tomorrow</string>
+    <plurals name="useful_coming_in_days">
+        <item quantity="one">In %1$d day</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
+    <plurals name="useful_coming_overdue">
+        <item quantity="one">Expected %1$d day ago</item>
+        <item quantity="other">Expected %1$d days ago</item>
+    </plurals>
+    <string name="useful_coming_unnamed">A regular payment</string>
+
+    <!-- Fee routes -->
+    <string name="useful_fees_title">Where your fees went</string>
+    <string name="useful_fees_total">%1$s in fees this month</string>
+    <string name="useful_fees_none">No fees this month. Every shilling went where you sent it.</string>
+    <string name="useful_route_send_to_mpesa">Sends to M-PESA</string>
+    <string name="useful_route_send_on_airtel">Sends within Airtel Money</string>
+    <string name="useful_route_pay_via_mpesa">Tills and paybills on M-PESA</string>
+    <string name="useful_route_airtel_payments">Bills, tokens and airtime</string>
+    <string name="useful_route_bank">From Absa</string>
+    <string name="useful_route_detail">%1$d of %2$d paid a fee</string>
+    <plurals name="useful_fees_free_on_airtel">
+        <item quantity="one">%d send within Airtel Money this month, and it was free.</item>
+        <item quantity="other">%d sends within Airtel Money this month, all free.</item>
+    </plurals>
+
+    <!-- Heads-up -->
+    <string name="useful_heads_title">Worth a look</string>
+    <plurals name="useful_heads_retried">
+        <item quantity="one">%d failed payment went through when you tried again.</item>
+        <item quantity="other">%d failed payments went through when you tried again.</item>
+    </plurals>
+    <plurals name="useful_heads_not_through">
+        <item quantity="one">%d failed payment wasn\'t followed by one that went through. If it mattered, it may still need doing.</item>
+        <item quantity="other">%d failed payments weren\'t followed by ones that went through. If they mattered, they may still need doing.</item>
+    </plurals>
+    <plurals name="useful_heads_twice">
+        <item quantity="one">Two %1$s charges at %2$s, %3$d minute apart. Charged twice, or two of them?</item>
+        <item quantity="other">Two %1$s charges at %2$s, %3$d minutes apart. Charged twice, or two of them?</item>
+    </plurals>
+    <plurals name="useful_heads_twice_unnamed">
+        <item quantity="one">Two %1$s bank charges, %2$d minute apart. Charged twice, or two of them?</item>
+        <item quantity="other">Two %1$s bank charges, %2$d minutes apart. Charged twice, or two of them?</item>
+    </plurals>
+    <string name="useful_heads_twice_same_minute">Two %1$s charges at %2$s in the same minute. Charged twice, or two of them?</string>
+    <string name="useful_heads_twice_same_minute_unnamed">Two %1$s bank charges in the same minute. Charged twice, or two of them?</string>
+    <string name="useful_heads_twice_note">Both still count in your totals.</string>
+</resources>

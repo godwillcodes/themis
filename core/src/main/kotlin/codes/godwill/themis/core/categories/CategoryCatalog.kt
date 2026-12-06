@@ -54,7 +54,9 @@ object CategoryCatalog {
      *      as income makes "From people"; money to a person counted as spending makes "People" (the
      *      heading itself: the data shows a person, not a relationship); airtime and bundles,
      *      electricity, loans and cash come from the categoriser's own rules;
-     *  (c) the owner has labelled anything with it: any category in [memory], or in [used].
+     *  (c) the owner has labelled anything with it: any category in [memory], or in [used];
+     *  (d) "home.rent" when one person was paid a steady amount a month apart (the rhythm the
+     *      "what was this for?" buttons lead with, see [rhythmHint]).
      * Nothing else is offered: not Family, Friends or Gift, not Salary, and not "Other", until the
      * owner has used them.
      */
@@ -71,6 +73,7 @@ object CategoryCatalog {
             if (person && e.treatment == Treatment.INCOME && MoneyDirection.of(e) == MoneyDirection.IN) out += CategoryTree.FROM_PEOPLE
             if (person && e.treatment == Treatment.SPENDING && MoneyDirection.of(e) == MoneyDirection.OUT) out += CategoryTree.PEOPLE
         }
+        if (RENT !in out && hasMonthlyPersonRhythm(entries)) out += RENT
         out += memory.entries.values
         out += memory.merchants.values
         out += memory.people.values.mapNotNull { it.category }
