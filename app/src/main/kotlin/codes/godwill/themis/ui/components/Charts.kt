@@ -46,6 +46,7 @@ import codes.godwill.themis.ui.theme.CategoryStyle
 import codes.godwill.themis.ui.theme.LocalReducedMotion
 import codes.godwill.themis.ui.theme.MotionToken
 import codes.godwill.themis.ui.theme.Spacing
+import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.themisSpec
 import java.math.BigInteger
 
@@ -194,7 +195,7 @@ fun CategoryBreakdown(slices: List<CategorySpend>, modifier: Modifier = Modifier
                         Text("${MoneyFormat.format(s.amount)} · $pct%", style = AmountStyles.Small, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Spacer(Modifier.height(6.dp))
-                    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+                    val track = Themis.look.chartTrack
                     Canvas(Modifier.fillMaxWidth().height(6.dp)) {
                         val r = CornerRadius(size.height / 2)
                         drawRoundRect(track, cornerRadius = r)

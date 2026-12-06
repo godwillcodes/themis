@@ -58,7 +58,10 @@ data class Appearance(
     val skin: Skin = Skin.INK,
     /** "Match my wallpaper" (dynamic colour). Off by default: the brand is the default. */
     val matchWallpaper: Boolean = false,
-    /** The face; not a setting, a constant (FontChoice.Default), varied only by the options board. */
+    /**
+     * The typeface the owner picked in Appearance (saved with the rest of it); FontChoice.Default
+     * until they choose another.
+     */
     val font: FontChoice = FontChoice.Default,
 )
 
@@ -109,6 +112,8 @@ data class ThemisTokens(
     val categories: List<Color>,
     val shapes: SkinShapes,
     val amounts: AmountTypography,
+    /** Surfaces, depth, list treatment, headings, chart accents and backdrop of the skin ([SkinLook]). */
+    val look: SkinLook,
 ) {
     fun category(slot: CategorySlot): Color = categories[slot.ordinal]
 }
@@ -121,6 +126,7 @@ internal fun ThemePalette.tokens(skin: Skin, dark: Boolean, font: FontChoice) = 
     categories = categories.map(::Color),
     shapes = SkinShapes.of(skin),
     amounts = AmountTypography.of(font),
+    look = SkinLook.of(skin, dark, scheme),
 )
 
 internal fun SchemeTokens.toColorScheme(dark: Boolean): ColorScheme {
@@ -277,6 +283,10 @@ private fun animatedPalette(target: ThemePalette, reduced: Boolean): ThemePalett
 object Themis {
     val semantic: SemanticColors
         @Composable @ReadOnlyComposable get() = LocalThemisTokens.current.semantic
+
+    /** The skin's look beyond colour roles: surfaces, depth, lists, headings, charts, backdrop. */
+    val look: SkinLook
+        @Composable @ReadOnlyComposable get() = LocalThemisTokens.current.look
 
     /** The skin, mode, hero colours, category colours, corners and amount styles in use. */
     val tokens: ThemisTokens

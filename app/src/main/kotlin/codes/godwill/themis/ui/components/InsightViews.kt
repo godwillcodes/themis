@@ -75,7 +75,12 @@ import codes.godwill.themis.ui.model.SmallChartUi
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.theme.AmountStyles
 import codes.godwill.themis.ui.theme.NUMERIC_FEATURES
+import codes.godwill.themis.ui.theme.Skin
 import codes.godwill.themis.ui.theme.Spacing
+import codes.godwill.themis.ui.theme.Themis
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.draw.clip
 import codes.godwill.themis.ui.theme.ThemisIcons
 import java.time.LocalDate
 
@@ -183,28 +188,38 @@ fun ObservationCard(
         }
     }
     if (headline) {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = if (observation.emphasised) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            shape = MaterialTheme.shapes.large,
-        ) { body() }
+        ThemisCard(modifier.fillMaxWidth(), raised = observation.emphasised, contentPadding = PaddingValues(0.dp)) { body() }
     } else {
         Box(modifier.fillMaxWidth()) { body() }
     }
 }
 
-/** A chip with an amount that opens the [count] entries behind it. */
+/** A chip with an amount that opens the [count] entries behind it, in the skin's chip colours. A 48 dp target. */
 @Composable
 fun FigureChip(amount: UiMoney, count: Int, onClick: () -> Unit) {
     val spoken = pluralStringResource(R.plurals.insights_open_entries, count, count, SpokenMoney.amount(amount))
-    AssistChip(
-        onClick = onClick,
-        label = { Text(MoneyFormat.format(amount), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = NUMERIC_FEATURES)) },
-        trailingIcon = { Icon(ThemisIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-        modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = spoken },
-    )
+    val look = Themis.look
+    Box(
+        Modifier
+            .heightIn(min = Spacing.touchTarget)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(CircleShape)
+                .background(look.chip)
+                .border(1.dp, look.chipBorder, CircleShape)
+                .padding(start = Spacing.x1_5, end = Spacing.x1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(MoneyFormat.format(amount), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = NUMERIC_FEATURES), color = look.onChip)
+            Spacer(Modifier.width(Spacing.half))
+            Icon(ThemisIcons.ChevronRight, contentDescription = null, tint = look.onChip, modifier = Modifier.size(16.dp))
+        }
+    }
 }
 
 /**
@@ -275,11 +290,11 @@ private fun BarRow(kind: BarListKind, bar: BarUi, label: String, value: Long, ma
     }
 }
 
-/** A bar on its track. Spending with no category is drawn in the outline colour, not the brand's. */
+/** A bar on its track, in the skin's chart accent. Spending with no category is drawn in the outline colour. */
 @Composable
 fun ScaleBar(fraction: Float, modifier: Modifier = Modifier, muted: Boolean = false) {
-    val fill = if (muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val fill = if (muted) MaterialTheme.colorScheme.outline else Themis.look.chartAccent
+    val track = Themis.look.chartTrack
     Box(modifier.fillMaxWidth().height(8.dp).background(track, CircleShape)) {
         if (fraction > 0f) {
             // A sliver still shows: at least the bar's height, so a small amount is not invisible.
@@ -296,12 +311,15 @@ fun ScaleBar(fraction: Float, modifier: Modifier = Modifier, muted: Boolean = fa
 fun WeekChart(chart: SmallChartUi, onOpenFigure: (String) -> Unit, modifier: Modifier = Modifier) {
     val max = chart.bars.maxOfOrNull { it.amount.minor }?.coerceAtLeast(1L) ?: 1L
     val nothing = stringResource(R.string.insights_chart_none)
-    val fill = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val look = Themis.look
+    val glow = Themis.tokens.skin == Skin.NOIR
+    // One highlight only: on a tie, the first of the busiest days.
+    val highlighted = busiestIndex(chart.bars.map { it.amount.minor })
+    val track = look.chartTrack
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1)) {
         ChartTitle(stringResource(chart.kind.title))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.half)) {
-            chart.bars.forEach { bar ->
+            chart.bars.forEachIndexed { i, bar ->
                 val label = bar.label.orEmpty()
                 val spoken = stringResource(R.string.insights_chart_item, label, if (bar.amount.minor > 0) SpokenMoney.amount(bar.amount) else nothing)
                 val id = bar.figureId
@@ -314,6 +332,8 @@ fun WeekChart(chart: SmallChartUi, onOpenFigure: (String) -> Unit, modifier: Mod
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val fraction = (bar.amount.minor.coerceAtLeast(0L).toDouble() / max).toFloat()
+                    // The busiest day takes the highlight; the rest the skin's chart accent.
+                    val fill = if (i == highlighted) look.chartHighlight else look.chartAccent
                     Canvas(Modifier.fillMaxWidth().height(CHART_HEIGHT)) {
                         val w = size.width * 0.6f
                         val x = (size.width - w) / 2f
@@ -321,6 +341,11 @@ fun WeekChart(chart: SmallChartUi, onOpenFigure: (String) -> Unit, modifier: Mod
                         drawRoundRect(track, Offset(x, 0f), Size(w, size.height), r)
                         if (fraction > 0f) {
                             val h = (size.height * fraction).coerceAtLeast(w / 2f)
+                            if (glow && i == highlighted) {
+                                // Noir: the busiest day glows like an ember; the rest stay quiet.
+                                val g = 6.dp.toPx()
+                                drawRoundRect(fill.copy(alpha = 0.22f), Offset(x - g, size.height - h - g), Size(w + 2 * g, h + 2 * g), CornerRadius(w / 4f + g))
+                            }
                             drawRoundRect(fill, Offset(x, size.height - h), Size(w, h), r)
                         }
                     }
@@ -339,8 +364,8 @@ fun WeekChart(chart: SmallChartUi, onOpenFigure: (String) -> Unit, modifier: Mod
 @Composable
 fun HourChart(chart: SmallChartUi, modifier: Modifier = Modifier) {
     val max = chart.bars.maxOfOrNull { it.amount.minor }?.coerceAtLeast(1L) ?: 1L
-    val fill = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val fill = Themis.look.chartAccent
+    val track = Themis.look.chartTrack
     val busiest = chart.bars.withIndex().filter { it.value.amount.minor > 0 }.sortedByDescending { it.value.amount.minor }.take(3)
         .map { (h, bar) -> stringResource(R.string.insights_chart_item, stringResource(R.string.insights_chart_hour, "%02d".format(h)), SpokenMoney.amount(bar.amount)) }
     val description = stringResource(R.string.insights_chart_hours_spoken, busiest.joinToString("; "))
@@ -352,11 +377,12 @@ fun HourChart(chart: SmallChartUi, modifier: Modifier = Modifier) {
             val w = slot * 0.6f
             chart.bars.forEachIndexed { i, bar ->
                 val x = i * slot + (slot - w) / 2f
-                drawRect(track, Offset(x, 0f), Size(w, size.height))
+                val r = CornerRadius(w / 2f, w / 2f)
+                drawRoundRect(track, Offset(x, 0f), Size(w, size.height), r)
                 val fraction = (bar.amount.minor.coerceAtLeast(0L).toDouble() / max).toFloat()
                 if (fraction > 0f) {
-                    val h = (size.height * fraction).coerceAtLeast(2f)
-                    drawRect(fill, Offset(x, size.height - h), Size(w, h))
+                    val h = (size.height * fraction).coerceAtLeast(w)
+                    drawRoundRect(fill, Offset(x, size.height - h), Size(w, h), r)
                 }
             }
         }
@@ -393,8 +419,8 @@ private val CHART_HEIGHT = 88.dp
  */
 @Composable
 fun CoverageBar(coveredBp: Int, targetBp: Int?, modifier: Modifier = Modifier) {
-    val fill = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val fill = Themis.look.chartAccent
+    val track = Themis.look.chartTrack
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
     val tickWidth = with(LocalDensity.current) { 2.dp.toPx() }
     val covered = (coveredBp / 10_000f).coerceIn(0f, 1f)
@@ -435,4 +461,11 @@ fun CalmConfirmation(title: String, body: String, modifier: Modifier = Modifier)
             }
         }
     }
+}
+
+/** The one bar a chart highlights: the first of the largest positive amounts, or -1 when none is above zero. */
+internal fun busiestIndex(amounts: List<Long>): Int {
+    var best = -1
+    amounts.forEachIndexed { i, a -> if (a > 0 && (best < 0 || a > amounts[best])) best = i }
+    return best
 }

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +20,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.components.AmountText
+import codes.godwill.themis.ui.components.EmptyState
+import codes.godwill.themis.ui.components.ListPosition
+import codes.godwill.themis.ui.components.ThemisCard
+import codes.godwill.themis.ui.components.skinBackdrop
+import codes.godwill.themis.ui.theme.ThemisIcons
 import codes.godwill.themis.ui.components.ObservationText
 import codes.godwill.themis.ui.components.PageTopBar
 import codes.godwill.themis.ui.components.SectionHeader
@@ -56,10 +61,10 @@ fun EntryListScreen(
 ) {
     val words = rememberInsightWords(today)
     val unlabelled = stringResource(R.string.insights_unlabelled)
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+    LazyColumn(modifier.fillMaxSize().skinBackdrop(), state = listState, contentPadding = contentPadding) {
         item(key = "top") { PageTopBar(stringResource(R.string.entries_title), onBack = onBack) }
         item(key = "figure") {
-            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1)) {
+            ThemisCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1), raised = true) {
                 when (val t = figure.title) {
                     is FigureTitle.Observation -> {
                         val o = insights.observation(t.observationId)
@@ -72,8 +77,8 @@ fun EntryListScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Spacer(Modifier.height(Spacing.x1))
-                AmountText(figure.total, style = AmountStyles.Figure)
+                Spacer(Modifier.height(Spacing.x1_5))
+                AmountText(figure.total, style = AmountStyles.Hero, fitWidth = true)
                 Text(
                     if (figure.derived) {
                         stringResource(R.string.entries_derived)
@@ -87,12 +92,7 @@ fun EntryListScreen(
         }
         if (figure.groups.all { it.lines.isEmpty() && it.missing == 0 }) {
             item(key = "empty") {
-                Text(
-                    stringResource(R.string.entries_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(Spacing.x2),
-                )
+                EmptyState(ThemisIcons.Inbox, stringResource(R.string.entries_empty_title), stringResource(R.string.entries_empty))
             }
         }
         figure.groups.forEachIndexed { i, group ->
@@ -106,12 +106,13 @@ fun EntryListScreen(
                     )
                 }
             }
-            items(group.lines, key = { "g$i-${it.row.key}" }) { line ->
+            itemsIndexed(group.lines, key = { _, l -> "g$i-${l.row.key}" }) { n, line ->
                 TransactionRow(
                     line.row.copy(amount = line.amount, share = null),
                     onClick = { onRowClick(line.row.key) },
                     selected = line.row.key == selectedKey,
                     caption = lineCaption(line),
+                    position = ListPosition.of(n, group.lines.size),
                 )
             }
             if (group.missing > 0) {

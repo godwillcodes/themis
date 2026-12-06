@@ -18,7 +18,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.theme.HeaderTreatment
 import codes.godwill.themis.ui.theme.Spacing
+import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
 
 /** A page's top row: back, a title that wraps rather than clips, and at most one text action. */
@@ -39,7 +41,7 @@ fun PageTopBar(
         }
         Text(
             title,
-            style = MaterialTheme.typography.titleLarge,
+            style = if (Themis.look.header == HeaderTreatment.SHOUT) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,

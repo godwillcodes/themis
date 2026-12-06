@@ -14,11 +14,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +34,18 @@ import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.model.AccountsPromptUi
 import codes.godwill.themis.ui.theme.Spacing
+import codes.godwill.themis.ui.theme.ThemisIcons
+import codes.godwill.themis.ui.components.ButtonEmphasis
+import codes.godwill.themis.ui.components.ProviderMonogram
+import codes.godwill.themis.ui.components.ThemisButton
+import codes.godwill.themis.ui.components.ThemisCard
+import codes.godwill.themis.ui.components.ThemisMark
+import codes.godwill.themis.ui.components.skinBackdrop
+import codes.godwill.themis.ui.model.AccountUi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
 
 /** What a valid answer looks like. The engine needs at least three digits of an ending and nine of a number. */
 internal object AccountsInput {
@@ -61,7 +72,7 @@ fun AccountsScreen(
 ) {
     var absa by rememberSaveable(state.isEdit) { mutableStateOf(state.absaEnding) }
     var airtel by rememberSaveable(state.isEdit) { mutableStateOf(state.airtelNumber) }
-    Box(modifier.fillMaxSize().padding(contentPadding).imePadding(), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxSize().skinBackdrop().padding(contentPadding).imePadding(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = Spacing.maxContentWidth)
@@ -69,6 +80,8 @@ fun AccountsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.x3, vertical = Spacing.x4),
         ) {
+            ThemisMark(size = 40.dp)
+            Spacer(Modifier.height(Spacing.x3))
             Text(
                 stringResource(if (state.isEdit) R.string.accounts_edit_title else R.string.accounts_title),
                 style = MaterialTheme.typography.headlineMedium,
@@ -78,6 +91,19 @@ fun AccountsScreen(
             Spacer(Modifier.height(Spacing.x1_5))
             Text(stringResource(if (state.isEdit) R.string.accounts_edit_body else R.string.accounts_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(Spacing.x3))
+            ThemisCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProviderMonogram(AccountUi.ABSA, size = 20.dp, ring = Color.Transparent)
+                Spacer(Modifier.width(Spacing.x1))
+                Text(stringResource(R.string.account_absa), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(Spacing.x2))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProviderMonogram(AccountUi.AIRTEL_MONEY, size = 20.dp, ring = Color.Transparent)
+                Spacer(Modifier.width(Spacing.x1))
+                Text(stringResource(R.string.account_airtel_money), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(Spacing.x1))
             OutlinedTextField(
                 value = absa,
                 onValueChange = { v -> absa = v.filter { it.isDigit() }.take(6) },
@@ -99,15 +125,26 @@ fun AccountsScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
             Spacer(Modifier.height(Spacing.x3))
-            Button(
+            ThemisButton(
+                stringResource(R.string.accounts_save),
                 onClick = { onSave(absa, airtel.trim()) },
                 enabled = AccountsInput.canSave(absa, airtel, state.isEdit),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            ) { Text(stringResource(R.string.accounts_save)) }
+            )
             Spacer(Modifier.height(Spacing.x1))
-            TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.touchTarget)) {
-                Text(stringResource(if (state.isEdit) R.string.accounts_cancel else R.string.accounts_skip))
+            ThemisButton(
+                stringResource(if (state.isEdit) R.string.accounts_cancel else R.string.accounts_skip),
+                onClick = onSkip,
+                emphasis = ButtonEmphasis.TEXT,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Spacing.x2))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(ThemisIcons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(Spacing.x1))
+                Text(stringResource(R.string.accounts_private), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

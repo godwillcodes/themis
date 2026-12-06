@@ -1,24 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words of the design system: the hero card, charts, states, the shell and Appearance. In the Themis voice. -->
 <resources>
-    <!-- Hero "month at a glance" -->
-    <string name="hero_spent_in">Spent in %1$s</string>
-    <string name="hero_received">In</string>
-    <string name="hero_fees">Fees</string>
-    <string name="hero_pending">Includes %1$s still on its way</string>
-    <!-- %1$d is a whole percentage, 0 to 999. -->
-    <string name="hero_share_of_income">%1$d%% of what came in</string>
-    <!-- %1$d is 999. -->
-    <string name="hero_share_capped">Over %1$d%% of what came in</string>
-    <string name="hero_nothing_in">Nothing came in yet this month</string>
-    <string name="hero_spoken">Spent in %1$s: %2$s</string>
 
-    <!-- Charts -->
-    <string name="chart_spent_centre">spent</string>
-    <!-- %1$s is a category, %2$s an amount, %3$d a whole percentage. -->
-    <string name="chart_slice_spoken">%1$s, %2$s, %3$d percent</string>
-    <string name="chart_ring_spoken">Where it went: %1$s</string>
-    <string name="chart_crown">%1$s took the crown this month</string>
 
     <!-- States -->
     <string name="state_empty_title">Nothing here yet</string>

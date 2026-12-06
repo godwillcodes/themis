@@ -21,6 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -49,6 +54,9 @@ import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
 
+/** How many set-aside figures show before "Show more". */
+private const val SET_ASIDE_SHOWN = 3
+
 /** The figures listed under "kept out of in and out", in order. Each is shown only when non-empty. */
 private val KEPT_APART = listOf(
     Figure.TRANSFERS_OUT, Figure.TRANSFERS_IN, Figure.PROBABLE_TRANSFERS_OUT, Figure.PROBABLE_TRANSFERS_IN,
@@ -68,11 +76,7 @@ fun MonthSummaryCard(
     onFigureClick: (Figure) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = MaterialTheme.shapes.large,
-    ) {
+    ThemisCard(modifier = modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Column(Modifier.padding(vertical = Spacing.x1)) {
             // The hero figure.
             FigureButton(Figure.MONEY_OUT, summary, onFigureClick) {
@@ -107,7 +111,7 @@ fun MonthSummaryCard(
 
             val apart = KEPT_APART.filter { summary.count(it) > 0 }
             if (apart.isNotEmpty() || summary.foreign.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = Spacing.x1), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(Modifier.padding(vertical = Spacing.x1), color = Themis.look.divider)
                 Text(
                     stringResource(R.string.summary_kept_apart),
                     style = MaterialTheme.typography.labelLarge,
@@ -121,7 +125,7 @@ fun MonthSummaryCard(
             }
 
             if (summary.accounts.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = Spacing.x1), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(Modifier.padding(vertical = Spacing.x1), color = Themis.look.divider)
                 Text(
                     stringResource(R.string.summary_accounts),
                     style = MaterialTheme.typography.labelLarge,
@@ -140,6 +144,81 @@ fun MonthSummaryCard(
                             parts.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Everything the month keeps out of money in and money out (transfers between the owner's own
+ * accounts, refunds, loans, money on its way, unexplained changes, other currencies), as one
+ * quiet card under the hero, and how each account was checked as a footnote. Each line is a
+ * button that opens exactly the entries behind its figure. Nothing to show: nothing drawn.
+ */
+@Composable
+fun MonthSetAsideCard(
+    summary: MonthSummaryUi,
+    onFigureClick: (Figure) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val apart = KEPT_APART.filter { summary.count(it) > 0 }
+    if (apart.isEmpty() && summary.foreign.isEmpty() && summary.accounts.isEmpty()) return
+    ThemisCard(modifier = modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = Spacing.x1)) {
+        if (apart.isNotEmpty() || summary.foreign.isNotEmpty()) {
+            Text(
+                stringResource(R.string.summary_kept_apart),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = Spacing.x2, end = Spacing.x2, top = Spacing.x1).semantics { heading() },
+            )
+            Text(
+                stringResource(R.string.summary_kept_apart_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.half),
+            )
+            // The first few, then the rest on request, so the month's own payments stay near the top.
+            val lines: List<@Composable () -> Unit> = apart.map { f -> @Composable { FigureLine(f, summary.total(f), summary.count(f), onFigureClick) } } +
+                if (summary.foreign.isNotEmpty()) listOf(@Composable { FigureLine(Figure.FOREIGN, null, summary.count(Figure.FOREIGN), onFigureClick, summary.foreign) }) else emptyList()
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            val shown = if (expanded || lines.size <= SET_ASIDE_SHOWN + 1) lines else lines.take(SET_ASIDE_SHOWN)
+            shown.forEach { it() }
+            if (lines.size > SET_ASIDE_SHOWN + 1) {
+                val more = lines.size - SET_ASIDE_SHOWN
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.padding(horizontal = Spacing.x1).heightIn(min = Spacing.touchTarget),
+                ) {
+                    Text(if (expanded) stringResource(R.string.insights_show_fewer) else pluralStringResource(R.plurals.insights_show_more, more, more))
+                }
+            }
+        }
+        if (summary.accounts.isNotEmpty()) {
+            if (apart.isNotEmpty() || summary.foreign.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1), color = Themis.look.divider)
+            }
+            Column(Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) {
+                summary.accounts.forEach { a ->
+                    val parts = buildList {
+                        add(pluralStringResource(R.plurals.summary_transaction_count, a.transactionCount, a.transactionCount))
+                        if (a.gapCount > 0) add(pluralStringResource(R.plurals.summary_gap_count, a.gapCount, a.gapCount))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProviderMonogram(a.account, size = 18.dp, ring = Color.Transparent)
+                        Spacer(Modifier.width(Spacing.x1))
+                        Text(
+                            stringResource(a.account.label) + " · " + stringResource(a.account.verification.label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            parts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (a.gapCount > 0) Themis.semantic.warning.fg else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

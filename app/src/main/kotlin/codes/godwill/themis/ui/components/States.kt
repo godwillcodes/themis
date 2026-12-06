@@ -49,10 +49,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.graphics.shapes.toPath
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.theme.HeaderTreatment
 import codes.godwill.themis.ui.theme.LocalReducedMotion
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
@@ -95,7 +98,7 @@ fun EmptyState(
         modifier.fillMaxWidth().padding(horizontal = Spacing.x3, vertical = Spacing.x5),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        StateIllustration(icon, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        StateIllustration(icon, Themis.look.illustration, Themis.look.onIllustration)
         Spacer(Modifier.height(Spacing.x3))
         Text(
             title,
@@ -114,7 +117,7 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.x3))
-            Button(onClick = onAction, modifier = Modifier.heightIn(min = Spacing.touchTarget)) { Text(actionLabel) }
+            ThemisButton(actionLabel, onClick = onAction)
         }
     }
 }
@@ -135,7 +138,7 @@ fun ErrorState(title: String, body: String, actionLabel: String, onAction: () ->
         Spacer(Modifier.height(Spacing.x1))
         Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
         Spacer(Modifier.height(Spacing.x3))
-        Button(onClick = onAction, modifier = Modifier.heightIn(min = Spacing.touchTarget)) { Text(actionLabel) }
+        ThemisButton(actionLabel, onClick = onAction)
     }
 }
 
@@ -168,7 +171,7 @@ fun LoadingSkeleton(modifier: Modifier = Modifier, rows: Int = 6) {
             .then(shimmer),
     ) {
         Box(
-            Modifier.padding(Spacing.x2).fillMaxWidth().height(196.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(tokens.shapes.hero)),
+            Modifier.padding(Spacing.x2).fillMaxWidth().height(196.dp).background(tokens.look.card, RoundedCornerShape(tokens.shapes.hero)),
             contentAlignment = Alignment.Center,
         ) { MorphingLoader(size = 40.dp) }
         repeat(rows) {
@@ -186,8 +189,11 @@ fun LoadingSkeleton(modifier: Modifier = Modifier, rows: Int = 6) {
 }
 
 /**
- * A list section title, marked as a heading so TalkBack users can jump between sections. Bold
- * and close to its content (more space above than below), so sections read as chapters.
+ * A list section title, marked as a heading so TalkBack users can jump between sections, in the
+ * skin's voice ([codes.godwill.themis.ui.theme.HeaderTreatment]): an editorial overline over a
+ * hairline (Ink), a quiet label led by an ember dot (Noir), a big heavy headline (Bold). Close to
+ * its content (more space above than below), so sections read as chapters. Its background is the
+ * page's, so it can stick to the top of a list.
  */
 @Composable
 fun SectionHeader(
@@ -196,25 +202,55 @@ fun SectionHeader(
     trailing: String? = null,
     trailingDescription: String? = null,
 ) {
+    val look = Themis.look
+    val c = MaterialTheme.colorScheme
+    val titleStyle = when (look.header) {
+        HeaderTreatment.EDITORIAL -> MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.14.em)
+        HeaderTreatment.EMBER_DOT -> MaterialTheme.typography.titleSmall
+        HeaderTreatment.SHOUT -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em)
+    }
+    val shown = if (look.header == HeaderTreatment.EDITORIAL) title.uppercase() else title
     Row(
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(c.surface)
             .heightIn(min = 48.dp)
             .padding(start = Spacing.x2, end = Spacing.x2, top = Spacing.x2, bottom = Spacing.half),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
+        if (look.header == HeaderTreatment.EMBER_DOT) {
+            Box(Modifier.size(6.dp).background(c.primary, CircleShape))
+            Spacer(Modifier.width(Spacing.x1))
+        }
+        // The title is the weighted child, so the trailing figure is measured first and always keeps
+        // its room; a long title wraps instead.
+        if (look.header == HeaderTreatment.EDITORIAL) {
+            // The rule runs the full width behind the title, and the title's own surface hides it
+            // under the words, so the rule always starts where the title ends.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(look.divider))
+                Text(
+                    shown,
+                    style = titleStyle,
+                    color = c.onSurfaceVariant,
+                    modifier = Modifier.background(c.surface).padding(end = Spacing.x1_5).semantics { heading(); contentDescription = title },
+                )
+            }
+            if (trailing != null) Spacer(Modifier.width(Spacing.x1_5))
+        } else {
+            Text(
+                shown,
+                style = titleStyle,
+                color = c.onSurface,
+                modifier = Modifier.weight(1f).semantics { heading(); contentDescription = title },
+            )
+            if (trailing != null) Spacer(Modifier.width(Spacing.x1))
+        }
         if (trailing != null) {
             Text(
                 trailing,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = if (look.header == HeaderTreatment.EDITORIAL) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                color = c.onSurfaceVariant,
                 modifier = if (trailingDescription != null) Modifier.semantics { contentDescription = trailingDescription } else Modifier,
             )
         }

@@ -5,7 +5,7 @@
     own choice once set (UiModeManager.setApplicationNightMode, Settings, Look and feel).
 
     Theme.Themis.Starting is the launch theme: androidx core-splashscreen's Theme.SplashScreen
-    with the animated scales (900 ms), then Theme.Themis.
+    with the animated Fulcrum T (900 ms), then Theme.Themis.
 -->
 <resources>
     <style name="Theme.Themis" parent="android:Theme.DeviceDefault.DayNight">

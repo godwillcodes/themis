@@ -73,10 +73,22 @@ fun AppearanceSection(
         Text(stringResource(R.string.appearance_mode_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ModeControl(appearance.mode) { if (it != appearance.mode) { haptics.tick(); onMode(it) } }
         Text(stringResource(R.string.appearance_skin_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.x1)) {
-            Skin.entries.forEach { skin ->
-                SkinCard(skin, selected = skin == appearance.skin, modifier = Modifier.weight(1f)) {
-                    if (skin != appearance.skin) { haptics.tick(); onSkin(skin) }
+        // Three across while the words fit; one above another at large text, so a skin's name is
+        // never broken mid-word.
+        if (LocalDensity.current.fontScale >= 1.5f) {
+            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) {
+                Skin.entries.forEach { skin ->
+                    SkinCard(skin, selected = skin == appearance.skin, modifier = Modifier.fillMaxWidth()) {
+                        if (skin != appearance.skin) { haptics.tick(); onSkin(skin) }
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.x1)) {
+                Skin.entries.forEach { skin ->
+                    SkinCard(skin, selected = skin == appearance.skin, modifier = Modifier.weight(1f)) {
+                        if (skin != appearance.skin) { haptics.tick(); onSkin(skin) }
+                    }
                 }
             }
         }

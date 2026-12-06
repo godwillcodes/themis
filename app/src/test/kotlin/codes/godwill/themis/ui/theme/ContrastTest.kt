@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * WCAG AA for every colour pair Themis draws, in every skin, light and dark. Fails with the list
@@ -87,6 +88,59 @@ class ContrastTest {
             .map { "%s: %.2f < %.1f".format(it.name, Contrast.ratio(it.fg, it.bg), it.min) }
         assertTrue("Contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
         assertTrue(all.size > 6 * 250)
+    }
+
+    @Test fun `every skin look pair passes - chart bars on their track, chips, illustrations`() {
+        val failures = ThemisPalette.all.flatMap { (skin, dark, p) ->
+            val look = SkinLook.of(skin, dark, p.scheme)
+            fun v(c: androidx.compose.ui.graphics.Color) = c.toArgb().toLong() and 0xFFFFFFFFL
+            val name = "${skin.name.lowercase()}-${if (dark) "dark" else "light"}"
+            (listOf(
+                Pair("$name chartAccent on chartTrack", v(look.chartAccent), v(look.chartTrack), Contrast.AA_NON_TEXT),
+                Pair("$name chartHighlight on chartTrack", v(look.chartHighlight), v(look.chartTrack), Contrast.AA_NON_TEXT),
+                Pair("$name chartAccent on card", v(look.chartAccent), v(look.card), Contrast.AA_NON_TEXT),
+                Pair("$name chartHighlight on card", v(look.chartHighlight), v(look.card), Contrast.AA_NON_TEXT),
+                Pair("$name chartAccent on cardRaised", v(look.chartAccent), v(look.cardRaised), Contrast.AA_NON_TEXT),
+                Pair("$name chartHighlight on cardRaised", v(look.chartHighlight), v(look.cardRaised), Contrast.AA_NON_TEXT),
+                Pair("$name onChip on chip", v(look.onChip), v(look.chip), Contrast.AA_TEXT),
+                Pair("$name onIllustration on illustration", v(look.onIllustration), v(look.illustration), Contrast.AA_NON_TEXT),
+            ) + run {
+                // Text drawn straight on the backdrop (home's month, year and "Updated"): its two
+                // gradient ends, each at the accent's full strength on top; and the rows' container,
+                // which is clear in Ink and so is the backdrop.
+                val s = p.scheme
+                val accent = v(look.backdropAccent)
+                val grounds = listOf(v(look.backdropTop), v(look.backdropBottom)).flatMap { listOf(it, PaletteMix.color(it, accent, look.backdropAccentAlpha)) }
+                val row = look.rowContainer.let { if (it.alpha < 1f) grounds else listOf(v(it)) }
+                grounds.flatMapIndexed { i, g ->
+                    listOf(
+                        Pair("$name onSurface on backdrop $i", s.onSurface, g, Contrast.AA_TEXT),
+                        Pair("$name onSurfaceVariant on backdrop $i", s.onSurfaceVariant, g, Contrast.AA_TEXT),
+                        Pair("$name primary on backdrop $i", s.primary, g, Contrast.AA_NON_TEXT),
+                    )
+                } + row.flatMapIndexed { i, g ->
+                    listOf(
+                        Pair("$name onSurface on row $i", s.onSurface, g, Contrast.AA_TEXT),
+                        Pair("$name onSurfaceVariant on row $i", s.onSurfaceVariant, g, Contrast.AA_TEXT),
+                    )
+                }
+            }).filter { Contrast.ratio(it.fg, it.bg) < it.min }.map { "%s: %.2f < %.1f".format(it.name, Contrast.ratio(it.fg, it.bg), it.min) }
+        }
+        assertTrue("Skin look contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test fun `a chart highlights exactly one bar, the first of the busiest`() {
+        assertEquals(1, codes.godwill.themis.ui.components.busiestIndex(listOf(5L, 9L, 9L, 0L)))
+        assertEquals(0, codes.godwill.themis.ui.components.busiestIndex(listOf(5L, 5L, 5L)))
+        assertEquals(-1, codes.godwill.themis.ui.components.busiestIndex(listOf(0L, 0L, -3L)))
+        assertEquals(-1, codes.godwill.themis.ui.components.busiestIndex(emptyList()))
+    }
+
+    @Test fun `the busiest bar always differs from the rest`() {
+        for ((skin, dark, p) in ThemisPalette.all) {
+            val look = SkinLook.of(skin, dark, p.scheme)
+            assertNotEquals("$skin dark=$dark", look.chartAccent, look.chartHighlight)
+        }
     }
 
     @Test fun `there are three skins, each light and dark`() {

@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,13 @@ import codes.godwill.themis.R
 import codes.godwill.themis.ui.components.BarList
 import codes.godwill.themis.ui.components.CoverageBar
 import codes.godwill.themis.ui.components.EmptyState
+import codes.godwill.themis.ui.components.ButtonEmphasis
+import codes.godwill.themis.ui.components.SectionHeader
+import codes.godwill.themis.ui.components.ThemisButton
+import codes.godwill.themis.ui.components.ThemisCard
+import codes.godwill.themis.ui.components.skinBackdrop
+import codes.godwill.themis.ui.theme.HeaderTreatment
+import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.components.HourChart
 import codes.godwill.themis.ui.components.ObservationCard
 import codes.godwill.themis.ui.components.WeekChart
@@ -50,7 +59,7 @@ import codes.godwill.themis.ui.theme.ThemisIcons
 import java.time.LocalDate
 
 /**
- * The insights: the handful that changed most this month as cards, then the twelve questions in
+ * Insights, on the skin's backdrop: the handful that changed most this month as cards, then the twelve questions in
  * order, each answered with observations rendered from the core's templates, and charts drawn
  * to scale where a picture says more. Every amount opens the entries behind it.
  */
@@ -72,73 +81,88 @@ fun InsightsScreen(
     val words = rememberInsightWords(today)
     val counts: (String) -> Int = { id -> state.figures[id]?.count ?: 0 }
     val empty = state.headline.isEmpty() && state.sections.all { it.isEmpty }
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
-        item(key = "month") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.x1, vertical = Spacing.x1), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPreviousMonth, enabled = canGoBack) {
-                    Icon(ThemisIcons.ChevronLeft, contentDescription = stringResource(R.string.overview_previous_month))
-                }
-                Text(
-                    TimeFormat.month(state.month),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                IconButton(onClick = onNextMonth, enabled = canGoForward) {
-                    Icon(ThemisIcons.ChevronRight, contentDescription = stringResource(R.string.overview_next_month))
-                }
-            }
-        }
+    LazyColumn(modifier.fillMaxSize().skinBackdrop(), state = listState, contentPadding = contentPadding) {
+        item(key = "month") { InsightsHeader(state, onPreviousMonth, onNextMonth, canGoBack, canGoForward) }
         if (empty) {
             item(key = "empty") {
                 EmptyState(ThemisIcons.Insights, stringResource(R.string.insights_empty_title), stringResource(R.string.insights_empty_body))
             }
             return@LazyColumn
         }
-        item(key = "headline-title") { BigHeading(stringResource(R.string.insights_headline)) }
+        item(key = "headline-title") { SectionHeader(stringResource(R.string.insights_headline)) }
         if (state.headline.isEmpty()) {
             item(key = "headline-empty") { Quiet(stringResource(R.string.insights_headline_empty)) }
         }
-        items(state.headline, key = { "h-${it.id}" }) { o ->
+        itemsIndexed(state.headline, key = { _, o -> "h-${o.id}" }) { i, o ->
             ObservationCard(
                 o, words, counts, onOpenFigure,
                 headline = true,
                 modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
             )
         }
-        item(key = "on-device") { Quiet(stringResource(R.string.insights_on_device)) }
-
         state.sections.forEach { section ->
             item(key = "s-${section.section}") {
                 Section(section, words, counts, onOpenFigure, onLabelRest)
             }
         }
+        item(key = "on-device") { OnDevice() }
         item(key = "end") { Spacer(Modifier.height(Spacing.x3)) }
     }
 }
 
+/** The month in big type with what this page is, and the month steps. */
 @Composable
-private fun BigHeading(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = Spacing.x2, end = Spacing.x2, top = Spacing.x2, bottom = Spacing.x1).semantics { heading() },
-    )
+private fun InsightsHeader(state: InsightsUi, onPreviousMonth: () -> Unit, onNextMonth: () -> Unit, canGoBack: Boolean, canGoForward: Boolean) {
+    val bold = Themis.look.header == HeaderTreatment.SHOUT
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.x2, end = Spacing.half, top = Spacing.x1, bottom = Spacing.x1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.insights_title),
+                style = if (bold) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(TimeFormat.month(state.month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onPreviousMonth, enabled = canGoBack) {
+            Icon(ThemisIcons.ChevronLeft, contentDescription = stringResource(R.string.overview_previous_month))
+        }
+        IconButton(onClick = onNextMonth, enabled = canGoForward) {
+            Icon(ThemisIcons.ChevronRight, contentDescription = stringResource(R.string.overview_next_month))
+        }
+    }
+}
+
+/** "Worked out on this phone": the promise, quietly, with the lock. */
+@Composable
+private fun OnDevice() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.x3, vertical = Spacing.x2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(ThemisIcons.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(Spacing.x1))
+        Text(stringResource(R.string.insights_on_device), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
-private fun Quiet(text: String) {
+private fun Quiet(text: String, modifier: Modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1)) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+        modifier = modifier,
     )
 }
 
-/** One question: its title, then what the data says, or a plain line when it says nothing yet. */
+/**
+ * One question as a card in the skin's material: its title, then what the data says, or one
+ * plain line when it says nothing yet. Charts are drawn to scale; every amount opens its entries.
+ */
 @Composable
 private fun Section(
     section: InsightSectionUi,
@@ -147,12 +171,19 @@ private fun Section(
     onOpenFigure: (String) -> Unit,
     onLabelRest: (() -> Unit)?,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(Modifier.padding(top = Spacing.x2), color = MaterialTheme.colorScheme.outlineVariant)
-        BigHeading(stringResource(section.section.title))
+    ThemisCard(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+        contentPadding = PaddingValues(top = Spacing.x2, bottom = Spacing.x1),
+    ) {
+        Text(
+            stringResource(section.section.title),
+            style = if (Themis.look.header == HeaderTreatment.SHOUT) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = Spacing.x2).semantics { heading() },
+        )
         if (section.isEmpty) {
             Quiet(stringResource(section.section.empty))
-            return@Column
+            return@ThemisCard
         }
         // A long section shows its first few, strongest-first as the core orders them, and the rest on request.
         var expanded by rememberSaveable(section.section) { mutableStateOf(false) }
@@ -175,10 +206,12 @@ private fun Section(
         }
         section.lists.forEach { list -> BarList(list, onOpenFigure, Modifier.padding(top = Spacing.x1)) }
         if (section.section == InsightSection.COMPLETENESS && onLabelRest != null) {
-            TextButton(
+            ThemisButton(
+                stringResource(R.string.insights_label_rest),
                 onClick = onLabelRest,
-                modifier = Modifier.padding(horizontal = Spacing.x1).heightIn(min = Spacing.touchTarget),
-            ) { Text(stringResource(R.string.insights_label_rest)) }
+                emphasis = ButtonEmphasis.TONAL,
+                modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+            )
         }
     }
 }

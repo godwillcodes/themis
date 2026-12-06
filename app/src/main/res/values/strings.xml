@@ -39,64 +39,8 @@
     <string name="kind_evidence_received">Transfer notice, received</string>
     <string name="kind_electricity_token">Electricity token</string>
 
-    <!-- Month summary figures. -->
-    <string name="figure_money_in">Money in</string>
-    <string name="figure_money_out">Money out</string>
-    <string name="figure_pending">Pending</string>
-    <string name="figure_fees">Fees</string>
-    <string name="figure_pending_incoming">Money on its way</string>
-    <string name="figure_transfers_out">Moved to your other accounts</string>
-    <string name="figure_transfers_in">Arrived from your other accounts</string>
-    <string name="figure_probable_transfers_out">Probable transfers out</string>
-    <string name="figure_probable_transfers_in">Probable transfers in</string>
-    <string name="figure_refunds">Refunds</string>
-    <string name="figure_unlinked_refunds">Refunds not linked to a payment</string>
-    <string name="figure_loans_repaid">Loan repayments</string>
-    <string name="figure_loans_received">Loans received</string>
-    <string name="figure_unexplained">Unexplained balance change</string>
-    <string name="figure_foreign">Spent in other currencies</string>
-    <string name="summary_kept_apart">Kept out of in and out</string>
-    <string name="summary_includes_pending">Includes %1$s pending</string>
-    <string name="summary_accounts">How each account was checked</string>
-    <plurals name="summary_transaction_count">
-        <item quantity="one">%d transaction</item>
-        <item quantity="other">%d transactions</item>
-    </plurals>
-    <plurals name="summary_gap_count">
-        <item quantity="one">%d balance gap</item>
-        <item quantity="other">%d balance gaps</item>
-    </plurals>
-    <string name="summary_open_figure">Show these transactions</string>
 
-    <!-- Month overview. -->
-    <string name="overview_previous_month">Previous month</string>
-    <string name="overview_next_month">Next month</string>
-    <string name="overview_today">Today</string>
-    <string name="overview_yesterday">Yesterday</string>
-    <string name="overview_day_spent">%1$s spent</string>
-    <string name="overview_showing">Showing: %1$s</string>
-    <string name="overview_clear_filter">Show all</string>
     <string name="overview_review_banner">%1$d to review</string>
-    <string name="overview_review_banner_action">Review</string>
-    <string name="overview_empty_title">No transactions this month</string>
-    <string name="overview_empty_body">Payments, transfers and money received from Airtel Money and Absa will appear here as their messages arrive.</string>
-    <string name="overview_filter_empty">Nothing in this figure this month.</string>
-    <string name="overview_more">More options</string>
-    <string name="overview_your_accounts">Your accounts</string>
-    <string name="overview_settings">Settings</string>
-    <string name="overview_updated">Updated %1$s</string>
-    <string name="overview_checking">Checking for new messages</string>
-    <string name="ago_just_now">just now</string>
-    <plurals name="ago_minutes">
-        <item quantity="one">%d min ago</item>
-        <item quantity="other">%d min ago</item>
-    </plurals>
-    <plurals name="ago_hours">
-        <item quantity="one">%d hour ago</item>
-        <item quantity="other">%d hours ago</item>
-    </plurals>
-    <string name="ago_yesterday">yesterday at %1$s</string>
-    <string name="ago_on">%1$s at %2$s</string>
 
     <!-- When the last check for new messages failed, or none has run for a day. -->
     <string name="scan_failed_title">New messages could not be read</string>
@@ -104,50 +48,7 @@
     <string name="scan_key_title">New messages are not being added</string>
     <string name="scan_key_body">Your saved transactions are safe. Themis cannot add new ones because the key it uses to recognise messages on this phone no longer matches the one your history was built with. Trying again will not fix this. Installing the same build again over this one keeps everything as it is. Clearing the app\'s data in settings rebuilds your history from the messages still in your inbox, but your labels and answers are lost.</string>
     <string name="scan_key_action">Open app settings</string>
-    <string name="scan_stale_title">Last updated %1$s</string>
-    <string name="scan_stale_body">Themis usually checks for new messages at least once a day, so recent payments may be missing.</string>
-    <string name="scan_stale_action">Check now</string>
 
-    <!-- Transaction row and detail. -->
-    <string name="row_approximate_time">About %1$s</string>
-    <string name="row_approximate_time_spoken">about %1$s, time from the phone</string>
-    <string name="row_needs_review">Needs review</string>
-    <string name="row_fee">Fee %1$s</string>
-    <string name="row_fee_of">Fee on %1$s</string>
-    <string name="row_gap_before">Unexplained change just before this %1$s</string>
-    <string name="row_part_of">Part of %1$s</string>
-    <string name="row_open">Open details</string>
-    <string name="detail_title">Transaction</string>
-    <string name="detail_back">Back</string>
-    <string name="detail_when">When</string>
-    <string name="detail_when_approximate">The message printed no time, so this is when the phone received it.</string>
-    <string name="detail_account">Account</string>
-    <string name="detail_how_it_counts">How it counts</string>
-    <string name="detail_counts_in_totals">Counted in this month\'s totals.</string>
-    <string name="detail_not_in_totals">Kept out of in and out.</string>
-    <string name="detail_category">What it was for</string>
-    <string name="detail_category_none">Not labelled yet</string>
-    <string name="detail_category_set">Label</string>
-    <string name="detail_category_change">Change</string>
-    <string name="detail_fee">Fee</string>
-    <string name="detail_balance_after">Balance after</string>
-    <string name="detail_number">Number</string>
-    <string name="detail_institution">Bank or network</string>
-    <string name="detail_reference">Account or reference</string>
-    <string name="detail_location">Where</string>
-    <string name="detail_energy">Electricity</string>
-    <string name="detail_energy_value">%1$s kWh</string>
-    <string name="detail_other_side">Other side of this transfer</string>
-    <string name="detail_refund_of">Refund of</string>
-    <string name="detail_built_from">Built from</string>
-    <plurals name="detail_message_count">
-        <item quantity="one">%d message</item>
-        <item quantity="other">%d messages</item>
-    </plurals>
-    <string name="detail_templates_explained">Message types that matched. Message text is never stored.</string>
-    <string name="detail_needs_review">Waiting for you</string>
-    <string name="detail_select_prompt_title">Choose a transaction</string>
-    <string name="detail_select_prompt_body">Its details, and the messages it was built from, appear here.</string>
 
     <!-- Review queue. -->
     <string name="review_title">Review</string>
@@ -236,17 +137,6 @@
     <string name="onboarding_denied_permanently">Android may not show its prompt again. If nothing happens when you tap Allow, open settings, choose Permissions, then SMS, and allow it.</string>
     <string name="onboarding_open_settings">Open settings</string>
     <string name="onboarding_permission_note">Android will ask to let Themis read SMS. It never sends any.</string>
-    <string name="accounts_title">Which accounts are yours?</string>
-    <string name="accounts_body">With these, Themis can tell a move between your own accounts from spending. Both are optional and kept only on this phone. You can skip this and add them later from the menu on the month screen.</string>
-    <string name="accounts_edit_title">Your accounts</string>
-    <string name="accounts_edit_body">Themis uses these to tell a move between your own accounts from spending. Saving recounts every month with them. Leave both empty to remove them.</string>
-    <string name="accounts_cancel">Cancel</string>
-    <string name="accounts_absa_label">Absa account, last four digits</string>
-    <string name="accounts_absa_hint">The digits your Absa alerts show, such as 0000 in XX0000</string>
-    <string name="accounts_airtel_label">Your Airtel Money number</string>
-    <string name="accounts_airtel_hint">07XX XXX XXX</string>
-    <string name="accounts_save">Save</string>
-    <string name="accounts_skip">Skip for now</string>
 
     <!-- Navigation and shared states. -->
     <string name="nav_overview">Month</string>
@@ -274,9 +164,6 @@
     <string name="picker_group_title">What are payments to %1$s for?</string>
     <string name="picker_group_body">One answer labels all %1$s, past and future.</string>
 
-    <!-- Rows and detail without a category. -->
-    <string name="row_unlabelled">Unlabelled</string>
-    <string name="row_unlabelled_spoken">no label yet</string>
 
     <!-- The unlabelled list. -->
     <string name="unlabelled_title">Without a label</string>
@@ -284,11 +171,6 @@
     <string name="unlabelled_empty_title">Everything has a label</string>
     <string name="unlabelled_empty_body">When a payment to a new merchant or person arrives and Themis cannot tell what it was for, it waits here as well as in a notification.</string>
     <string name="unlabelled_open">Choose a category</string>
-    <plurals name="overview_unlabelled">
-        <item quantity="one">%d payment without a label</item>
-        <item quantity="other">%d payments without a label</item>
-    </plurals>
-    <string name="overview_unlabelled_action">Label</string>
     <string name="back">Back</string>
 
     <!-- Phase 6: the first-run pass through history. -->
@@ -321,79 +203,9 @@
     <string name="firstrun_skipped_title">You skipped the rest</string>
     <string name="firstrun_skipped_body">The groups you skipped are still here next time, and their payments wait in the unlabelled list.</string>
     <string name="firstrun_show_skipped">Show skipped groups</string>
-    <string name="firstrun_card_title">Label your history</string>
-    <string name="firstrun_card_body">%1$s of your spending is labelled. A few answers cover most of it.</string>
-    <string name="firstrun_card_action">Start</string>
 
     <!-- Phase 7: insights. -->
     <string name="nav_insights">Insights</string>
-    <string name="insights_headline">What changed most</string>
-    <string name="insights_headline_empty">Nothing has changed enough to stand out this month yet. The sections below say what happened.</string>
-    <string name="insights_all">Everything this month</string>
-    <string name="insights_on_device">Worked out on this phone from your messages. Every amount opens the payments behind it.</string>
-    <string name="insights_empty_title">No insights yet</string>
-    <string name="insights_empty_body">Insights appear once some spending has been read. Everything is worked out on this phone.</string>
-    <string name="insights_unavailable_title">Insights are not available in this build</string>
-    <string name="insights_unavailable_body">The month and its transactions are still here. Insights appear once this build includes them.</string>
-    <plurals name="insights_early_days">
-        <item quantity="one">Early days: based on %d day</item>
-        <item quantity="other">Early days: based on %d days</item>
-    </plurals>
-    <plurals name="insights_few_entries">
-        <item quantity="one">Based on %d payment</item>
-        <item quantity="other">Based on %d payments</item>
-    </plurals>
-    <plurals name="insights_open_entries">
-        <item quantity="one">Show the entry behind %2$s</item>
-        <item quantity="other">Show the %1$d entries behind %2$s</item>
-    </plurals>
-    <string name="insights_unlabelled">No category</string>
-    <string name="insights_unnamed_category">spending without a category</string>
-    <string name="insights_unnamed_merchant">an unnamed merchant</string>
-    <string name="insights_unnamed_person">an unnamed person</string>
-    <string name="insights_section_where">Where it goes</string>
-    <string name="insights_section_where_empty">No spending this month yet.</string>
-    <string name="insights_section_changes">What changed</string>
-    <string name="insights_section_changes_empty">No big moves against last month or your three-month average.</string>
-    <string name="insights_section_stands_out">What stands out</string>
-    <string name="insights_section_stands_out_empty">Nothing unusual this month: no outsized payments, first-time payees or failed runs.</string>
-    <string name="insights_section_recurring">What repeats</string>
-    <string name="insights_section_recurring_empty">No new, changed or stopped regular payments.</string>
-    <string name="insights_section_habits">Habits</string>
-    <string name="insights_section_habits_empty">Habits show once the same merchant appears a few times.</string>
-    <string name="insights_section_timing">When you spend</string>
-    <string name="insights_section_timing_empty">No spending with a known time yet.</string>
-    <string name="insights_section_people">Who you pay</string>
-    <string name="insights_section_people_empty">No payments to people yet.</string>
-    <string name="insights_section_fees">What moving money costs</string>
-    <string name="insights_section_fees_empty">No fees this month.</string>
-    <string name="insights_section_wallet">Funding the wallet</string>
-    <string name="insights_section_wallet_empty">No wallet top-ups this month.</string>
-    <string name="insights_section_purposes">Why</string>
-    <string name="insights_section_purposes_empty">Spending by what it was for appears as payments get a category.</string>
-    <string name="insights_section_places">Where, and in what currency</string>
-    <string name="insights_section_places_empty">No card payments with a place, and nothing in another currency.</string>
-    <string name="insights_section_completeness">How complete this is</string>
-    <string name="insights_section_completeness_empty">Nothing to check yet.</string>
-    <plurals name="insights_show_more">
-        <item quantity="one">Show %d more</item>
-        <item quantity="other">Show %d more</item>
-    </plurals>
-    <string name="insights_show_fewer">Show fewer</string>
-    <string name="insights_bars_categories">By category, this month</string>
-    <string name="insights_bars_habits">Most frequent merchants</string>
-    <string name="insights_bars_people">People paid most</string>
-    <string name="insights_bars_purposes">By purpose, this month</string>
-    <string name="insights_bars_places">Card spending by place</string>
-    <string name="insights_bar_noted">%1$s with a note</string>
-    <string name="insights_bar_typical">typically %1$s</string>
-    <string name="insights_chart_week">By day of the week</string>
-    <string name="insights_chart_hours">By hour of the day</string>
-    <string name="insights_chart_none">nothing</string>
-    <string name="insights_chart_item">%1$s: %2$s</string>
-    <string name="insights_chart_hours_spoken">Spending by hour. Busiest: %1$s.</string>
-    <string name="insights_chart_hour">%1$s:00</string>
-    <string name="insights_label_rest">Label what is left</string>
     <string name="cadence_weekly">weekly</string>
     <string name="cadence_monthly">monthly</string>
     <plurals name="count_items">
@@ -429,25 +241,6 @@
         <item quantity="other">%d days</item>
     </plurals>
 
-    <!-- The entries behind an insight's figure. -->
-    <string name="entries_title">Behind this figure</string>
-    <string name="entries_derived">Worked out from the figures below, so it is not their sum.</string>
-    <string name="entries_group_current">This month so far</string>
-    <string name="entries_group_previous">The same days last month</string>
-    <string name="entries_group_baseline">The same days of the three months before</string>
-    <string name="entries_group_reference">Your payments it is compared with</string>
-    <string name="entries_group_recent_fees">Your own recent fees it is based on</string>
-    <string name="entries_share">%1$s of this figure</string>
-    <plurals name="entries_missing">
-        <item quantity="one">%d more entry is still being read.</item>
-        <item quantity="other">%d more entries are still being read.</item>
-    </plurals>
-    <plurals name="entries_count">
-        <item quantity="one">%d entry</item>
-        <item quantity="other">%d entries</item>
-    </plurals>
-    <string name="entries_empty">Nothing behind this figure.</string>
-    <string name="entries_gone">This figure has changed since it was opened.</string>
     <!-- Settings: notifications, quiet hours, the weekly summary and the label backup. -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_notifications">Notifications</string>

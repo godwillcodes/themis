@@ -1,6 +1,11 @@
 package codes.godwill.themis.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -8,9 +13,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +32,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,19 +42,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.toPath
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.format.MoneyFormat
 import codes.godwill.themis.ui.format.SpokenMoney
@@ -88,15 +103,24 @@ fun CountUpAmount(
         counted = true
     }
     val shown = CountUp.frame(amount, progress.value)
-    Text(
-        text = MoneyFormat.format(shown, flow),
-        modifier = modifier.clearAndSetSemantics { if (spoken != null) contentDescription = spoken },
-        style = style,
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Visible,
-    )
+    // Shrinks to fit its width (large text, a long amount on the outer screen), measured on the
+    // final amount so the size never changes while it counts.
+    BoxWithConstraints(modifier.clearAndSetSemantics { if (spoken != null) contentDescription = spoken }) {
+        val measurer = rememberTextMeasurer()
+        val finalText = MoneyFormat.format(amount, flow)
+        val density = LocalDensity.current
+        val full = remember(finalText, style, measurer, density) { measurer.measure(finalText, style, maxLines = 1, softWrap = false).size.width }
+        val room = constraints.maxWidth
+        val fitted = if (constraints.hasBoundedWidth && full > room && full > 0) style.copy(fontSize = style.fontSize * (room.toFloat() / full) * 0.98f, lineHeight = style.lineHeight * (room.toFloat() / full)) else style
+        Text(
+            text = MoneyFormat.format(shown, flow),
+            style = fitted,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+        )
+    }
 }
 
 /** The count-up's arithmetic, in integer minor units. Pure, so it is tested. */
@@ -129,9 +153,14 @@ object CountUp {
 
 /**
  * The month at a glance: the signature card at the top of the month. One huge number, money
- * out, counting up; under it what came in and the fees as two pills; and one bar that says how
- * much of what came in went out. Dressed by the skin: a white paper card (Ink), a black glass
- * slab with a red ember (Noir) or the brand red itself (Bold).
+ * out, counting up; under it one bar that says how much of what came in went out; then what came
+ * in and the fees as two pills. Dressed by the skin, each in its own material:
+ *
+ * - Ink: a white sheet on paper with a hairline edge and a short red rule over the label, like an
+ *   editorial standfirst.
+ * - Noir: a black glass slab, a red ember glowing through its corner, a specular rim on top.
+ * - Bold: the brand red itself, deepening to oxblood, with a big soft shape slowly turning and
+ *   changing form behind the number (still when motion is reduced).
  *
  * Every figure is the engine's, shown as given; only the percentage is worked out here, in
  * integers. Each figure that has entries is a button that opens them.
@@ -157,30 +186,50 @@ fun MonthHeroCard(
         Skin.NOIR -> Color.White.copy(alpha = 0.10f)
         Skin.BOLD -> Color.Transparent
     }
+    val reduced = LocalReducedMotion.current
+    // Bold's shape turns once every 40 s and breathes between two forms; decorative.
+    // The State is read only inside the Canvas, so each frame redraws the decoration and never
+    // recomposes the card.
+    val drift: State<Float> = if (reduced || t.skin != Skin.BOLD) remember { mutableFloatStateOf(0f) } else rememberInfiniteTransition(label = "hero-drift")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(40_000, easing = LinearEasing), RepeatMode.Restart), label = "hero-drift-t")
+    val morph = remember { Morph(ExpressiveShapes.cookie, ExpressiveShapes.clover) }
+    val morphPath = remember { android.graphics.Path() }
     val pendingSpoken = if (pending != null && pending.minor != 0L) stringResource(R.string.hero_pending, SpokenMoney.amount(pending)) else null
     val spoken = listOfNotNull(stringResource(R.string.hero_spoken, monthName, SpokenMoney.amount(spent)), pendingSpoken).joinToString(". ")
     Box(
         modifier
             .fillMaxWidth()
+            .then(if (t.skin == Skin.BOLD && !t.dark) Modifier.shadow(12.dp, shape, ambientColor = hero.container, spotColor = hero.container) else Modifier)
             .clip(shape)
             .background(Brush.linearGradient(listOf(hero.container, hero.containerEnd), start = Offset.Zero, end = Offset.Infinite))
             .border(1.dp, border, shape),
     ) {
-        // The glow: a soft light behind the number, top-right. Decorative.
         Canvas(Modifier.matchParentSize()) {
-            val alpha = when (t.skin) { Skin.INK -> if (t.dark) 0.20f else 0.07f; Skin.NOIR -> 0.38f; Skin.BOLD -> 0.45f }
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(hero.glow.copy(alpha = alpha), Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.05f),
-                    radius = size.maxDimension * 0.75f,
-                ),
-                radius = size.maxDimension,
-                center = Offset(size.width * 0.92f, size.height * 0.05f),
-            )
-            if (t.skin == Skin.NOIR) {
-                // A thin specular edge along the top, as on glass.
-                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.Transparent), endY = size.height * 0.35f))
+            when (t.skin) {
+                Skin.INK -> {
+                    val alpha = if (t.dark) 0.16f else 0.06f
+                    val c = Offset(size.width * 0.96f, 0f)
+                    drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = alpha), Color.Transparent), c, size.maxDimension * 0.7f), size.maxDimension, c)
+                }
+                Skin.NOIR -> {
+                    val c = Offset(size.width * 0.95f, size.height * 0.02f)
+                    drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = 0.42f), Color.Transparent), c, size.maxDimension * 0.7f), size.maxDimension, c)
+                    val c2 = Offset(size.width * 0.05f, size.height * 1.05f)
+                    drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = 0.16f), Color.Transparent), c2, size.maxDimension * 0.45f), size.maxDimension, c2)
+                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.Transparent), endY = size.height * 0.3f))
+                }
+                Skin.BOLD -> {
+                    val drift = drift.value
+                    morphPath.rewind()
+                    val phase = (1 - kotlin.math.cos(drift * 2 * Math.PI).toFloat()) / 2
+                    morph.toPath(phase, morphPath)
+                    val p = morphPath.asComposePath()
+                    val r = size.height * 0.78f
+                    p.transform(Matrix().apply { translate(size.width * 0.94f, size.height * 0.1f); rotateZ(drift * 360f); scale(r, r) })
+                    drawPath(p, Color.White.copy(alpha = 0.10f))
+                    val glow = Offset(size.width * 0.1f, size.height)
+                    drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = 0.35f), Color.Transparent), glow, size.maxDimension * 0.6f), size.maxDimension, glow)
+                }
             }
         }
         Column(Modifier.padding(horizontal = Spacing.x3, vertical = Spacing.x3)) {
@@ -189,6 +238,10 @@ fun MonthHeroCard(
                     .then(if (onOpenSpent != null) Modifier.clickable(onClickLabel = stringResource(R.string.summary_open_figure), onClick = onOpenSpent) else Modifier)
                     .semantics(mergeDescendants = true) { contentDescription = spoken },
             ) {
+                if (t.skin == Skin.INK) {
+                    Box(Modifier.width(28.dp).height(3.dp).background(hero.accent, CircleShape))
+                    Spacer(Modifier.height(Spacing.x1_5))
+                }
                 Text(
                     stringResource(R.string.hero_spent_in, monthName),
                     style = MaterialTheme.typography.titleSmall,
@@ -196,7 +249,12 @@ fun MonthHeroCard(
                     modifier = Modifier.clearAndSetSemantics {},
                 )
                 Spacer(Modifier.height(Spacing.half))
-                CountUpAmount(spent, style = AmountStyles.Hero, color = hero.content, spoken = null)
+                CountUpAmount(
+                    spent,
+                    style = if (t.skin == Skin.BOLD) AmountStyles.Hero.copy(fontSize = AmountStyles.Hero.fontSize * 1.12f, lineHeight = AmountStyles.Hero.lineHeight * 1.12f) else AmountStyles.Hero,
+                    color = hero.content,
+                    spoken = null,
+                )
                 if (pending != null && pending.minor != 0L) {
                     Text(
                         stringResource(R.string.hero_pending, MoneyFormat.format(pending)),

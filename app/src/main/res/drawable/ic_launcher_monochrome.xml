@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mark alone, for themed (monochrome) icons on Android 13 and later: the launcher tints it. -->
+<!--
+  The Themis mark, the Fulcrum T: a balance beam resting on the point of a fulcrum, which together
+  read as a T. One colour: the launcher tints it for themed icons (Android 13 and later). 108 dp canvas; the mark sits inside the
+  66 dp safe zone, so every launcher mask keeps it whole. Same geometry as ui/components/Brand.kt
+  (MarkGeometry, 24-unit grid scaled by 2.6).
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF000000" android:pathData="M44.75,71.1 H63.25 A2,2 0 0 1 65.25,73.1 V73.1 A2,2 0 0 1 63.25,75.1 H44.75 A2,2 0 0 1 42.75,73.1 V73.1 A2,2 0 0 1 44.75,71.1 Z" />
-    <path android:fillColor="#FF000000" android:pathData="M52,45.1 H56 V72.1 H52 Z" />
-    <path android:fillColor="#FF000000" android:pathData="M49.75,37.1 A4.25,4.25 0 1 1 58.25,37.1 A4.25,4.25 0 1 1 49.75,37.1 Z" />
-    <path android:fillColor="#FF000000" android:pathData="M34,43.1 H74 A2,2 0 0 1 76,45.1 V45.1 A2,2 0 0 1 74,47.1 H34 A2,2 0 0 1 32,45.1 V45.1 A2,2 0 0 1 34,43.1 Z" />
-    <path android:fillColor="#FF000000" android:pathData="M27.5,56.6 A6.5,6.5 0 0 0 40.5,56.6 Z" />
-    <path android:fillColor="#FF000000" android:pathData="M67.5,56.6 A6.5,6.5 0 0 0 80.5,56.6 Z" />
-    <path android:strokeColor="#FF000000" android:strokeWidth="2.25" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28,56.6 L34,45.1 L40,56.6" />
-    <path android:strokeColor="#FF000000" android:strokeWidth="2.25" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M68,56.6 L74,45.1 L80,56.6" />
+    <path android:fillColor="#FF000000" android:pathData="M33.98,35.02 H74.02 A4.68,4.68 0 0 1 74.02,44.38 H33.98 A4.68,4.68 0 0 1 33.98,35.02 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M53.35,48.4 Q54,46.98 54.65,48.4 L64.87,70.62 Q65.96,72.98 63.36,72.98 L44.64,72.98 Q42.04,72.98 43.13,70.62 Z" />
 </vector>

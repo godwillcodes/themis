@@ -15,15 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -35,64 +33,79 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.theme.LocalReducedMotion
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
- * The Themis mark: a geometric pair of scales. A finial, a beam, two bowls on V-hangers, a
- * pillar and a base, all on a 24-unit grid so it reads at 24 dp and at 48 dp, and in one colour
- * for the monochrome launcher icon. The same geometry is in res/drawable (launcher and splash).
+ * The Themis mark, the Fulcrum T: a balance beam resting on the point of a fulcrum. Together they
+ * read as a T (for Themis) and as a balance (her scales, the books balancing), without the stock
+ * pair-of-scales icon. Two shapes on a 24-unit grid, so it reads at 24 dp, at 48 dp and in one
+ * colour for the themed launcher icon. The same geometry is in res/drawable (launcher layers and
+ * the splash), generated from these numbers.
  *
- * The beam is the one moving part: [tiltDegrees] turns it about its centre (clockwise positive)
- * and the bowls ride its ends, so "settling" is the beam swinging to level.
+ * The beam is the one moving part: [tiltDegrees] rocks it about the fulcrum's point (clockwise
+ * positive), and "settling" is the beam coming to rest level.
  */
 object MarkGeometry {
     const val GRID = 24f
     const val CENTRE_X = 12f
-    const val BEAM_Y = 8.8f
-    const val BEAM_HALF = 8.8f
-    const val ARM = 8f
-    const val BOWL_DROP = 4.6f
-    const val BOWL_RADIUS = 2.6f
-    const val HANGER_SPREAD = 2.4f
+    const val BEAM_LEFT = 2.5f
+    const val BEAM_RIGHT = 21.5f
+    const val BEAM_TOP = 5.0f
+    const val BEAM_BOTTOM = 8.6f
+    const val BEAM_RADIUS = 1.8f
+
+    /** The fulcrum's point, which the beam rocks on; a hair of air under the beam. */
+    const val APEX_Y = 9.6f
+    const val FOOT_Y = 19.6f
+    const val FOOT_HALF = 4.6f
+
+    /** Corner rounding of the fulcrum: sharp at the point, softer at the feet. */
+    const val APEX_ROUND = 0.6f
+    const val FOOT_ROUND = 1.0f
 }
 
-/** Draws the mark into the current DrawScope, scaled to its size. */
-fun DrawScope.drawThemisMark(color: Color, tiltDegrees: Float = 0f) {
+/** The fulcrum as a rounded triangle, in grid units. */
+private fun fulcrumPath(): Path {
+    val g = MarkGeometry
+    val pts = listOf(Offset(g.CENTRE_X, g.APEX_Y), Offset(g.CENTRE_X + g.FOOT_HALF, g.FOOT_Y), Offset(g.CENTRE_X - g.FOOT_HALF, g.FOOT_Y))
+    val radii = listOf(g.APEX_ROUND, g.FOOT_ROUND, g.FOOT_ROUND)
+    return Path().apply {
+        pts.forEachIndexed { i, p ->
+            val a = pts[(i + pts.size - 1) % pts.size]
+            val b = pts[(i + 1) % pts.size]
+            fun towards(q: Offset): Offset { val d = q - p; return p + d / d.getDistance() * radii[i] }
+            val p1 = towards(a)
+            val p2 = towards(b)
+            if (i == 0) moveTo(p1.x, p1.y) else lineTo(p1.x, p1.y)
+            quadraticTo(p.x, p.y, p2.x, p2.y)
+        }
+        close()
+    }
+}
+
+/** Draws the mark into the current DrawScope, scaled to its size and centred. */
+fun DrawScope.drawThemisMark(color: Color, tiltDegrees: Float = 0f, beamColor: Color = color) {
     val g = MarkGeometry
     val s = size.minDimension / g.GRID
-    scale(s, pivot = Offset.Zero) {
-        // Base and pillar.
-        drawRoundRect(color, Offset(7.5f, 19.2f), Size(9f, 1.6f), CornerRadius(0.8f))
-        drawRect(color, Offset(11.2f, g.BEAM_Y), Size(1.6f, 10.8f))
-        // Finial.
-        drawCircle(color, 1.7f, Offset(g.CENTRE_X, 5.6f))
-        // The beam and its bowls, turned together; each bowl hangs straight down from its end.
-        val rad = tiltDegrees * PI.toFloat() / 180f
-        val drop = sin(rad) * g.ARM
-        rotate(tiltDegrees, pivot = Offset(g.CENTRE_X, g.BEAM_Y)) {
-            drawRoundRect(color, Offset(g.CENTRE_X - g.BEAM_HALF, g.BEAM_Y - 0.8f), Size(g.BEAM_HALF * 2, 1.6f), CornerRadius(0.8f))
-        }
-        for (side in listOf(-1f, 1f)) {
-            val x = g.CENTRE_X + side * g.ARM * kotlin.math.cos(rad)
-            val top = g.BEAM_Y + side * drop
-            val rim = top + g.BOWL_DROP
-            val hangers = Path().apply {
-                moveTo(x - g.HANGER_SPREAD, rim); lineTo(x, top); lineTo(x + g.HANGER_SPREAD, rim)
+    val left = (size.width - size.minDimension) / 2
+    val top = (size.height - size.minDimension) / 2
+    translate(left, top) {
+        scale(s, pivot = Offset.Zero) {
+            drawPath(fulcrumPath(), color)
+            rotate(tiltDegrees, pivot = Offset(g.CENTRE_X, g.APEX_Y)) {
+                drawRoundRect(
+                    beamColor,
+                    Offset(g.BEAM_LEFT, g.BEAM_TOP),
+                    Size(g.BEAM_RIGHT - g.BEAM_LEFT, g.BEAM_BOTTOM - g.BEAM_TOP),
+                    CornerRadius(g.BEAM_RADIUS),
+                )
             }
-            drawPath(hangers, color, style = Stroke(width = 0.9f, cap = StrokeCap.Round))
-            val bowl = Path().apply {
-                arcTo(Rect(Offset(x, rim), g.BOWL_RADIUS), 0f, 180f, forceMoveTo = true)
-                close()
-            }
-            drawPath(bowl, color)
         }
     }
 }
 
 /**
  * The mark as a composable. With [animateIn] the beam swings in from a tilt and settles level
- * on an underdamped spring (about 900 ms), the same gesture as the splash screen; with reduced
+ * on an underdamped spring (about 900 ms), the same gesture as the splash screen: the books balance; with reduced
  * motion it is simply level. Decorative: TalkBack skips it unless [contentDescription] is given.
  */
 @Composable
