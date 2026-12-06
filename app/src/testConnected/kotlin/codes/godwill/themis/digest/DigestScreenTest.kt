@@ -8,9 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -101,7 +103,8 @@ class DigestScreenTest {
         compose.onNodeWithText("Send to Claude").performClick()
         compose.waitForIdle()
         assertEquals(listOf(shownPreview.body), client.bodies)
-        compose.onNodeWithText("Spending this month came to KSh 4,675.").assertExists()
+        // The new digest opens to be read; its figure is held to "KSh" by a no-break space.
+        compose.onNodeWithText("Spending this month came to KSh\u00A04,675.").assertExists()
         compose.onNodeWithText("Your month so far").performScrollTo().assertExists()
     }
 
@@ -111,18 +114,31 @@ class DigestScreenTest {
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
         compose.onNodeWithText("Send to Claude").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Your new digest is ready.").assertExists()
+        compose.onNodeWithText("Your new digest is ready. Fresh off the press.").assertExists()
         compose.mainClock.advanceTimeBy(10_000)
         compose.waitForIdle()
-        compose.onNodeWithText("Your new digest is ready.").assertExists()
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).and(hasTextInMerged("Your new digest is ready."))).assertExists()
-        // Gone once a new digest is being prepared.
+        compose.onNodeWithText("Your new digest is ready. Fresh off the press.").assertExists()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion).and(hasTextInMerged("Your new digest is ready. Fresh off the press."))).assertExists()
+        // Gone once a new digest is being prepared (back from the reading view to the page first).
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Prepare a digest").performScrollTo().performClick()
-        compose.onNodeWithText("Your new digest is ready.").assertDoesNotExist()
+        compose.onNodeWithText("Your new digest is ready. Fresh off the press.").assertDoesNotExist()
+        // Read again later, it is no longer announced as new.
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Read it").performScrollTo().performClick()
+        compose.onNodeWithText("Spending this month came to KSh\u00A04,675.").assertExists()
+        compose.onNodeWithText("Your new digest is ready. Fresh off the press.").assertDoesNotExist()
     }
 
     private fun hasTextInMerged(text: String) = SemanticsMatcher("merged text is $text") { node ->
         node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == text }
+    }
+
+    @Test fun `the summary tabs are full touch targets`() {
+        show(controller(RecordingClient()))
+        for (tab in listOf("Day", "Week", "Month", "On demand")) {
+            compose.onNodeWithText(tab).performScrollTo().assertHeightIsAtLeast(48.dp)
+        }
     }
 
     @Test fun `leaving the page and coming back shows no old preview`() {
