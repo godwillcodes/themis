@@ -272,11 +272,22 @@ tasks.matching { it.name.contains("UnitTest") && (it.name.startsWith("compile") 
 // nothing in test<Variant>UnitTest, the pre-commit hook or CI. `./gradlew :app:recordScreenshots`
 // runs them alone, on the offline debug build, and writes PNGs to app/build/outputs/roborazzi
 // (build output, never committed: the .gitignore ignores build/ and *.png outside res).
+// The connected build's own screens (the AI digest) are drawn by the connected debug build, from
+// src/testConnected under codes.godwill.themis.screenshots.digest; `recordDigestScreenshots` runs
+// those alone, `recordScreenshots` runs both.
 val screenshotPackage = "codes/godwill/themis/screenshots/**"
-val recordingScreenshots = gradle.startParameter.taskNames.any { it == "recordScreenshots" || it.endsWith(":recordScreenshots") }
+val connectedScreenshotPackage = "codes/godwill/themis/screenshots/digest/**"
+fun requested(task: String) = gradle.startParameter.taskNames.any { it == task || it.endsWith(":$task") }
+val recordingScreenshots = requested("recordScreenshots")
+val recordingDigestScreenshots = recordingScreenshots || requested("recordDigestScreenshots")
 tasks.withType<Test>().configureEach {
-    if (recordingScreenshots && name == "testOfflineDebugUnitTest") {
-        include(screenshotPackage)
+    val shots = when {
+        recordingScreenshots && name == "testOfflineDebugUnitTest" -> screenshotPackage
+        recordingDigestScreenshots && name == "testConnectedDebugUnitTest" -> connectedScreenshotPackage
+        else -> null
+    }
+    if (shots != null) {
+        include(shots)
         systemProperty("roborazzi.test.record", "true")
         // Draws elevation shadows and blur as a device would (Robolectric 4.12 and later).
         systemProperty("robolectric.pixelCopyRenderMode", "hardware")
@@ -289,7 +300,12 @@ tasks.withType<Test>().configureEach {
 tasks.register("recordScreenshots") {
     group = "verification"
     description = "Renders the design system's screenshots (made-up data) into app/build/outputs/roborazzi."
-    dependsOn("testOfflineDebugUnitTest")
+    dependsOn("testOfflineDebugUnitTest", "testConnectedDebugUnitTest")
+}
+tasks.register("recordDigestScreenshots") {
+    group = "verification"
+    description = "Renders the connected build's AI digest screens (made-up data) into app/build/outputs/roborazzi/digest."
+    dependsOn("testConnectedDebugUnitTest")
 }
 
 // ---- No logging -----------------------------------------------------------------------------
