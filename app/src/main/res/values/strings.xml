@@ -50,93 +50,7 @@
     <string name="scan_key_action">Open app settings</string>
 
 
-    <!-- Review queue. -->
-    <string name="review_title">Review</string>
-    <string name="review_empty_title">Nothing to review</string>
-    <string name="review_empty_body">When Themis cannot settle something on its own, such as a transfer it cannot confirm or a balance that does not add up, it waits here for you.</string>
-    <string name="review_group_unknown">Messages Themis could not read</string>
-    <string name="review_group_unknown_explained">From an allowed sender, in a format Themis does not know yet. Not counted anywhere.</string>
-    <string name="review_group_probable_transfers">Probable transfers</string>
-    <string name="review_group_probable_transfers_explained">Same amount, close in time, nothing to confirm it. Kept out of totals until you decide.</string>
-    <string name="review_group_one_sided">Transfers with one side missing</string>
-    <string name="review_group_one_sided_explained">Money from or to your own account whose other message is not here.</string>
-    <string name="review_group_refunds">Refunds to confirm</string>
-    <string name="review_group_refunds_explained">Themis guessed which payment each refund undoes.</string>
-    <string name="review_group_gaps">Balances that do not add up</string>
-    <string name="review_group_gaps_explained">The printed balance moved by more than the messages explain. Usually a missing message.</string>
-    <string name="review_group_unsettled">Holds that never settled</string>
-    <string name="review_group_unsettled_explained">A card hold with no settlement within a week. Not counted.</string>
-    <string name="review_group_evidence">Notices with no matching alert</string>
-    <string name="review_group_evidence_explained">A transfer notice that fits no account movement, or fits more than one.</string>
-    <string name="review_unknown_message">Unread message</string>
-    <string name="review_ambiguous_transfer">Could be one of several transfers</string>
-    <string name="review_unconfirmed_transfer">Looks like a transfer</string>
-    <string name="review_one_sided_transfer">One side missing</string>
-    <string name="review_unconfirmed_refund">Refund link is a guess</string>
-    <string name="review_balance_gap">Balance gap</string>
-    <string name="review_unsettled_hold">Hold never settled</string>
-    <string name="review_ambiguous_evidence">Notice fits more than one payment</string>
-    <string name="review_evidence_without_alert">Notice with no account alert</string>
-    <string name="review_conflicting_merge">Messages disagree</string>
-    <string name="review_group_conflicting">Messages that disagree</string>
-    <string name="review_group_conflicting_explained">Two messages with the same transaction ID give a different amount or kind. Themis counted it once, from the message with the most detail.</string>
-    <string name="gap_reason_title">Why does this balance not add up?</string>
-    <string name="gap_reason_body">Your answer is kept with this gap. The amount stays in the unexplained line, so the month still adds up.</string>
-    <string name="gap_reason_missing_message">A message never arrived or was deleted</string>
-    <string name="gap_reason_no_message_sent">Money moved without a message, such as a charge or interest</string>
-    <string name="gap_reason_not_sure">Not sure</string>
-    <string name="choose_transfer_title">Which one is the transfer?</string>
-    <string name="choose_transfer_body">Each line is money that left one account and arrived in another. Choose the pair that is one move between your accounts.</string>
-    <string name="choose_transfer_pair">%1$s from %2$s, %3$s, into %4$s, %5$s</string>
-    <string name="dialog_cancel">Cancel</string>
-    <string name="dialog_close">Close</string>
-    <string name="message_title">Message as it is on your phone</string>
-    <string name="message_loading">Reading the message from your inbox</string>
-    <string name="message_gone">This message is no longer on your phone, or is a one-time code, which Themis never shows. Its transaction is kept.</string>
-    <string name="message_no_permission">Themis needs SMS access to show the message.</string>
-    <string name="message_unavailable">The message could not be read right now. Try again in a moment.</string>
-    <string name="message_not_stored">Read live from your inbox. Themis does not keep message text.</string>
-    <string name="review_from_sender">From %1$s, %2$s</string>
-    <string name="review_gap_amount">%1$s unexplained</string>
-    <plurals name="review_message_count">
-        <item quantity="one">%d message</item>
-        <item quantity="other">%d messages</item>
-    </plurals>
-    <string name="action_confirm_transfer">It\'s a transfer</string>
-    <string name="action_not_transfer">Not a transfer</string>
-    <string name="action_confirm_link">Confirm</string>
-    <string name="action_not_linked">Not this payment</string>
-    <string name="action_explain_gap">Add a reason</string>
-    <string name="action_show_message">Show message</string>
-    <string name="action_choose_entry">Choose</string>
-    <string name="action_leave_as_is">Leave as is</string>
-
-    <!-- Category picker. -->
-    <string name="picker_title">What was this for?</string>
-    <string name="picker_likely">Likely</string>
-    <string name="picker_all">All categories</string>
-    <string name="picker_note_label">Note (optional)</string>
-    <string name="picker_note_hint">Lunch with a client</string>
-    <string name="picker_person_question">Next time you pay this person</string>
-    <string name="picker_person_always">Always this</string>
-    <string name="picker_person_ask">Ask each time</string>
-    <string name="picker_save">Save</string>
-    <string name="picker_selected">Selected</string>
-
     <!-- Onboarding and permission. -->
-    <string name="onboarding_title">Your money, from the messages you already get</string>
-    <string name="onboarding_body">Themis reads transaction alerts on this phone and turns them into a picture of where your money goes.</string>
-    <string name="onboarding_reads_title">What it reads</string>
-    <string name="onboarding_reads_body">Only incoming SMS from these senders. Every other conversation is filtered out before anything is loaded.</string>
-    <string name="onboarding_offline_title">No internet access</string>
-    <string name="onboarding_offline_body">The app has no permission to use the internet. Nothing it reads can leave this phone.</string>
-    <string name="onboarding_storage_title">What it keeps</string>
-    <string name="onboarding_storage_body">The amounts, names and times it needs. A message it cannot read is kept as a code only, never its text. Nothing is backed up to the cloud.</string>
-    <string name="onboarding_allow">Allow SMS access</string>
-    <string name="onboarding_denied">Themis cannot show anything without reading these messages. You can allow it at any time.</string>
-    <string name="onboarding_denied_permanently">Android may not show its prompt again. If nothing happens when you tap Allow, open settings, choose Permissions, then SMS, and allow it.</string>
-    <string name="onboarding_open_settings">Open settings</string>
-    <string name="onboarding_permission_note">Android will ask to let Themis read SMS. It never sends any.</string>
 
     <!-- Navigation and shared states. -->
     <string name="nav_overview">Month</string>
@@ -157,12 +71,6 @@
     <string name="a11y_selected">selected</string>
 
     <!-- Phase 6: the category picker on the full category list. -->
-    <string name="picker_search_label">Search categories</string>
-    <string name="picker_search_clear">Clear search</string>
-    <string name="picker_search_empty">No category matches “%1$s”. Try another word, or add your own below.</string>
-    <string name="picker_note_explained">Add the note first, then choose a category.</string>
-    <string name="picker_group_title">What are payments to %1$s for?</string>
-    <string name="picker_group_body">One answer labels all %1$s, past and future.</string>
 
 
     <!-- The unlabelled list. -->
@@ -174,35 +82,6 @@
     <string name="back">Back</string>
 
     <!-- Phase 6: the first-run pass through history. -->
-    <string name="firstrun_title">Label your history</string>
-    <string name="firstrun_intro">Your past payments, grouped by who was paid, biggest first. One answer labels every payment in a group, past and future.</string>
-    <string name="firstrun_coverage">%1$s of your spending is labelled.</string>
-    <plurals name="firstrun_more">
-        <item quantity="one">%1$d more to reach %2$s.</item>
-        <item quantity="other">%1$d more to reach %2$s.</item>
-    </plurals>
-    <string name="firstrun_short">Labelling every group here reaches %1$s. The rest names nobody, so it can only be labelled one payment at a time.</string>
-    <string name="firstrun_reached">That is enough for the insights to be clear. You can keep going or stop here.</string>
-    <string name="firstrun_target_spoken">Labelled so far: %1$s. Target: %2$s.</string>
-    <string name="firstrun_skip">Skip for now</string>
-    <string name="firstrun_done">Done</string>
-    <string name="firstrun_skip_group">Skip</string>
-    <string name="firstrun_other">Other…</string>
-    <string name="firstrun_other_spoken">Choose another category for %1$s</string>
-    <string name="firstrun_person">Person</string>
-    <string name="firstrun_merchant">Merchant</string>
-    <string name="firstrun_unnamed_person">Unnamed person</string>
-    <string name="firstrun_unnamed_merchant">Unnamed merchant</string>
-    <string name="firstrun_answer_spoken">Label %1$s as %2$s</string>
-    <plurals name="firstrun_group_count">
-        <item quantity="one">%d payment</item>
-        <item quantity="other">%d payments</item>
-    </plurals>
-    <string name="firstrun_empty_title">Nothing left to group</string>
-    <string name="firstrun_empty_body">Every payment that names a merchant or a person has a category. New ones are asked about as they arrive.</string>
-    <string name="firstrun_skipped_title">You skipped the rest</string>
-    <string name="firstrun_skipped_body">The groups you skipped are still here next time, and their payments wait in the unlabelled list.</string>
-    <string name="firstrun_show_skipped">Show skipped groups</string>
 
     <!-- Phase 7: insights. -->
     <string name="nav_insights">Insights</string>
@@ -242,186 +121,18 @@
     </plurals>
 
     <!-- Settings: notifications, quiet hours, the weekly summary and the label backup. -->
-    <string name="settings_title">Settings</string>
-    <string name="settings_section_notifications">Notifications</string>
-    <string name="settings_notifications_on_title">Questions are on</string>
-    <string name="settings_notifications_on_body">When a payment reaches a merchant or person Themis does not know yet, it asks what it was for. Nothing shows on the lock screen, and questions never go to a watch.</string>
-    <string name="settings_notifications_off_title">Questions are off</string>
-    <string name="settings_notifications_off_body">New payments wait for you in the Unlabelled list. Allow notifications to be asked at the moment you still remember.</string>
-    <string name="settings_notifications_allow">Allow notifications</string>
-    <string name="settings_quiet_title">Quiet hours</string>
-    <string name="settings_quiet_body">Questions that arrive in these hours wait until they end.</string>
-    <string name="settings_quiet_from">From</string>
-    <string name="settings_quiet_until">Until</string>
-    <string name="settings_quiet_from_spoken">Quiet hours start at %1$s. Change</string>
-    <string name="settings_quiet_until_spoken">Quiet hours end at %1$s. Change</string>
-    <string name="settings_quiet_same">Start and end are the same, so nothing is held.</string>
-    <string name="settings_time_pick_from">Quiet hours start</string>
-    <string name="settings_time_pick_until">Quiet hours end</string>
-    <string name="settings_time_ok">Set</string>
-    <string name="settings_cancel">Cancel</string>
-    <string name="settings_weekly_title">Weekly summary</string>
-    <string name="settings_weekly_body">About once a week, a notification when your insights hold something new. It shows no amounts or names.</string>
-    <string name="settings_weekly_needs_notifications">Needs notifications to be allowed.</string>
 
-    <string name="settings_section_backup">Your labels</string>
-    <string name="settings_backup_intro">A backup holds your labels and the key that identifies your messages, encrypted with your passphrase. It never holds message text. Keep it somewhere you trust, so your labels can be put back after a reinstall.</string>
-    <string name="settings_backup_action">Back up labels</string>
-    <string name="settings_backup_action_body">Choose where to save the file next.</string>
-    <string name="settings_restore_action">Restore labels</string>
-    <string name="settings_restore_action_body">Restore before you label anything on a new install, so every label matches.</string>
-    <string name="settings_backup_saving">Saving your backup…</string>
-    <string name="settings_backup_restoring">Restoring your labels…</string>
-    <plurals name="settings_backup_saved">
-        <item quantity="one">Backup saved: %d label or answer.</item>
-        <item quantity="other">Backup saved: %d labels and answers.</item>
-    </plurals>
-    <string name="settings_backup_saved_key">It includes the key that identifies your messages, so labels on card alerts come back too.</string>
-    <string name="settings_backup_saved_no_key">The key that identifies your messages could not be read, so labels on card alerts may not come back from this file.</string>
-    <plurals name="settings_restored">
-        <item quantity="one">Restored %d label or answer.</item>
-        <item quantity="other">Restored %d labels and answers.</item>
-    </plurals>
-    <plurals name="settings_restored_present">
-        <item quantity="one">%d was already here.</item>
-        <item quantity="other">%d were already here.</item>
-    </plurals>
-    <string name="settings_restored_key">Your messages were read again with the backup\'s key, so every label matches.</string>
-    <string name="settings_status_dismiss">Done</string>
 
-    <string name="backup_dialog_title">Choose a passphrase</string>
-    <string name="backup_dialog_body">The backup is locked with this passphrase. If you forget it, the backup cannot be opened, and nobody can recover it.</string>
-    <string name="backup_dialog_passphrase">Passphrase</string>
-    <string name="backup_dialog_again">Passphrase again</string>
-    <string name="backup_dialog_mismatch">The two passphrases are different.</string>
-    <string name="backup_dialog_hint">A few unrelated words are easy to remember and hard to guess.</string>
-    <string name="backup_dialog_confirm">Choose where to save</string>
-    <string name="backup_dialog_show">Show passphrase</string>
-    <string name="backup_dialog_hide">Hide passphrase</string>
-    <string name="restore_dialog_title">Enter the backup\'s passphrase</string>
-    <string name="restore_dialog_body">Restoring keeps your newer labels: anything you changed here after the backup was made stays as it is. Nothing is removed.</string>
-    <string name="restore_dialog_confirm">Restore</string>
 
-    <string name="passphrase_too_short">Too short: use at least %1$d characters</string>
-    <string name="passphrase_weak">Weak: easy to guess</string>
-    <string name="passphrase_fair">Fair: longer is safer</string>
-    <string name="passphrase_strong">Strong</string>
 
-    <string name="backup_failed_save_title">The backup was not saved</string>
-    <string name="backup_failed_save_body">The file could not be written. Try again, or choose another place to save it.</string>
-    <string name="restore_failed_not_file_title">This is not a Themis backup</string>
-    <string name="restore_failed_not_file_body">Choose the file you saved with Back up labels. Nothing was changed.</string>
-    <string name="restore_failed_newer_title">This backup is from a newer Themis</string>
-    <string name="restore_failed_newer_body">Update the app, then restore it. Nothing was changed.</string>
-    <string name="restore_failed_passphrase_title">The passphrase does not open this backup</string>
-    <string name="restore_failed_passphrase_body">Either the passphrase is different, or the file was changed or damaged. Nothing was changed.</string>
-    <string name="restore_failed_install_title">This install already has labels of its own</string>
-    <string name="restore_failed_install_body">The backup uses a different key for your messages, and the two are never mixed. Restore your labels on a new install before you label anything, or clear the app\'s data and restore again. Nothing was changed.</string>
-    <string name="restore_failed_retry_title">The backup could not be restored</string>
-    <string name="restore_failed_retry_body">Themis could not read your messages or save the backup\'s key just now. Nothing was changed. Try again.</string>
 
     <!-- The app lock (phase 10). -->
-    <string name="lock_title">Themis is locked</string>
-    <string name="lock_body">Unlock with your fingerprint or your screen lock to see your money.</string>
-    <string name="lock_body_cancelled">Not unlocked. Your money stays hidden until you unlock with your fingerprint or your screen lock.</string>
-    <string name="lock_body_fallback">The fingerprint prompt could not open just now. You can unlock with your phone\'s screen lock instead.</string>
-    <string name="lock_unlock">Unlock</string>
-    <string name="lock_use_screen_lock">Use screen lock</string>
-    <string name="lock_no_screen_lock_title">Your phone has no screen lock</string>
-    <string name="lock_no_screen_lock_body">Themis locks with your phone\'s own screen lock, so it can only lock when the phone has one. Until you set a PIN, pattern or password, Themis opens without asking. Anyone holding the unlocked phone can see your money.</string>
-    <string name="lock_no_screen_lock_ok">I understand</string>
 
-    <string name="settings_section_lock">App lock</string>
-    <string name="settings_lock_title">Lock Themis</string>
-    <string name="settings_lock_body">Ask for your fingerprint or screen lock when Themis opens, and when you come back to it. While it is on, notifications show no amounts or names: a question says only “A payment to label”, and the weekly summary only that it is ready.</string>
-    <string name="settings_lock_no_screen_lock_title">Your phone has no screen lock</string>
-    <string name="settings_lock_no_screen_lock_body">Themis cannot lock until the phone has a PIN, pattern or password. Until then it opens without asking.</string>
-    <string name="settings_lock_open_security">Set a screen lock</string>
-    <string name="settings_lock_after">Lock again when away for</string>
-    <string name="settings_lock_immediately">Any time, as soon as you leave</string>
-    <string name="settings_lock_one_minute">1 minute or more</string>
-    <string name="settings_lock_five_minutes">5 minutes or more</string>
 
     <!-- Message reading: how each sender's messages were read, counts only (phase 10). -->
-    <string name="settings_section_reading">Message reading</string>
-    <string name="settings_reading_ok">Every sender is being read normally</string>
-    <plurals name="settings_reading_some_empty">
-        <item quantity="one">Nothing needs a look. %d sender has sent no messages yet</item>
-        <item quantity="other">Nothing needs a look. %d senders have sent no messages yet</item>
-    </plurals>
-    <plurals name="settings_reading_warnings">
-        <item quantity="one">%d sender needs a look</item>
-        <item quantity="other">%d senders need a look</item>
-    </plurals>
-    <string name="reading_title">Message reading</string>
-    <string name="reading_intro">What Themis did with every message from each sender it reads. Counts only: message text is never kept. If a sender changes its wording, its messages show here as not understood instead of going missing from your money.</string>
-    <string name="reading_newest">Newest message %1$s</string>
-    <string name="reading_newest_transaction">Newest transaction %1$s</string>
-    <string name="reading_no_transaction_yet">No transaction yet</string>
-    <string name="reading_none_yet">No messages yet</string>
-    <string name="reading_status_ok">Reading normally</string>
-    <string name="reading_status_warning">Needs a look</string>
-    <string name="reading_read">Messages read</string>
-    <string name="reading_parsed">Became transactions</string>
-    <string name="reading_evidence">Confirmed a transaction</string>
-    <string name="reading_ignored">Set aside, not money</string>
-    <string name="reading_sensitive">PINs and codes, not kept</string>
-    <string name="reading_unknown">Not understood</string>
-    <plurals name="reading_unknown_recent">
-        <item quantity="one">%1$d message in the last %2$d days was not understood. The wording may have changed; it is not counted as money until it is.</item>
-        <item quantity="other">%1$d messages in the last %2$d days were not understood. The wording may have changed; they are not counted as money until it is.</item>
-    </plurals>
-    <plurals name="reading_unknown_waiting">
-        <item quantity="one">%d message that was not understood still waits in Review. It is not counted as money until it is.</item>
-        <item quantity="other">%d messages that were not understood still wait in Review. They are not counted as money until they are.</item>
-    </plurals>
-    <plurals name="reading_quiet_transactions">
-        <item quantity="one">No transaction from this sender for %d day, much longer than usual, though other messages still come. The wording may have changed.</item>
-        <item quantity="other">No transaction from this sender for %d days, much longer than usual, though other messages still come. The wording may have changed.</item>
-    </plurals>
-    <plurals name="reading_ignored_rising">
-        <item quantity="one">Far more of this sender\'s messages were set aside in the last %d day than usual. The wording of its transactions may have changed.</item>
-        <item quantity="other">Far more of this sender\'s messages were set aside in the last %d days than usual. The wording of its transactions may have changed.</item>
-    </plurals>
-    <plurals name="reading_quiet">
-        <item quantity="one">Nothing from this sender for %d day, much longer than usual. Check that its alerts still reach this phone.</item>
-        <item quantity="other">Nothing from this sender for %d days, much longer than usual. Check that its alerts still reach this phone.</item>
-    </plurals>
-    <string name="reading_open_review">See them in Review</string>
 
     <!-- The owner's own categories: the picker's add flow, its empty state and "Not sure yet". -->
-    <string name="picker_empty">Nothing to pick from yet. Categories show up here once your payments point to them. Or make your own below.</string>
-    <string name="picker_own_heading">Yours</string>
-    <string name="picker_add_own">Add your own category</string>
-    <string name="picker_add_own_title">Make one that fits</string>
-    <string name="picker_add_own_name">Name</string>
-    <string name="picker_add_own_hint">Boda rides</string>
-    <string name="picker_add_own_parent">Goes under</string>
-    <string name="picker_add_own_alone">On its own</string>
-    <string name="picker_add_own_save">Add and use it</string>
-    <string name="picker_add_own_count">%1$d of %2$d characters</string>
-    <string name="picker_name_empty">Give it a name first.</string>
-    <string name="picker_name_too_long">Keep it to %1$d characters or fewer.</string>
-    <string name="picker_name_control">That name has a character that can’t be shown. Try plain letters and numbers.</string>
-    <string name="picker_name_taken">That name’s already taken. Try another.</string>
-    <string name="picker_skip">Not sure yet</string>
-    <string name="picker_skip_description">Not sure yet. Leaves this one unlabelled for now.</string>
 
     <!-- Settings: the owner's own categories. Deleting is serious, so that copy is plain. -->
-    <string name="settings_section_categories">Your categories</string>
-    <string name="settings_categories_empty">None yet. Make one from any “What was this for?” sheet.</string>
-    <string name="settings_category_under">Under %1$s</string>
-    <string name="settings_category_alone">On its own</string>
-    <string name="settings_category_rename">Rename</string>
-    <string name="settings_category_rename_description">Rename %1$s</string>
-    <string name="settings_category_delete">Delete</string>
-    <string name="settings_category_delete_description">Delete %1$s</string>
-    <string name="settings_category_rename_title">Rename “%1$s”</string>
-    <string name="settings_category_rename_body">Its labels stay put. Only the name changes.</string>
-    <string name="settings_category_save">Save</string>
-    <string name="settings_category_delete_title">Delete “%1$s”?</string>
-    <string name="settings_category_delete_body">Payments labelled with it need a new home. Move them to another category, or leave them unlabelled. Deleting can’t be undone.</string>
-    <string name="settings_category_move_to">Move its labels to</string>
-    <string name="settings_category_unlabel">Leave them unlabelled</string>
-    <string name="settings_category_delete_confirm">Delete</string>
+    <!-- The entries behind an insight's figure. -->
 </resources>

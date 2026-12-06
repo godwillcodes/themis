@@ -1,6 +1,11 @@
 package codes.godwill.themis.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,20 +24,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -41,29 +52,37 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.components.AmountText
-import codes.godwill.themis.ui.components.CalmConfirmation
-import codes.godwill.themis.ui.components.CoverageBar
 import codes.godwill.themis.ui.components.EmptyState
 import codes.godwill.themis.ui.components.PageTopBar
-import codes.godwill.themis.ui.components.SemanticAvatar
+import codes.godwill.themis.ui.components.rememberHaptics
 import codes.godwill.themis.ui.format.PercentFormat
 import codes.godwill.themis.ui.format.SpokenMoney
+import codes.godwill.themis.ui.format.displayName
 import codes.godwill.themis.ui.model.CategoryUi
 import codes.godwill.themis.ui.model.CoverageCopy
 import codes.godwill.themis.ui.model.FirstRunGroupUi
 import codes.godwill.themis.ui.model.FirstRunUi
 import codes.godwill.themis.ui.model.FirstRunUiMapper
+import codes.godwill.themis.ui.screens.parts.CelebrationBurst
+import codes.godwill.themis.ui.screens.parts.FlowCard
+import codes.godwill.themis.ui.screens.parts.GoalBar
+import codes.godwill.themis.ui.screens.parts.springPress
 import codes.godwill.themis.ui.theme.AmountStyles
+import codes.godwill.themis.ui.theme.CategoryStyle
 import codes.godwill.themis.ui.theme.LocalReducedMotion
-import codes.godwill.themis.ui.theme.SemanticRole
+import codes.godwill.themis.ui.theme.MotionToken
 import codes.godwill.themis.ui.theme.Spacing
+import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
+import codes.godwill.themis.ui.theme.themisSpec
 
 /**
  * The first-run pass: the biggest unlabelled merchants and people first, each answered with one
- * tap on a suggestion (or "Other…" for the full list). A live bar shows how much of the spending
- * is labelled against the 90% target. Groups answered or skipped leave the list at once; skipped
- * ones come back on request. Reaching the target is confirmed quietly, and the owner can stop.
+ * tap on a best guess (or "Something else" for the full list). A progress card at the top shows
+ * how much of the spending is labelled against the 90% goal and grows with each answer.
+ * Groups answered or skipped leave the list at once; skipped ones come back on request. Reaching
+ * the goal is celebrated once per visit (a burst of confetti, none with reduced motion), and the owner can
+ * stop at any time.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,24 +102,35 @@ fun FirstRunScreen(
 ) {
     val shown = state.groups.filter { it.id !in hidden }
     val reduced = LocalReducedMotion.current
-    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+    val haptics = rememberHaptics()
+    LazyColumn(
+        modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = contentPadding,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         item(key = "top") {
             PageTopBar(
                 title = stringResource(R.string.firstrun_title),
                 onBack = onClose,
-                action = stringResource(if (state.reached) R.string.firstrun_done else R.string.firstrun_skip),
-                onAction = onClose,
+                // At the goal the card carries Done; one way out is enough.
+                action = if (state.reached) null else stringResource(R.string.firstrun_skip),
+                onAction = if (state.reached) null else onClose,
             )
         }
-        item(key = "intro") {
-            Text(
-                stringResource(R.string.firstrun_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Spacing.x2).widthIn(max = Spacing.maxContentWidth),
-            )
+        item(key = "coverage") {
+            Coverage(state, Modifier.widthIn(max = Spacing.maxContentWidth).padding(horizontal = Spacing.x2, vertical = Spacing.x1), onDone = onClose)
         }
-        item(key = "coverage") { Coverage(state, Modifier.padding(Spacing.x2)) }
+        if (shown.isNotEmpty()) {
+            item(key = "intro") {
+                Text(
+                    stringResource(R.string.firstrun_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(max = Spacing.maxContentWidth).fillMaxWidth().padding(horizontal = Spacing.x3, vertical = Spacing.x1_5),
+                )
+            }
+        }
         if (shown.isEmpty()) {
             item(key = "empty") {
                 if (skippedCount > 0) {
@@ -119,10 +149,11 @@ fun FirstRunScreen(
         items(shown, key = { it.id }) { group ->
             GroupCard(
                 group,
-                onAnswer = { onAnswer(group, it) },
+                onAnswer = { haptics.confirm(); onAnswer(group, it) },
                 onOther = { onOther(group) },
                 onSkip = { onSkipGroup(group) },
                 modifier = Modifier
+                    .widthIn(max = Spacing.maxContentWidth)
                     .padding(horizontal = Spacing.x2, vertical = Spacing.x1)
                     .then(if (reduced) Modifier.animateItem(null, null, null) else Modifier.animateItem()),
             )
@@ -131,41 +162,91 @@ fun FirstRunScreen(
     }
 }
 
-/** The coverage bar and its plain sentence. A live region, so TalkBack hears it rise. */
+/**
+ * The progress card: the labelled share as a big figure, a bar with the goal marked, and a plain
+ * sentence. A live region, so TalkBack hears it rise. At the goal it turns into the celebration.
+ */
 @Composable
-internal fun Coverage(state: FirstRunUi, modifier: Modifier = Modifier) {
+internal fun Coverage(state: FirstRunUi, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
     val copy = FirstRunUiMapper.copy(state)
-    if (copy is CoverageCopy.Reached) {
-        Column(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            CalmConfirmation(stringResource(R.string.firstrun_coverage, copy.covered), stringResource(R.string.firstrun_reached))
-        }
-        return
-    }
-    val sentence = coverageSentence(copy)
     val spoken = stringResource(R.string.firstrun_target_spoken, PercentFormat.progress(state.coveredBp), PercentFormat.progress(state.targetBp))
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(Modifier.padding(Spacing.x2), verticalArrangement = Arrangement.spacedBy(Spacing.x1_5)) {
-            Text(
-                sentence,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            CoverageBar(state.coveredBp, state.targetBp, Modifier.semantics { contentDescription = spoken })
+    val reached = copy is CoverageCopy.Reached
+    Box(modifier.fillMaxWidth()) {
+        FlowCard(
+            Modifier.fillMaxWidth(),
+            color = if (reached) Themis.semantic.moneyIn.container else codes.godwill.themis.ui.screens.parts.flowCardColor(),
+        ) {
+            Column(Modifier.padding(Spacing.x3)) {
+                Row(
+                    Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.firstrun_gauge_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            PercentFormat.progress(state.coveredBp),
+                            style = AmountStyles.Hero,
+                            color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.firstrun_goal, PercentFormat.progress(state.targetBp)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = Spacing.x1_5),
+                    )
+                }
+                Spacer(Modifier.height(Spacing.x1))
+                GoalBar(state.coveredBp / 10_000f, state.targetBp / 10_000f)
+                Spacer(Modifier.height(Spacing.x1_5))
+                if (copy is CoverageCopy.Reached) {
+                    Text(
+                        stringResource(R.string.firstrun_reached_title, copy.covered),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Themis.semantic.moneyIn.onContainer,
+                        modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                    )
+                    Spacer(Modifier.height(Spacing.half))
+                    Text(stringResource(R.string.firstrun_reached), style = MaterialTheme.typography.bodyMedium, color = Themis.semantic.moneyIn.onContainer)
+                    if (onDone != null) {
+                        Spacer(Modifier.height(Spacing.x2))
+                        Button(onClick = onDone, shape = CircleShape, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
+                            Text(stringResource(R.string.firstrun_done))
+                        }
+                    }
+                } else {
+                    Text(
+                        coverageTail(copy),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
         }
+        // The one celebration of the flow: the goal, reached. Plays once; nothing with reduced motion.
+        if (reached) CelebrationBurst(key = "goal", modifier = Modifier.matchParentSize())
     }
 }
 
-/** "72% of your spending is labelled. 31 more to reach 90%." */
+/** "72% of your spending is labelled. 31 more answers get you to 90%." */
 @Composable
 fun coverageSentence(copy: CoverageCopy): String = when (copy) {
     is CoverageCopy.Progress -> stringResource(R.string.firstrun_coverage, copy.covered) + " " +
         pluralStringResource(R.plurals.firstrun_more, copy.more, copy.more, copy.target)
     is CoverageCopy.Short -> stringResource(R.string.firstrun_coverage, copy.covered) + " " + stringResource(R.string.firstrun_short, copy.reachable)
+    is CoverageCopy.Reached -> stringResource(R.string.firstrun_coverage, copy.covered)
+}
+
+/** The card's sentence: only what the big figure above it does not already say. */
+@Composable
+private fun coverageTail(copy: CoverageCopy): String = when (copy) {
+    is CoverageCopy.Progress -> pluralStringResource(R.plurals.firstrun_more, copy.more, copy.more, copy.target)
+    is CoverageCopy.Short -> stringResource(R.string.firstrun_short, copy.reachable)
     is CoverageCopy.Reached -> stringResource(R.string.firstrun_coverage, copy.covered)
 }
 
@@ -178,60 +259,135 @@ private fun GroupCard(
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val who = group.name ?: stringResource(if (group.isPerson) R.string.firstrun_unnamed_person else R.string.firstrun_unnamed_merchant)
+    val who = group.name?.let(::displayName)
+        ?: stringResource(if (group.isPerson) R.string.firstrun_unnamed_person else R.string.firstrun_unnamed_merchant)
     val kind = stringResource(if (group.isPerson) R.string.firstrun_person else R.string.firstrun_merchant)
     val count = pluralStringResource(R.plurals.firstrun_group_count, group.count, group.count)
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = MaterialTheme.shapes.large,
-    ) {
+    val stacked = LocalDensity.current.fontScale >= 1.5f
+    FlowCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = Spacing.x2, end = Spacing.x2, top = Spacing.x2, bottom = Spacing.x1)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics(mergeDescendants = true) {
+                modifier = Modifier.clearAndSetSemantics {
+                    heading()
                     contentDescription = "$who, $kind, ${SpokenMoney.amount(group.total)}, $count"
                 },
             ) {
-                SemanticAvatar(SemanticRole.MONEY_OUT, size = 40.dp)
+                Monogram(who, group.isPerson, named = group.name != null)
                 Spacer(Modifier.width(Spacing.x1_5))
                 Column(Modifier.weight(1f)) {
                     Text(
                         who,
                         style = MaterialTheme.typography.titleMedium,
                         color = if (group.name == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = if (stacked) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
                     )
                     Text("$kind · $count", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // At the largest font the name gets the full width and the amount goes under it.
+                    if (stacked) AmountText(group.total, style = AmountStyles.Row)
                 }
-                Spacer(Modifier.width(Spacing.x1))
-                AmountText(group.total, style = AmountStyles.Row)
+                if (!stacked) {
+                    Spacer(Modifier.width(Spacing.x1))
+                    AmountText(group.total, style = AmountStyles.Row)
+                }
             }
+            Spacer(Modifier.height(Spacing.x2))
+            Text(
+                stringResource(R.string.firstrun_ask),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(Spacing.x1))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.x1)) {
-                group.suggestions.forEach { c ->
-                    val spoken = stringResource(R.string.firstrun_answer_spoken, who, c.path)
-                    SuggestionChip(
-                        onClick = { onAnswer(c) },
-                        label = { Text(c.name, style = MaterialTheme.typography.labelLarge) },
-                        icon = { Icon(ThemisIcons.Category, contentDescription = null, modifier = Modifier.size(SuggestionChipDefaults.IconSize)) },
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = spoken },
-                    )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.x1), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) {
+                group.suggestions.forEachIndexed { i, c ->
+                    QuickAnswer(c, stringResource(R.string.firstrun_answer_spoken, who, c.path), index = i, enterKey = group.id) { onAnswer(c) }
                 }
-                val otherSpoken = stringResource(R.string.firstrun_other_spoken, who)
-                SuggestionChip(
-                    onClick = onOther,
-                    label = { Text(stringResource(R.string.firstrun_other), style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = otherSpoken },
-                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Spacer(Modifier.height(Spacing.half))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val otherSpoken = stringResource(R.string.firstrun_other_spoken, who)
+                TextButton(
+                    onClick = onOther,
+                    modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = otherSpoken },
+                ) { Text(stringResource(R.string.firstrun_other)) }
                 TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
-                    Text(stringResource(R.string.firstrun_skip_group))
+                    Text(stringResource(R.string.firstrun_skip_group), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
+    }
+}
+
+/**
+ * Up to two initials: the first letter of each of the first two words that have one. Whole code
+ * points, so a name starting with an emoji or a non-Latin letter never shows half a character.
+ * Empty when no word has a letter; the caller then shows the glyph.
+ */
+internal fun initials(name: String): String = name.split(' ')
+    .mapNotNull { word ->
+        var i = 0
+        var found: String? = null
+        while (i < word.length && found == null) {
+            val cp = word.codePointAt(i)
+            if (Character.isLetter(cp)) found = String(Character.toChars(Character.toUpperCase(cp)))
+            i += Character.charCount(cp)
+        }
+        found
+    }
+    .take(2)
+    .joinToString("")
+
+/** Initials on a soft circle for a named merchant or person; a glyph for one with no name. Decorative. */
+@Composable
+private fun Monogram(who: String, isPerson: Boolean, named: Boolean) {
+    val tint = if (isPerson) Themis.semantic.transfer else Themis.semantic.pending
+    Box(Modifier.size(44.dp).clip(CircleShape).background(tint.container), contentAlignment = Alignment.Center) {
+        if (named && initials(who).isNotEmpty()) {
+            Text(initials(who), style = MaterialTheme.typography.titleSmall, color = tint.onContainer)
+        } else {
+            Icon(if (isPerson) ThemisIcons.People else ThemisIcons.Shopping, contentDescription = null, tint = tint.onContainer, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/**
+ * A best guess as a chip: glyph on the category's hue and the name. Pops in on a spatial spring
+ * (one after another), squashes when pressed. Still when motion is reduced.
+ */
+@Composable
+private fun QuickAnswer(c: CategoryUi, spoken: String, index: Int, enterKey: Any, onClick: () -> Unit) {
+    val style = CategoryStyle.of(c.id.takeIf { !c.isOwn })
+    val hue = style.color
+    val reduced = LocalReducedMotion.current
+    val enter = remember(enterKey) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(enterKey, reduced) {
+        if (reduced) enter.snapTo(1f) else {
+            kotlinx.coroutines.delay(50L * index)
+            enter.animateTo(1f, themisSpec(MotionToken.SPATIAL, false))
+        }
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .graphicsLayer {
+                alpha = enter.value.coerceIn(0f, 1f)
+                scaleX = 0.85f + 0.15f * enter.value
+                scaleY = 0.85f + 0.15f * enter.value
+            }
+            .springPress(interaction, 0.92f)
+            .heightIn(min = Spacing.touchTarget)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .padding(start = Spacing.x1, end = Spacing.x2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(hue.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(style.glyph, contentDescription = null, tint = hue, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(Spacing.x1))
+        Text(c.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }

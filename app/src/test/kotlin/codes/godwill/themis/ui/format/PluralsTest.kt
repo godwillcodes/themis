@@ -67,6 +67,6 @@ class PluralsTest {
         assertEquals("Based on 1 payment", res.getQuantityString(R.plurals.insights_few_entries, 1, 1))
         assertEquals("Based on 3 payments", res.getQuantityString(R.plurals.insights_few_entries, 3, 3))
         val line = res.getString(R.string.firstrun_coverage, "72%") + " " + res.getQuantityString(R.plurals.firstrun_more, 31, 31, "90%")
-        assertEquals("72% of your spending is labelled. 31 more to reach 90%.", line)
+        assertEquals("72% of your spending is labelled. 31 more answers get you to 90%.", line)
     }
 }

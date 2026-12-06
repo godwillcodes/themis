@@ -44,6 +44,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import androidx.compose.material3.ButtonDefaults
+import codes.godwill.themis.ui.screens.parts.IconTile
+import codes.godwill.themis.ui.screens.parts.RowDivider
+import codes.godwill.themis.ui.theme.CategoryStyle
+import codes.godwill.themis.ui.theme.Themis
+import codes.godwill.themis.ui.theme.ThemisIcons
 import codes.godwill.themis.core.categories.OwnCategories
 import codes.godwill.themis.ui.components.SectionHeader
 import codes.godwill.themis.ui.model.CategoryUi
@@ -51,7 +57,7 @@ import codes.godwill.themis.ui.model.OwnCategoriesUi
 import codes.godwill.themis.ui.theme.Spacing
 
 /**
- * Settings: the owner's own categories, each with Rename and Delete. Renaming keeps every label
+ * Settings: the owner's own categories (the rows of the section's card), each with Rename and Delete. Renaming keeps every label
  * (the ID stays). Deleting asks where its labels go: another offered category, or none.
  * Dialog state is the category's ID only; the names typed are kept with plain remember.
  */
@@ -60,37 +66,44 @@ import codes.godwill.themis.ui.theme.Spacing
 fun OwnCategoriesSection(state: OwnCategoriesUi, onRename: (id: String, name: String) -> Unit, onDelete: (id: String, moveTo: String?) -> Unit) {
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
-    SectionHeader(stringResource(R.string.settings_section_categories), modifier = Modifier.padding(horizontal = Spacing.x1))
     if (state.categories.isEmpty()) {
-        Text(
-            stringResource(R.string.settings_categories_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
-        )
+        Row(Modifier.padding(Spacing.x2), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(ThemisIcons.Label, Themis.semantic.fee.fg)
+            Spacer(Modifier.width(Spacing.x2))
+            Text(
+                stringResource(R.string.settings_categories_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
-    state.categories.forEach { c ->
-        ListItem(
-            headlineContent = { Text(c.name) },
-            supportingContent = {
-                Column {
-                    Text(c.parent?.let { stringResource(R.string.settings_category_under, it) } ?: stringResource(R.string.settings_category_alone))
-                    FlowRow {
-                        val renameLabel = stringResource(R.string.settings_category_rename_description, c.name)
-                        val deleteLabel = stringResource(R.string.settings_category_delete_description, c.name)
-                        TextButton(
-                            onClick = { renaming = c.id },
-                            modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = renameLabel },
-                        ) { Text(stringResource(R.string.settings_category_rename)) }
-                        TextButton(
-                            onClick = { deleting = c.id },
-                            modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = deleteLabel },
-                        ) { Text(stringResource(R.string.settings_category_delete)) }
-                    }
+    state.categories.forEachIndexed { i, c ->
+        if (i > 0) RowDivider()
+        Row(Modifier.fillMaxWidth().padding(start = Spacing.x2, end = Spacing.x1, top = Spacing.x1_5, bottom = Spacing.half)) {
+            IconTile(CategoryStyle.of(null).glyph, Themis.semantic.fee.fg)
+            Spacer(Modifier.width(Spacing.x2))
+            Column(Modifier.weight(1f)) {
+                Text(c.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    c.parent?.let { stringResource(R.string.settings_category_under, it) } ?: stringResource(R.string.settings_category_alone),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow {
+                    val renameLabel = stringResource(R.string.settings_category_rename_description, c.name)
+                    val deleteLabel = stringResource(R.string.settings_category_delete_description, c.name)
+                    TextButton(
+                        onClick = { renaming = c.id },
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = renameLabel },
+                    ) { Text(stringResource(R.string.settings_category_rename)) }
+                    TextButton(
+                        onClick = { deleting = c.id },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = deleteLabel },
+                    ) { Text(stringResource(R.string.settings_category_delete)) }
                 }
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+            }
+        }
     }
     state.categories.firstOrNull { it.id == renaming }?.let { c ->
         RenameDialog(c, state.takenNames - c.name, onSave = { name -> renaming = null; onRename(c.id, name) }, onDismiss = { renaming = null })

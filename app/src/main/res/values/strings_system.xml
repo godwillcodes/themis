@@ -7,19 +7,19 @@
 <resources>
     <!-- Channels, as the owner sees them in the system's notification settings. -->
     <string name="notify_channel_prompts">What was this for?</string>
-    <string name="notify_channel_prompts_description">Asks what a new payment was for, once per new merchant or person. Nothing shows on the lock screen, and questions stay on this phone, never on a watch.</string>
+    <string name="notify_channel_prompts_description">A quick “what was this for?” when money goes to or comes from someone new. Nothing shows on the lock screen, and questions stay on this phone, never on a watch.</string>
     <string name="notify_channel_weekly">Weekly summary</string>
-    <string name="notify_channel_weekly_description">Once a week, when there is something new in your insights. Off until you turn it on. The lock screen shows only that it is ready.</string>
+    <string name="notify_channel_weekly_description">About once a week, when your insights have something new. Off until you turn it on. The lock screen shows only that it’s ready.</string>
 
-    <!-- The prompt. The title is who was paid; this is the title when the messages name nobody. -->
-    <string name="notify_prompt_untitled">A payment</string>
+    <!-- The prompt: the fact first ("KSh 450 to Example Shop") as the title, then the question. -->
     <!--
       The prompt with no name and no amount: its public stand-in (the lock screen shows nothing,
       VISIBILITY_SECRET, so that one is never expected to appear), and the whole prompt while the
       app lock is on, so the shade of an unlocked phone shows no more than the locked app does.
     -->
-    <string name="notify_prompt_public_title">A payment to label</string>
-    <string name="notify_prompt_other">Other…</string>
+    <string name="notify_prompt_public_title">Got a sec? A payment wants a label.</string>
+    <string name="notify_prompt_question">What was this one for?</string>
+    <string name="notify_prompt_other">Something else</string>
     <!-- The prompt's line, unlocked only: the amount and who it went to or came from. -->
     <string name="notify_prompt_text_out">%1$s to %2$s</string>
     <string name="notify_prompt_text_in">%1$s from %2$s</string>
@@ -27,11 +27,11 @@
     <string name="notify_prompt_text_out_unnamed">%1$s paid</string>
     <string name="notify_prompt_text_in_unnamed">%1$s received</string>
 
-    <string name="notify_weekly_title">Your weekly summary is ready</string>
+    <string name="notify_weekly_title">Your week at a glance is ready</string>
 
     <!-- Asked once, after the first scan, on Android 13 and later. -->
-    <string name="notify_permission_title">Ask what payments were for?</string>
-    <string name="notify_permission_body">When a payment reaches a merchant or person Themis does not know yet, it can ask you what it was for, with one-tap answers. Nothing shows on the lock screen, questions stay on this phone (never on a watch), and quiet hours hold them overnight. If you say no, new payments wait for you in the Unlabelled list instead.</string>
+    <string name="notify_permission_title">Want a nudge after you pay?</string>
+    <string name="notify_permission_body">When money goes to or comes from someone new, Themis can ask what it was for, with one-tap answers, while you still remember. Nothing shows on the lock screen, questions stay on this phone (never a watch), and quiet hours hold them overnight. Say no and new payments simply wait in the unlabelled list.</string>
     <string name="notify_permission_allow">Continue</string>
     <string name="notify_permission_not_now">Not now</string>
 

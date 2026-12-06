@@ -184,6 +184,7 @@ class ThemisViewModel(
         onThemeMode: (codes.godwill.themis.ui.theme.ThemeMode) -> Unit = {},
         onSkin: (codes.godwill.themis.ui.theme.Skin) -> Unit = {},
         onMatchWallpaper: (Boolean) -> Unit = {},
+        onFont: (codes.godwill.themis.ui.theme.FontChoice) -> Unit = {},
     ) = ThemisActions(
         onAllowSms = onAllowSms,
         onOpenSettings = onOpenSettings,
@@ -273,6 +274,7 @@ class ThemisViewModel(
             onThemeMode = onThemeMode,
             onSkin = onSkin,
             onMatchWallpaper = onMatchWallpaper,
+            onFont = onFont,
         ),
     )
 

@@ -55,8 +55,36 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import codes.godwill.themis.ui.model.Flow
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import codes.godwill.themis.R
-import codes.godwill.themis.ui.components.SectionHeader
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import codes.godwill.themis.ui.components.CategoryGlyph
+import codes.godwill.themis.ui.components.categoryTint
+import codes.godwill.themis.ui.components.rememberHaptics
+import codes.godwill.themis.ui.format.displayName
+import codes.godwill.themis.ui.screens.parts.flowCardColor
+import codes.godwill.themis.ui.screens.parts.springPress
+import codes.godwill.themis.ui.theme.AmountStyles
+import codes.godwill.themis.ui.theme.CategoryStyle
+import codes.godwill.themis.ui.theme.LocalReducedMotion
+import codes.godwill.themis.ui.theme.MotionToken
+import codes.godwill.themis.ui.theme.Themis
+import codes.godwill.themis.ui.theme.themisSpec
+import kotlinx.coroutines.delay
 import codes.godwill.themis.ui.format.MoneyFormat
 import codes.godwill.themis.ui.format.SpokenMoney
 import codes.godwill.themis.ui.format.TimeFormat
@@ -85,7 +113,12 @@ data class CategoryAnswer(val category: CategoryUi, val note: String, val rule: 
 @Composable
 fun CategoryPickerSheet(state: CategoryPickerUi, onAnswer: (CategoryAnswer) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = Themis.tokens.shapes.bar, topEnd = Themis.tokens.shapes.bar),
+        containerColor = flowCardColor(),
+    ) {
         // "Not sure yet" closes the sheet and leaves the payment unlabelled, as dismissing does.
         CategoryPickerContent(state, onAnswer, onSkip = onDismiss)
     }
@@ -117,8 +150,12 @@ fun CategoryPickerContent(
     var rule by rememberSaveable(subjectKey, state.personRule) { mutableStateOf(state.personRule ?: PersonRule.ALWAYS) }
     var query by rememberSaveable(subjectKey) { mutableStateOf("") }
     val takesNote = state.subject is PickerSubject.Transaction
-    fun answer(c: CategoryUi, made: NewCategoryUi? = null) =
+    val haptics = rememberHaptics()
+    fun answer(c: CategoryUi, made: NewCategoryUi? = null) {
+        // A tap back that the answer is saved: the one moment in the flow that deserves it.
+        haptics.confirm()
         onAnswer(CategoryAnswer(c, if (takesNote) note.trim() else "", if (state.isPerson) rule else null, made))
+    }
     val shown = remember(query, state.groups) { Categories.search(query, state.groups) }
     val skipDescription = stringResource(R.string.picker_skip_description)
 
@@ -126,30 +163,27 @@ fun CategoryPickerContent(
         PickerHeader(state.subject)
 
         if (state.suggestions.isNotEmpty()) {
-            Spacer(Modifier.height(Spacing.x2))
+            Spacer(Modifier.height(Spacing.x3))
             Text(
                 stringResource(R.string.picker_likely),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Spacing.x3),
+                modifier = Modifier.padding(horizontal = Spacing.x3).semantics { heading() },
             )
+            Spacer(Modifier.height(Spacing.x1))
             FlowRow(
                 Modifier.padding(horizontal = Spacing.x3),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.x1),
+                verticalArrangement = Arrangement.spacedBy(Spacing.x1),
             ) {
-                state.suggestions.take(Categories.LIMIT).forEach { c ->
-                    SuggestionChip(
-                        onClick = { answer(c) },
-                        label = { Text(c.name, style = MaterialTheme.typography.labelLarge) },
-                        icon = { Icon(ThemisIcons.Category, contentDescription = null, modifier = Modifier.size(SuggestionChipDefaults.IconSize)) },
-                        modifier = Modifier.heightIn(min = Spacing.touchTarget).semantics { contentDescription = c.path },
-                    )
+                state.suggestions.take(Categories.LIMIT).forEachIndexed { i, c ->
+                    AnswerChip(c, selected = c.id == state.selectedId, index = i, enterKey = subjectKey) { answer(c) }
                 }
             }
         }
 
         if (takesNote) {
-            Spacer(Modifier.height(Spacing.x1))
+            Spacer(Modifier.height(Spacing.x2))
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it.take(NOTE_MAX) },
@@ -158,6 +192,7 @@ fun CategoryPickerContent(
                 supportingText = { Text(stringResource(R.string.picker_note_explained)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x3),
             )
         }
@@ -186,7 +221,13 @@ fun CategoryPickerContent(
         }
 
         Spacer(Modifier.height(Spacing.x2))
-        SectionHeader(stringResource(R.string.picker_all), modifier = Modifier.padding(horizontal = Spacing.x1))
+        Text(
+            stringResource(R.string.picker_all),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = Spacing.x3, vertical = Spacing.x1).semantics { heading() },
+        )
+        Spacer(Modifier.height(Spacing.half))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(QUERY_MAX) },
@@ -199,6 +240,7 @@ fun CategoryPickerContent(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            shape = CircleShape,
             modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x3),
         )
         Spacer(Modifier.height(Spacing.x1))
@@ -223,9 +265,9 @@ fun CategoryPickerContent(
             if (own || group.children.singleOrNull()?.parent != null || group.children.size > 1) {
                 Text(
                     if (own) stringResource(R.string.picker_own_heading) else group.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = Spacing.x3, vertical = Spacing.x1).semantics { heading() },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.x3, end = Spacing.x3, top = Spacing.x2, bottom = Spacing.half).semantics { heading() },
                 )
             }
             group.children.forEach { c -> CategoryRow(c, selected = c.id == state.selectedId) { answer(c) } }
@@ -237,9 +279,11 @@ fun CategoryPickerContent(
             answer(CategoryUi(id = "", name = made.name, parent = parentName, isOwn = true), made)
         }
         if (onSkip != null) {
+            Spacer(Modifier.height(Spacing.x1))
             TextButton(
                 onClick = onSkip,
                 modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
                     .padding(horizontal = Spacing.x2)
                     .heightIn(min = Spacing.touchTarget)
                     .semantics { contentDescription = skipDescription },
@@ -264,8 +308,13 @@ private fun AddOwnCategory(parents: List<CategoryGroupUi>, takenNames: Set<Strin
     if (!open) {
         OutlinedButton(
             onClick = { open = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x3).heightIn(min = Spacing.touchTarget),
-        ) { Text(stringResource(R.string.picker_add_own)) }
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.x3).heightIn(min = 52.dp),
+        ) {
+            Icon(ThemisIcons.Label, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(Spacing.x1))
+            Text(stringResource(R.string.picker_add_own))
+        }
         return
     }
     val problem = OwnCategories.problem(name, takenNames)
@@ -343,63 +392,147 @@ private fun AddOwnCategory(parents: List<CategoryGroupUi>, takenNames: Set<Strin
     }
 }
 
+/**
+ * The amount as the sheet's headline: one line always. At the largest font a long figure steps
+ * down in size instead of breaking inside the digits.
+ */
+@Composable
+private fun HeroAmount(text: String, color: Color) {
+    Text(
+        text,
+        style = AmountStyles.Hero.copy(fontSize = 40.sp, lineHeight = 46.sp),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = 40.sp, stepSize = 2.sp),
+    )
+}
+
 @Composable
 private fun PickerHeader(subject: PickerSubject) {
-    when (subject) {
-        is PickerSubject.Transaction -> {
-            val tx = subject.row
-            val who = tx.title ?: stringResource(tx.kind.label)
-            Text(
-                stringResource(R.string.picker_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = Spacing.x3).semantics { heading() },
-            )
-            Spacer(Modifier.height(Spacing.half))
-            // "KSh 3,450 → EXAMPLE SUPERMARKET, 12:10": the plain-copy pattern from the UI bar.
-            Text(
-                "${MoneyFormat.format(tx.amount)} → $who, ${TimeFormat.time(tx.occurredAtMs)}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = Spacing.x3)
-                    .semantics { contentDescription = "${SpokenMoney.amount(tx.amount)} to $who, ${TimeFormat.time(tx.occurredAtMs)}" },
-            )
+    Column(Modifier.padding(horizontal = Spacing.x3)) {
+        when (subject) {
+            is PickerSubject.Transaction -> {
+                val tx = subject.row
+                val who = tx.title?.let(::displayName) ?: stringResource(tx.kind.label)
+                val time = TimeFormat.time(tx.occurredAtMs)
+                Text(
+                    stringResource(R.string.picker_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(Spacing.x1_5))
+                // The fact first: "KSh 3,450 to Example Supermarket, 12:10", read as one sentence.
+                // Money in reads "from", everything else "to", on screen and to TalkBack alike.
+                val incoming = tx.flow == Flow.IN
+                val spoken = stringResource(
+                    if (incoming) R.string.picker_subject_spoken_in else R.string.picker_subject_spoken,
+                    SpokenMoney.amount(tx.amount), who, time,
+                )
+                val line = stringResource(if (incoming) R.string.picker_subject_from else R.string.picker_subject_to, who, time)
+                Row(
+                    Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        HeroAmount(MoneyFormat.format(tx.amount, tx.flow), if (incoming) Themis.semantic.moneyIn.fg else MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            is PickerSubject.Group -> {
+                val g = subject.group
+                val who = g.name?.let(::displayName) ?: stringResource(if (g.isPerson) R.string.firstrun_unnamed_person else R.string.firstrun_unnamed_merchant)
+                val count = pluralStringResource(R.plurals.firstrun_group_count, g.count, g.count)
+                Text(
+                    stringResource(R.string.picker_group_title, who),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(Spacing.x1_5))
+                Row(
+                    Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${SpokenMoney.amount(g.total)}. $count" },
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    HeroAmount(MoneyFormat.format(g.total), MaterialTheme.colorScheme.onSurface)
+                }
+                Text(
+                    stringResource(R.string.picker_group_body, count),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        is PickerSubject.Group -> {
-            val g = subject.group
-            val who = g.name ?: stringResource(if (g.isPerson) R.string.firstrun_unnamed_person else R.string.firstrun_unnamed_merchant)
-            val count = pluralStringResource(R.plurals.firstrun_group_count, g.count, g.count)
-            Text(
-                stringResource(R.string.picker_group_title, who),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = Spacing.x3).semantics { heading() },
-            )
-            Spacer(Modifier.height(Spacing.half))
-            Text(
-                "${MoneyFormat.format(g.total)} · ${stringResource(R.string.picker_group_body, count)}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = Spacing.x3)
-                    .semantics { contentDescription = "${SpokenMoney.amount(g.total)}. ${count}" },
-            )
+    }
+}
+
+/**
+ * A best guess as a big, friendly chip: the category's glyph on its hue and its name. One tap
+ * answers. It pops in on a spatial spring when the sheet opens, one after another, and squashes
+ * when pressed; with reduced motion it is simply there.
+ */
+@Composable
+private fun AnswerChip(c: CategoryUi, selected: Boolean, index: Int, enterKey: Any, onClick: () -> Unit) {
+    val style = CategoryStyle.of(c.id.takeIf { !c.isOwn })
+    val hue = style.color
+    val reduced = LocalReducedMotion.current
+    val enter = remember(enterKey) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(enterKey, reduced) {
+        if (reduced) enter.snapTo(1f) else {
+            delay(40L * index)
+            enter.animateTo(1f, themisSpec(MotionToken.SPATIAL, false))
         }
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val fill = if (selected) categoryTint(hue, MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.surfaceContainerHighest
+    Row(
+        Modifier
+            .graphicsLayer {
+                val v = enter.value
+                alpha = v.coerceIn(0f, 1f)
+                scaleX = 0.85f + 0.15f * v
+                scaleY = 0.85f + 0.15f * v
+            }
+            .springPress(interaction, 0.92f)
+            .heightIn(min = 52.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .then(if (selected) Modifier.border(1.5.dp, hue, CircleShape) else Modifier)
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = c.path; this.selected = selected }
+            .padding(start = Spacing.x1, end = Spacing.x2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(hue.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(if (selected) ThemisIcons.Check else style.glyph, contentDescription = null, tint = hue, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(Spacing.x1))
+        Text(c.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 private fun CategoryRow(c: CategoryUi, selected: Boolean, onClick: () -> Unit) {
+    val style = CategoryStyle.of(c.id.takeIf { !c.isOwn })
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Spacing.touchTarget)
+            .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = c.path; this.selected = selected }
             .padding(horizontal = Spacing.x3, vertical = Spacing.x1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        CategoryGlyph(style, size = 36.dp)
+        Spacer(Modifier.width(Spacing.x1_5))
         Text(
             c.name,
             style = MaterialTheme.typography.bodyLarge,

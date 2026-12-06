@@ -90,6 +90,9 @@ import codes.godwill.themis.digest.key.KeyEntryProblem
 import codes.godwill.themis.digest.net.MessagesRequest
 import codes.godwill.themis.ui.components.PageTopBar
 import codes.godwill.themis.ui.components.SectionHeader
+import codes.godwill.themis.ui.screens.parts.FlowCard
+import codes.godwill.themis.ui.screens.parts.RowEnd
+import codes.godwill.themis.ui.screens.parts.SettingsRow
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
@@ -103,22 +106,29 @@ import java.time.format.FormatStyle
 /** Where the page opens: the digest itself, the keys, the morning summaries, or the summaries' history. */
 enum class PageFocus { DIGEST, KEYS, MORNING, SUMMARIES }
 
-/** The settings page's rows: the digest, the keys and the morning summaries, each opening its part of the page. */
+/**
+ * The one way into the digest from Settings: a single row that says where things stand (no key
+ * yet, or which key and whether morning summaries are on) and opens the digest page. Keys and
+ * morning summaries are reached from that page.
+ */
 @Composable
 fun DigestSettingsRows(state: DigestUiState, onOpen: (PageFocus) -> Unit) {
-    SectionHeader(stringResource(R.string.ai_settings_section), modifier = Modifier.padding(horizontal = Spacing.x1))
-    SettingsLink(
-        stringResource(R.string.digest_settings_row_title),
-        stringResource(if (state.keySaved) R.string.digest_settings_row_body_key else R.string.digest_settings_row_body_no_key),
-    ) { onOpen(PageFocus.DIGEST) }
-    SettingsLink(
-        stringResource(R.string.keys_row_title),
-        state.activeKey?.let { stringResource(R.string.keys_row_active, it.name) } ?: stringResource(R.string.keys_row_none),
-    ) { onOpen(PageFocus.KEYS) }
-    SettingsLink(
-        stringResource(R.string.morning_row_title),
-        if (state.morning.any) stringResource(R.string.morning_row_on, morningList(state.morning)) else stringResource(R.string.morning_row_off),
-    ) { onOpen(PageFocus.MORNING) }
+    val active = state.activeKey
+    val summary = when {
+        !state.keySaved || active == null -> stringResource(R.string.digest_settings_row_body_no_key)
+        state.morning.any -> stringResource(R.string.digest_entry_key_morning, active.name, morningList(state.morning))
+        else -> stringResource(R.string.digest_entry_key, active.name)
+    }
+    Spacer(Modifier.height(Spacing.x1_5))
+    FlowCard(Modifier.fillMaxWidth()) {
+        SettingsRow(
+            icon = ThemisIcons.Insights,
+            title = stringResource(R.string.digest_settings_row_title),
+            body = summary,
+            end = RowEnd.Chevron,
+            onClick = { onOpen(PageFocus.DIGEST) },
+        )
+    }
     Spacer(Modifier.height(Spacing.x2))
 }
 
