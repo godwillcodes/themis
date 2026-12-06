@@ -45,6 +45,9 @@ import codes.godwill.themis.ui.model.PersonRule
 import codes.godwill.themis.ui.model.PickerSubject
 import codes.godwill.themis.ui.model.QuietHoursUi
 import codes.godwill.themis.ui.model.SettingsUi
+import codes.godwill.themis.core.balances.BalanceAnchor
+import codes.godwill.themis.core.balances.Balances
+import codes.godwill.themis.ui.model.BalancesUiMapper
 import java.time.YearMonth
 
 /** What the data layer holds, as last read from the repository's flows. */
@@ -64,12 +67,17 @@ class AppData(
     val weeklySummary: Boolean? = null,
     /** Every stored message's sender, outcome and time, for the message-reading health screen. */
     val stamps: List<MessageStamp> = emptyList(),
+    /** Balances the owner gave for accounts whose texts print none (Absa). */
+    val anchors: List<BalanceAnchor> = emptyList(),
 ) {
     fun withMeaning(meaning: MeaningData): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
 
     fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+
+    fun withAnchors(anchors: List<BalanceAnchor>): AppData =
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
 
     override fun toString(): String = "AppData(hidden)"
 }
@@ -288,6 +296,7 @@ object AppStateBuilder {
             openTab = ui.openTab,
             choices = choices,
             openDigest = ui.openDigest,
+            balances = BalancesUiMapper.map(Balances.overview(ledger, ui.month, nowMs, data.anchors), nowMs),
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },

@@ -46,6 +46,12 @@ data class OwnIdentity(
 data class EngineSettings(
     /** Two messages about one movement arrive within this time of each other. */
     val matchWindowMs: Long = 10 * 60 * 1000L,
+    /**
+     * A late alert: the two sides of a transfer the printed sender confirms (the owner's own name or
+     * number, or the owner's bank) may arrive up to this far apart, when nothing else could pair with
+     * either side in that time. Anything wider is never paired by the engine.
+     */
+    val lateMatchWindowMs: Long = 2 * 60 * 60 * 1000L,
     /** A pending card hold settles within this many days, or becomes an unsettled hold. */
     val pendingSettleDays: Long = 7,
     /** A settled amount may differ from its pending hold by up to this many percent. */
@@ -181,12 +187,17 @@ internal fun stableId(kind: String, parts: List<String>): String {
  * the ledger, and the other is null. That happens when:
  *  - money arrives from the owner's own identity (an Airtel Money receipt, or an Absa credit
  *    whose evidence names the owner) and no alert for the other side pairs with it;
+ *  - an Airtel Money receipt names the owner's bank as the sender ([MatchBasis.OWN_BANK_SENDER])
+ *    and no Absa debit pairs with it;
  *  - money leaves for the owner's own Absa account through the bank's paybill and no Absa
  *    credit pairs with it;
  *  - money leaves for an account of the owner's at a bank or wallet the app does not read: an
  *    Absa debit whose PesaLink or M-PESA evidence names the owner, or an Airtel Money send to
  *    the owner's own name or number;
  *  - the owner marked the entry as a transfer ([OwnerDecisions.markedTransfers]).
+ *
+ * The owner can say an entry is not a transfer ([OwnerDecisions.notTransfers]); the engine then
+ * leaves it out of every automatic transfer, one-sided or paired.
  *
  * Unpaired money from or to the owner's own identity is never income or spending; it is a
  * one-sided transfer, recorded here and raised for review as [ReviewReason.ONE_SIDED_TRANSFER]
@@ -215,6 +226,25 @@ enum class MatchBasis {
 
     /** The owner confirmed it ([OwnerDecisions.confirmedTransfers] or [OwnerDecisions.markedTransfers]). */
     OWNER_CONFIRMED,
+
+    /**
+     * The Airtel Money receipt names the owner's bank (Absa) as the sender: a top-up from the
+     * owner's own bank account. The owner banks with Absa only, so the bank's name on a receipt that
+     * pairs with a recipientless Absa debit inside the match window is the owner's own money
+     * moving; a late pair on the bank's name alone goes to review. Unpaired, it is a
+     * one-sided transfer raised for review, never income.
+     */
+    OWN_BANK_SENDER,
+
+    /**
+     * A receipt from the owner's bank that pairs with an Absa debit beyond the match window but
+     * inside the late window, confirmed because both sides print a balance that moved by exactly
+     * the amount (and the fee, where printed) from the balance before it: no message is missing on
+     * either side. Balances alone never confirm a pair; they show completeness, not whose money it
+     * was. Absa alerts print no balance today, so this waits for a template that does; until then
+     * such a late pair goes to review.
+     */
+    BALANCES,
 }
 
 /** Why an item is waiting for the owner. */
@@ -346,6 +376,12 @@ data class OwnerDecisions(
     val markedTransfers: Set<TransactionKey> = emptySet(),
     /** The owner's reason code for a balance gap. The gap carries it and leaves review. */
     val gapReasons: Map<GapId, String> = emptyMap(),
+    /**
+     * Entries the owner says are not a transfer at all. The engine never pairs them automatically
+     * and never makes them one-sided transfers; each gets the treatment it would have as an
+     * ordinary movement (spending or income). The owner's own [confirmedTransfers] still apply.
+     */
+    val notTransfers: Set<TransactionKey> = emptySet(),
 ) {
     override fun toString(): String = "OwnerDecisions(hidden)"
 }
@@ -358,6 +394,7 @@ enum class DecisionKind {
     REJECTED_REFUND_LINK,
     MARKED_TRANSFER,
     GAP_REASON,
+    NOT_TRANSFER,
 }
 
 /** An owner decision that matched nothing in this build, and was ignored. */

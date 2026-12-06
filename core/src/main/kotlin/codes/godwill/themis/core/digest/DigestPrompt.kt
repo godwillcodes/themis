@@ -40,9 +40,11 @@ object DigestPrompt {
             "write a placeholder: a key in curly braces. Put a space or a punctuation mark on each side " +
             "of a placeholder, never a letter or another placeholder, and write at least a few words of your own in each observation.\n" +
             "- The placeholders you may use: every key of the \"values\" object, exactly as written there, such as {total.food}, " +
-            "{up.fees} or {M1}; and for an item with a \"ref\" (an entry, a recurring payment, a balance gap or a latest balance), " +
+            "{up.fees} or {M1}; and for an item with a \"ref\" (an entry, a recurring payment, a balance gap, a latest balance or an account balance), " +
             "its ref, a dot and a field: {e3.amount}, {e3.fee}, {e3.counterparty}, {e3.date}, {e3.time}, " +
-            "{e3.category}, {e3.balance}, {r1.typical}, {r1.latest}, {g1.amount}, {b1.balance}, where that item has that field.\n" +
+            "{e3.category}, {e3.balance}, {r1.typical}, {r1.latest}, {g1.amount}, {b1.balance}, {a1.opening}, {a1.closing}, {a1.change}, " +
+            "{a1.in}, {a1.out}, {a1.fees}, {a1.gap}, where that item has that field. An account balance's change and gap hold only a size: " +
+            "say which way from its change_direction or gap_direction; an opening or closing with opening_below_zero or closing_below_zero is overdrawn by that size. Its moved_in and moved_out include transfers between the person's own accounts.\n" +
             "- Keys starting with up. or above_avg. are rises, and keys starting with down. or below_avg. are falls: each holds " +
             "only the size of the change, with no sign. Say rose, up or above for a rise and fell, down or below for a fall, " +
             "to match the key, and keep a rise and a fall in separate observations. Every other amount is a plain amount, never negative.\n" +

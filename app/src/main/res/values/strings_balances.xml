@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The balance cards at the top of home (ui/screens/parts/BalanceCards.kt). Themis voice: fact first, then the wink. -->
+<resources>
+    <!-- Header above the cards -->
+    <string name="bal_header">Your balances</string>
+    <string name="bal_header_combined">Across your accounts</string>
+    <string name="bal_combined_spoken">Across your accounts, %1$s.</string>
+    <string name="bal_part_spoken">%1$s, %2$s</string>
+    <string name="bal_in_flight">%1$s on its way to %2$s. Counted once it lands.</string>
+    <string name="bal_in_flight_spoken">%1$s on its way to %2$s, not in the total yet.</string>
+    <string name="bal_awaiting_alert">%1$s from Absa has landed and its Absa alert hasn\'t come yet. Counted once.</string>
+    <string name="bal_awaiting_alert_spoken">%1$s from Absa counted once, waiting for its Absa alert.</string>
+    <string name="bal_page_of">Card %1$d of %2$d</string>
+
+    <!-- How sure the figure is -->
+    <string name="bal_trust_printed">From your latest text</string>
+    <plurals name="bal_trust_worked_out">
+        <item quantity="one">Worked out from %d text since your last balance</item>
+        <item quantity="other">Worked out from %d texts since your last balance</item>
+    </plurals>
+    <string name="bal_trust_owner">From the balance you gave</string>
+    <plurals name="bal_trust_owner_since">
+        <item quantity="one">Your balance, plus %d alert since</item>
+        <item quantity="other">Your balance, plus %d alerts since</item>
+    </plurals>
+    <plurals name="bal_trust_stale">
+        <item quantity="one">Quiet for %d day. It may have moved since.</item>
+        <item quantity="other">Quiet for %d days. It may have moved since.</item>
+    </plurals>
+    <string name="bal_trust_unknown">No balance yet</string>
+    <plurals name="bal_left_out">
+        <item quantity="one">Leaves out %d payment in another currency</item>
+        <item quantity="other">Leaves out %d payments in another currency</item>
+    </plurals>
+
+    <!-- When -->
+    <string name="bal_updated">Updated %1$s</string>
+    <string name="bal_ago_just_now">just now</string>
+    <plurals name="bal_ago_minutes">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="bal_ago_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <string name="bal_ago_yesterday">yesterday at %1$s</string>
+    <string name="bal_ago_on">%1$s at %2$s</string>
+
+    <!-- No balance -->
+    <string name="bal_nothing_yet_title">Nothing yet</string>
+    <string name="bal_nothing_yet_airtel">Your Airtel Money balance lands here with your first text.</string>
+    <string name="bal_nothing_yet_absa">Your Absa alerts will show up here as they arrive.</string>
+    <string name="bal_absa_silent_title">Absa doesn\'t text your balance</string>
+    <string name="bal_absa_silent_body">Tell me what it is once and I\'ll keep it current from your alerts.</string>
+    <string name="bal_absa_silent_flows">Your alerts still count. This month: %1$s in, %2$s out.</string>
+    <string name="bal_no_balance_printed_title">No balance printed yet</string>
+    <string name="bal_no_balance_printed_body">Your next Airtel Money text with a balance fills this in.</string>
+    <string name="bal_add_balance">Add my balance</string>
+    <string name="bal_update_balance">Update</string>
+
+    <!-- The month -->
+    <string name="bal_month_opened">Opened at</string>
+    <string name="bal_month_worked_back">Opened at, worked back</string>
+    <string name="bal_month_now">Now</string>
+    <string name="bal_month_closed">Closed at</string>
+    <string name="bal_month_in">In</string>
+    <string name="bal_month_out">Out</string>
+    <string name="bal_month_fees">Fees</string>
+    <string name="bal_month_transfers">of it between your accounts</string>
+    <string name="bal_net_up">Up %1$s this month</string>
+    <string name="bal_net_down">Down %1$s this month</string>
+    <string name="bal_net_level">Level with the 1st</string>
+    <string name="bal_check_adds_up">Adds up to the shilling</string>
+    <string name="bal_check_gap_out">%1$s left with no text to explain it. Probably a missed message.</string>
+    <string name="bal_check_gap_in">%1$s arrived with no text to explain it. Probably a missed message.</string>
+    <string name="bal_check_not_checked">No balance printed this month to check against</string>
+    <string name="bal_check_other_currency">Has a payment in another currency, so not checked</string>
+
+    <!-- After a week -->
+    <string name="bal_trend_spoken">Balance over the last 30 days, from %1$s to %2$s.</string>
+    <string name="bal_vs_month_up">%1$s up on this day last month</string>
+    <string name="bal_vs_month_down">%1$s down on this day last month</string>
+    <string name="bal_vs_month_level">Same as this day last month</string>
+
+    <!-- TalkBack -->
+    <string name="bal_card_spoken">%1$s balance, %2$s. %3$s.</string>
+    <string name="bal_card_unknown_spoken">%1$s, no balance yet. %2$s</string>
+    <string name="bal_open_account">Show %1$s transactions</string>
+
+    <!-- Giving a balance -->
+    <string name="bal_dialog_title">What\'s your %1$s balance?</string>
+    <string name="bal_dialog_body">Check your banking app and type it here. I\'ll keep it current from your alerts. It stays on this phone.</string>
+    <string name="bal_dialog_field">Balance in KSh</string>
+    <string name="bal_dialog_invalid">That doesn\'t look like an amount. Try something like 12,500.</string>
+    <string name="bal_dialog_save">Save</string>
+    <string name="bal_dialog_cancel">Cancel</string>
+</resources>

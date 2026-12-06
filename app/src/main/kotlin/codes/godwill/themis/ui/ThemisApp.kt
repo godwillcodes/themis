@@ -61,6 +61,7 @@ import codes.godwill.themis.ui.components.ErrorState
 import codes.godwill.themis.ui.components.LoadingSkeleton
 import codes.godwill.themis.ui.components.LocalSharedScopes
 import codes.godwill.themis.ui.components.SharedScopes
+import codes.godwill.themis.ui.model.BalancesUi
 import codes.godwill.themis.ui.model.AccountsPromptUi
 import codes.godwill.themis.ui.model.CategoryChoicesUi
 import codes.godwill.themis.ui.model.CategoryPickerUi
@@ -149,6 +150,8 @@ data class ThemisAppState(
     val openDigest: Boolean = false,
     /** The settings page. */
     val settings: SettingsUi = SettingsUi(),
+    /** The balance cards at the top of home: each account now and over the month on screen. */
+    val balances: BalancesUi = BalancesUi.Empty,
 ) {
     /** The detail for [key], current or earlier. Null when the transaction is no longer there. */
     fun detailFor(key: String?): TransactionDetailUi? {

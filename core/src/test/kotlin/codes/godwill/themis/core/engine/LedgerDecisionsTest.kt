@@ -42,14 +42,19 @@ class LedgerDecisionsTest {
         absa(k, "absa.card_debit", EventKind.CARD_DEBIT, kes(a), t, if (pending) EventStatus.PENDING else EventStatus.COMPLETED, merchant)
     private fun reversal(k: String, a: Long, t: Long) = absa(k, "absa.reversal", EventKind.REVERSAL, kes(a), t)
 
-    private fun airtel(k: String, template: String, kind: EventKind, a: Long, id: String, minute: Long, bal: Long, fee: Long = 0, name: String = "JOHN EXAMPLE") =
+    private fun airtel(
+        k: String, template: String, kind: EventKind, a: Long, id: String, minute: Long, bal: Long, fee: Long = 0, name: String = "JOHN EXAMPLE",
+        number: String? = "0700000050",
+    ) =
         ParsedEvent(
             MessageKey(k), Provider.AIRTEL_MONEY, TemplateId(template), 1, kind, EventStatus.COMPLETED, kes(a), kes(fee), kes(bal),
-            name, "0700000050", primaryId = id, printedTime = at(minute), sentAtMs = ms(minute), receivedAtMs = ms(minute) + 1000,
+            name, number, primaryId = id, printedTime = at(minute), sentAtMs = ms(minute), receivedAtMs = ms(minute) + 1000,
         )
 
+    // Changed in wave 2 (balances): a receipt that prints another phone's number is never the other
+    // side of an Absa debit, so the receipts here print no number, as the received template allows.
     private fun receipt(k: String, a: Long, id: String, minute: Long, bal: Long, name: String) =
-        airtel(k, "airtel.received", EventKind.RECEIPT, a, id, minute, bal, name = name)
+        airtel(k, "airtel.received", EventKind.RECEIPT, a, id, minute, bal, name = name, number = null)
     private fun send(k: String, a: Long, id: String, minute: Long, bal: Long, fee: Long = 0) =
         airtel(k, "airtel.send_to_person", EventKind.SEND_TO_PERSON, a, id, minute, bal, fee)
 
