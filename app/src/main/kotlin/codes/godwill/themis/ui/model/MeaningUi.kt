@@ -59,7 +59,7 @@ data class FirstRunUi(
 
 /** The coverage line at the top of the first-run pass, as data, so its wording is tested. */
 sealed interface CoverageCopy {
-    /** "72% of your spending is labelled. 31 more to reach 90%." */
+    /** "72% of your spending is labelled. 31 more answers get you to 90%." */
     data class Progress(val covered: String, val more: Int, val target: String) : CoverageCopy
 
     /** The target is met: a calm confirmation. */

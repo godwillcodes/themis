@@ -88,6 +88,7 @@ import codes.godwill.themis.ui.screens.InsightsScreen
 import codes.godwill.themis.ui.screens.UnlabelledScreen
 import codes.godwill.themis.ui.screens.SettingsActions
 import codes.godwill.themis.ui.screens.SettingsScreen
+import codes.godwill.themis.ui.screens.SettingsSection
 import codes.godwill.themis.ui.screens.MessageReadingScreen
 import codes.godwill.themis.ui.model.SettingsUi
 import codes.godwill.themis.ui.screens.AccountsScreen
@@ -256,6 +257,9 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     // A page over the list pane: the first-run pass, the unlabelled list, or the entries behind an
     // insight's figure (saved as a one-way token of the figure's ID).
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // The settings section chosen on a wide screen (message reading is a page of its own). Held
+    // here, above the layout switch, so it survives a fold and a trip to the AI digest.
+    var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     // The first-run pass: groups hidden on screen (answered, or skipped), and the one being
     // answered with the full list. Saved as tokens; resolved against the current groups.
     var hiddenGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -312,6 +316,8 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         onTab = { tab = it; page = null },
         page = page,
         onPage = { page = it },
+        settingsSection = settingsSection,
+        onSettingsSection = { settingsSection = it },
         hiddenGroups = hiddenGroups.toSet(),
         skippedCount = skippedGroups.size,
         onHideGroup = { id, skipped ->
@@ -406,6 +412,8 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
             }
             is ShellLayout.TwoPane -> Row(Modifier.fillMaxSize()) {
                 ThemisRail(tab, reviewCount, onTab = onTab)
+                // Settings is a list and detail of its own: it takes both panes.
+                if (panes.WidePage()) return@Row
                 Box(
                     Modifier
                         .width(layout.listWidth)
@@ -493,6 +501,8 @@ private class Panes(
     val onTab: (AppTab) -> Unit,
     val page: String?,
     val onPage: (String?) -> Unit,
+    val settingsSection: String?,
+    val onSettingsSection: (String?) -> Unit,
     val hiddenGroups: Set<String>,
     val skippedCount: Int,
     val onHideGroup: (id: String, skipped: Boolean) -> Unit,
@@ -573,6 +583,57 @@ private class Panes(
                 listState = reviewList,
             )
         }
+    }
+
+    /**
+     * A page that lays itself out across both panes on a wide screen (settings, with message
+     * reading as one of its sections, and the first-run pass). False when the page is not one of those.
+     */
+    @Composable
+    fun WidePage(): Boolean {
+        // The first-run pass is one focused column: it takes the whole width, centred, rather
+        // than a narrow list beside an empty detail.
+        if (page == PAGE_FIRST_RUN && state.firstRun != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { Page() }
+            return true
+        }
+        if (page != PAGE_SETTINGS && page != PAGE_MESSAGE_READING) return false
+        BackHandler { onPage(null) }
+        val digest = LocalDigest.current
+        Box(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                .consumeWindowInsets(WindowInsets.safeDrawing),
+        ) {
+            SettingsScreen(
+                state.settings,
+                actions.settings,
+                onBack = { onPage(null) },
+                digestEntry = { if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) }) },
+                wide = true,
+                today = state.today,
+                onOpenReview = { onTab(AppTab.REVIEW) },
+                // Message reading is its own page, so folding while it is chosen keeps it on
+                // screen; any other section is remembered above the layout switch.
+                section = if (page == PAGE_MESSAGE_READING) SettingsSection.READING
+                else SettingsSection.entries.firstOrNull { it.name == settingsSection },
+                onSection = { s ->
+                    if (s == SettingsSection.READING) {
+                        onPage(PAGE_MESSAGE_READING)
+                    } else {
+                        onSettingsSection(s.name)
+                        onPage(PAGE_SETTINGS)
+                    }
+                },
+            )
+        }
+        return true
     }
 
     /** The page over the list pane. False when it no longer resolves (its figure changed), so the tab shows. */

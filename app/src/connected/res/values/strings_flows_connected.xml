@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The connected build may use the internet, for the AI digest only, so onboarding says exactly
+  that instead of the offline build's "no internet permission".
+-->
+<resources>
+    <string name="onboarding_offline_title">Nothing leaves without you</string>
+    <string name="onboarding_offline_body">Only the optional AI digest goes online: after you’ve seen it and tapped Send, when a morning summary you turned on is due, or when you test your key.</string>
+    <!-- The single Settings row into the AI digest. %1$s is the name the owner gave the key. -->
+    <string name="digest_entry_key">Using %1$s. Morning summaries are off.</string>
+    <string name="digest_entry_key_morning">Using %1$s. Mornings: %2$s.</string>
+</resources>

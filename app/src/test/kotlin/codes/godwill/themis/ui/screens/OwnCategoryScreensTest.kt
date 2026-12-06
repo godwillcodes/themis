@@ -137,11 +137,11 @@ class OwnCategoryScreensTest {
         compose.onNodeWithText("Add and use it").performScrollTo().performClick()
         compose.onNodeWithText("Give it a name first.").assertExists()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("groceries")
-        compose.onNodeWithText("That name’s already taken. Try another.").assertExists()
+        compose.onNodeWithText("That name’s taken. Try another.").assertExists()
         compose.onNodeWithText("Add and use it").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextClearance()
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextInput("BODA RIDES")
-        compose.onNodeWithText("That name’s already taken. Try another.").assertExists()
+        compose.onNodeWithText("That name’s taken. Try another.").assertExists()
         assertTrue(answers.isEmpty())
     }
 
@@ -187,7 +187,7 @@ class OwnCategoryScreensTest {
         compose.onNodeWithContentDescription("Rename Boda rides").performClick()
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("Matatu and bus")
-        compose.onNodeWithText("That name’s already taken. Try another.").assertExists()
+        compose.onNodeWithText("That name’s taken. Try another.").assertExists()
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("Boda and tuk-tuk")
         compose.onNodeWithText("Save").performClick()

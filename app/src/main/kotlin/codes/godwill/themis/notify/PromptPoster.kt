@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import codes.godwill.themis.MainActivity
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.format.displayName
 import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.categories.CategoryId
 import codes.godwill.themis.core.categories.CategoryTree
@@ -122,9 +123,10 @@ class AndroidPromptPoster(context: Context, private val redact: () -> Boolean = 
             // The app lock is on: no amount, no name, no buttons (a button would label it unseen).
             return builder.setContentTitle(context.getString(R.string.notify_prompt_public_title)).build()
         }
+        // The fact first ("KSh 450 to Example Shop"), then the question.
         builder
-            .setContentTitle(n.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.notify_prompt_untitled))
-            .setContentText(NotificationText.line(context, n))
+            .setContentTitle(NotificationText.line(context, n))
+            .setContentText(context.getString(R.string.notify_prompt_question))
         buttons(n.suggestions).forEachIndexed { i, id ->
             val name = CategoryTree.byId(id)?.name ?: return@forEachIndexed
             builder.addAction(0, name, answer(n, id, i))
@@ -206,10 +208,14 @@ object NotificationPrivacy {
 
 /** Plain text for notifications. Locale-free, as on the screens: "KSh 1,250", "USD 12.50". */
 object NotificationText {
-    /** The prompt's line: "KSh 500 to JANE EXAMPLE", "KSh 500 from JANE EXAMPLE", or "KSh 500 paid" / "received" with no name. */
+    /**
+     * The prompt's title: "KSh 500 to Jane Example", "KSh 500 from Jane Example", or "KSh 500 paid"
+     * / "received" with no name. The name is shown in title case ([displayName]); the stored name
+     * is untouched.
+     */
     fun line(context: Context, n: PromptNotification): String {
         val amount = amount(n.amount)
-        val name = n.title?.trim()?.takeIf { it.isNotEmpty() }
+        val name = n.title?.trim()?.takeIf { it.isNotEmpty() }?.let(::displayName)
         return when (n.direction) {
             MoneyDirection.OUT -> name?.let { context.getString(R.string.notify_prompt_text_out, amount, it) }
                 ?: context.getString(R.string.notify_prompt_text_out_unnamed, amount)

@@ -211,6 +211,10 @@ class MainActivity : FragmentActivity() {
                         appearance = appearance.copy(matchWallpaper = on)
                         lifecycleScope.launch { appearanceStore.setMatchWallpaper(on) }
                     },
+                    onFont = { font ->
+                        appearance = appearance.copy(font = font)
+                        lifecycleScope.launch { appearanceStore.setFont(font) }
+                    },
                 )
             }
             // The system bars' icons follow the app's own light or dark, not only the phone's.

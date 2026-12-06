@@ -95,6 +95,12 @@ class PromptNotificationTest {
     private fun title(n: Notification) = n.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString()
     private fun text(n: Notification) = n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString()
 
+    /** The title with ordinary spaces: "KSh 450 to Example Shop". */
+    private fun fact(n: Notification) = title(n)?.replace('\u00A0', ' ')
+
+    /** Who the prompt names, from its title ("KSh 450 to Example Shop" gives "Example Shop"). */
+    private fun payee(n: Notification) = fact(n)?.substringAfter(" to ")?.substringAfter(" from ")
+
     private fun keyFor(name: String): TransactionKey =
         runBlocking { h.database.ledger().load() }.entries.first { it.counterpartyName == name }.key
 
@@ -108,7 +114,7 @@ class PromptNotificationTest {
         assertTrue(notifications().isEmpty(), "nothing before a second message has had time to arrive")
         val pass = later()
         assertEquals(2, pass.posted)
-        assertEquals(setOf("EXAMPLE SHOP", "EXAMPLE TRADERS"), notifications().map(::title).toSet())
+        assertEquals(setOf("Example Shop", "Example Traders"), notifications().map(::payee).toSet())
 
         sms("AirtelMoney", airtelPay(14, "EXAMPLE SHOP", 100, 1400))
         scan()
@@ -143,7 +149,7 @@ class PromptNotificationTest {
         // The rebuild after this scan runs the pass: the first half settled long ago, so it asks now.
         scan()
         assertEquals(1, runBlocking { h.database.ledger().load() }.entries.size, "the two messages are one entry")
-        assertEquals("EXAMPLE SHOP", title(notifications().single()))
+        assertEquals("Example Shop", payee(notifications().single()))
         assertEquals(0, later(60 * minute).posted)
     }
 
@@ -155,20 +161,21 @@ class PromptNotificationTest {
         scan()
         later()
         val n = notifications().single()
-        assertEquals("EXAMPLE SHOP", title(n))
-        assertEquals("KSh 450 to EXAMPLE SHOP", text(n))
+        assertEquals("Example Shop", payee(n))
+        assertEquals("KSh 450 to Example Shop", fact(n))
+        assertEquals("What was this one for?", text(n))
         // Locked: nothing at all, and never on a watch.
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
         assertTrue(n.flags and Notification.FLAG_LOCAL_ONLY != 0, "local only")
         val public = assertNotNull(n.publicVersion)
-        assertEquals("A payment to label", title(public))
+        assertEquals("Got a sec? A payment wants a label.", title(public))
         assertNull(text(public))
         assertTrue(public.actions.isNullOrEmpty())
         val shown = public.extras.keySet().mapNotNull { public.extras.get(it)?.toString() }
-        assertTrue(shown.none { it.contains("EXAMPLE") || it.contains("450") })
-        // Android shows three buttons at most: two suggestions and "Other…".
+        assertTrue(shown.none { it.contains("EXAMPLE", ignoreCase = true) || it.contains("450") })
+        // Android shows three buttons at most: two suggestions and "Something else".
         assertEquals(3, n.actions.size)
-        assertEquals("Other…", n.actions.last().title.toString())
+        assertEquals("Something else", n.actions.last().title.toString())
         val channel = h.context.getSystemService(NotificationManager::class.java).getNotificationChannel(AndroidPromptPoster.CHANNEL_PROMPTS)
         assertEquals("What was this for?", channel.name.toString())
         assertEquals(Notification.VISIBILITY_SECRET, channel.lockscreenVisibility)
@@ -191,7 +198,7 @@ class PromptNotificationTest {
 
         h.clock.now = seven
         assertEquals(1, runBlocking { h.graph.prompts!!.check() }.posted)
-        assertEquals("EXAMPLE SHOP", title(notifications().single()))
+        assertEquals("Example Shop", payee(notifications().single()))
     }
 
     @Test
@@ -254,7 +261,7 @@ class PromptNotificationTest {
             i.extras!!.keySet().map { i.extras!!.get(it).toString() } + listOfNotNull(i.dataString)
         }
         assertTrue(carried.none { it.contains(key.value) || it.contains("TEST0000011") })
-        // "Other…" opens the same picker.
+        // "Something else" opens the same picker.
         assertEquals(token, shadowOf(n.actions.last().actionIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN))
         assertNull(runBlocking { h.repository.resolveLabelToken("0".repeat(32)) })
         assertNull(runBlocking { h.repository.resolveLabelToken(key.value) })
@@ -336,7 +343,7 @@ class PromptNotificationTest {
         )
         assertTrue(WeeklySummary.post(h.context, listOf(insight)))
         val n = notifications().single { it.channelId == AndroidPromptPoster.CHANNEL_WEEKLY }
-        assertEquals("Your weekly summary is ready", title(n))
+        assertEquals("Your week at a glance is ready", title(n))
         assertNull(text(n))
         assertEquals(AndroidPromptPoster.ACTION_INSIGHTS, shadowOf(n.contentIntent).savedIntent.action)
     }
@@ -383,7 +390,7 @@ class PromptNotificationTest {
         sms("AirtelMoney", airtelPay(22, "EXAMPLE NEW", 200, 700, day = 5))
         scan()
         assertEquals(1, later().posted)
-        assertEquals("EXAMPLE NEW", title(notifications().single()))
+        assertEquals("Example New", payee(notifications().single()))
         val groups = runBlocking { h.repository.firstRun().first() }.groups
         assertTrue(groups.any { g -> h.repository.counterpartyName(g.counterparty) == "EXAMPLE OLD" })
     }
@@ -395,8 +402,8 @@ class PromptNotificationTest {
         sms("AirtelMoney", "TEST0000045. You have received Ksh 500 from JANE EXAMPLE on 01/02/26 1:03 PM. Bal: Ksh 2,000.")
         scan()
         assertEquals(2, later().posted)
-        val texts = notifications().map { text(it)!!.replace(' ', ' ') }.toSet()
-        assertEquals(setOf("KSh 500 to JANE EXAMPLE", "KSh 500 from JANE EXAMPLE"), texts)
+        val texts = notifications().map { fact(it)!! }.toSet()
+        assertEquals(setOf("KSh 500 to Jane Example", "KSh 500 from Jane Example"), texts)
         assertTrue(notifications().all { it.flags and Notification.FLAG_LOCAL_ONLY != 0 })
     }
 
@@ -478,7 +485,7 @@ class PromptNotificationTest {
         val rent = CategoryTree.of("home.rent")
         assertEquals(listOf(groceries, rent), AndroidPromptPoster.buttons(listOf(CategoryTree.OTHER, groceries, rent)))
         val n = h.poster.build(PromptNotification(5, "a".repeat(32), "EXAMPLE SHOP", codes.godwill.themis.core.Money(45_000), listOf(CategoryTree.OTHER, groceries)))
-        assertEquals(listOf("Groceries", "Other…"), n.actions.map { it.title.toString() })
+        assertEquals(listOf("Groceries", "Something else"), n.actions.map { it.title.toString() })
     }
 
     @Test
@@ -534,7 +541,7 @@ class PromptNotificationTest {
         assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
         assertTrue(n.flags and Notification.FLAG_LOCAL_ONLY != 0, "local only")
         val public = assertNotNull(n.publicVersion)
-        assertEquals("Your weekly summary is ready", title(public))
+        assertEquals("Your week at a glance is ready", title(public))
         assertNull(public.extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES))
     }
 
@@ -598,11 +605,11 @@ class PromptNotificationTest {
     }
 
     private fun assertRedacted(n: Notification) {
-        assertEquals("A payment to label", title(n))
+        assertEquals("Got a sec? A payment wants a label.", title(n))
         assertNull(text(n))
         assertNull(n.extras.getCharSequence(NotificationCompat.EXTRA_BIG_TEXT))
         assertTrue(n.actions.isNullOrEmpty(), "no category buttons")
-        assertTrue(everything(n).none { it.contains("EXAMPLE") || it.contains("450") }, "no name, no amount")
+        assertTrue(everything(n).none { it.contains("EXAMPLE", ignoreCase = true) || it.contains("450") }, "no name, no amount")
         // A tap opens the app (behind its lock), where the picker opens once unlocked.
         assertEquals(AndroidPromptPoster.ACTION_LABEL, shadowOf(n.contentIntent).savedIntent.action)
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
@@ -627,7 +634,7 @@ class PromptNotificationTest {
         scan()
         later()
         val n = notifications().single()
-        assertEquals("EXAMPLE SHOP", title(n))
+        assertEquals("Example Shop", payee(n))
         assertEquals(3, n.actions.size)
     }
 
@@ -639,7 +646,7 @@ class PromptNotificationTest {
         scan()
         later()
         val full = notifications().single()
-        assertEquals("KSh 450 to EXAMPLE SHOP", text(full)?.replace('\u00A0', ' '))
+        assertEquals("KSh 450 to Example Shop", fact(full))
         val id = shadowOf(h.context.getSystemService(NotificationManager::class.java)).activeNotifications.single().id
 
         lockOn()
@@ -651,8 +658,8 @@ class PromptNotificationTest {
         lockOff()
         assertEquals(1, runBlocking { h.graph.prompts!!.repost() })
         val back = notifications().single()
-        assertEquals("EXAMPLE SHOP", title(back))
-        assertEquals("KSh 450 to EXAMPLE SHOP", text(back)?.replace('\u00A0', ' '))
+        assertEquals("Example Shop", payee(back))
+        assertEquals("KSh 450 to Example Shop", fact(back))
         assertEquals(3, back.actions.size)
         // The token still opens the same entry.
         val token = shadowOf(back.contentIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)!!
@@ -687,9 +694,9 @@ class PromptNotificationTest {
         val lines = listOf("EXAMPLE SHOP took KSh 450 this week.")
         assertTrue(WeeklySummary.post(h.context, listOf(anInsight()), lines))
         val n = weekly()
-        assertEquals("Your weekly summary is ready", title(n))
+        assertEquals("Your week at a glance is ready", title(n))
         assertNull(n.extras.getCharSequenceArray(NotificationCompat.EXTRA_TEXT_LINES))
-        assertTrue(everything(n).none { it.contains("EXAMPLE") || it.contains("450") })
+        assertTrue(everything(n).none { it.contains("EXAMPLE", ignoreCase = true) || it.contains("450") })
 
         // Off: the lines are back.
         lockOff()

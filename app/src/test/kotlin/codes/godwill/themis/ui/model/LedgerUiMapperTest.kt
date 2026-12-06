@@ -56,7 +56,8 @@ class LedgerUiMapperTest {
 
     @Test fun `every label resource exists in strings xml with text`() {
         val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
-        val xml = File("src/main/res/values/strings.xml").readText()
+        // Labels live across the values files (strings.xml, strings_flows.xml, ...).
+        val xml = File("src/main/res/values").listFiles { f -> f.name.endsWith(".xml") }!!.joinToString("\n") { it.readText() }
         val ids = buildList {
             TreatmentUi.entries.forEach { add(it.label) }
             ReviewKind.entries.forEach { add(it.label) }
@@ -71,7 +72,7 @@ class LedgerUiMapperTest {
         ids.forEach { id ->
             val name = names[id] ?: error("Resource id $id is not a string")
             val match = Regex("""<string name="$name">([^<]+)</string>""").find(xml)
-            assertTrue("strings.xml has no text for $name", match != null && match.groupValues[1].isNotBlank())
+            assertTrue("values/*.xml has no text for $name", match != null && match.groupValues[1].isNotBlank())
         }
     }
 

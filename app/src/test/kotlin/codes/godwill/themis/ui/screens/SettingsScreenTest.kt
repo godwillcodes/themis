@@ -34,7 +34,7 @@ class SettingsScreenTest {
     @Test fun `the restore dialog says newer labels here are kept, not that nothing changes`() {
         val res = ApplicationProvider.getApplicationContext<Context>().resources
         assertEquals(
-            "Restoring keeps your newer labels: anything you changed here after the backup was made stays as it is. Nothing is removed.",
+            "Restoring keeps your newer labels: anything you changed here after the backup stays as it is. Nothing is removed.",
             res.getString(R.string.restore_dialog_body),
         )
     }
@@ -47,8 +47,8 @@ class SettingsScreenTest {
             transactionQuietDays = null, ignoredRising = false,
         )
         val all = codes.godwill.themis.ui.model.MessageReadingUi(listOf(sender("AbsaBank", 3), sender("AirtelMoney", 5)))
-        assertEquals("Every sender is being read normally", readingSummary(all, res))
+        assertEquals("Every sender is reading fine", readingSummary(all, res))
         val oneSilent = codes.godwill.themis.ui.model.MessageReadingUi(listOf(sender("AbsaBank", 3), sender("PesaLink", 0)))
-        assertEquals("Nothing needs a look. 1 sender has sent no messages yet", readingSummary(oneSilent, res))
+        assertEquals("All good. 1 sender hasn’t sent anything yet", readingSummary(oneSilent, res))
     }
 }

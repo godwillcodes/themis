@@ -29,6 +29,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import codes.godwill.themis.ui.screens.parts.FlowCard
+import codes.godwill.themis.ui.screens.parts.IconTile
 import codes.godwill.themis.ui.components.PageTopBar
 import codes.godwill.themis.ui.format.TimeFormat
 import codes.godwill.themis.ui.model.MessageReading
@@ -59,26 +68,31 @@ fun MessageReadingScreen(
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) {
         PageTopBar(stringResource(R.string.reading_title), onBack = onBack)
-        Column(
-            Modifier.widthIn(max = Spacing.maxContentWidth).padding(horizontal = Spacing.screenCompact),
-            verticalArrangement = Arrangement.spacedBy(Spacing.x2),
-        ) {
-            Text(
-                stringResource(R.string.reading_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state.warnings > 0) Summary(state.warnings)
-            state.senders.forEach { SenderCard(it, today, onOpenReview) }
-            Spacer(Modifier.height(Spacing.x2))
+        Column(Modifier.widthIn(max = Spacing.maxContentWidth)) {
+            MessageReadingContent(state, today, onOpenReview)
+            Spacer(Modifier.height(Spacing.x3))
         }
+    }
+}
+
+/** The page's content without its top bar: also the settings detail on a wide screen. */
+@Composable
+fun MessageReadingContent(state: MessageReadingUi, today: LocalDate, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = Spacing.x2), verticalArrangement = Arrangement.spacedBy(Spacing.x1_5)) {
+        Text(
+            stringResource(R.string.reading_intro),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.warnings > 0) Summary(state.warnings)
+        state.senders.forEach { SenderCard(it, today, onOpenReview) }
     }
 }
 
 @Composable
 private fun Summary(warnings: Int) {
     val warning = Themis.semantic.warning
-    Surface(shape = MaterialTheme.shapes.medium, color = warning.container, contentColor = warning.onContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(Themis.tokens.shapes.tile), color = warning.container, contentColor = warning.onContainer, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(Spacing.x2), verticalAlignment = Alignment.CenterVertically) {
             Icon(ThemisIcons.Warning, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(Spacing.x1_5))
@@ -89,12 +103,30 @@ private fun Summary(warnings: Int) {
 
 @Composable
 private fun SenderCard(sender: SenderReadingUi, today: LocalDate, onOpenReview: () -> Unit) {
-    val warning = Themis.semantic.warning
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    FlowCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.x2), verticalArrangement = Arrangement.spacedBy(Spacing.half)) {
-            Text(sender.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            StatusPill(sender.status)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(
+                    ThemisIcons.Message,
+                    when (sender.status) {
+                        ReadingStatus.WARNING -> Themis.semantic.warning.fg
+                        ReadingStatus.OK -> Themis.semantic.moneyIn.fg
+                        ReadingStatus.NO_MESSAGES -> Themis.semantic.pending.fg
+                    },
+                )
+                Spacer(Modifier.width(Spacing.x1_5))
+                Column(Modifier.weight(1f)) {
+                    Text(sender.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    Spacer(Modifier.height(2.dp))
+                    StatusPill(sender.status)
+                }
+            }
+            if (sender.read > 0) {
+                Spacer(Modifier.height(Spacing.x1))
+                OutcomeBar(sender)
+            }
             sender.newest?.let { newest ->
+                Spacer(Modifier.height(Spacing.half))
                 Text(
                     stringResource(R.string.reading_newest, TimeFormat.day(newest, today)),
                     style = MaterialTheme.typography.bodyMedium,
@@ -108,12 +140,12 @@ private fun SenderCard(sender: SenderReadingUi, today: LocalDate, onOpenReview: 
                 )
             }
             Spacer(Modifier.height(Spacing.x1))
-            Stat(stringResource(R.string.reading_read), sender.read)
-            Stat(stringResource(R.string.reading_parsed), sender.transactions)
-            Stat(stringResource(R.string.reading_evidence), sender.evidence)
-            Stat(stringResource(R.string.reading_ignored), sender.ignored)
-            Stat(stringResource(R.string.reading_sensitive), sender.sensitive)
-            Stat(stringResource(R.string.reading_unknown), sender.unknown, emphasise = sender.unknown > 0)
+            Stat(stringResource(R.string.reading_read), sender.read, bold = true)
+            Stat(stringResource(R.string.reading_parsed), sender.transactions, dot = Themis.semantic.moneyIn.fg)
+            Stat(stringResource(R.string.reading_evidence), sender.evidence, dot = Themis.semantic.transfer.fg)
+            Stat(stringResource(R.string.reading_ignored), sender.ignored, dot = MaterialTheme.colorScheme.outline)
+            Stat(stringResource(R.string.reading_sensitive), sender.sensitive, dot = Themis.semantic.pending.fg)
+            Stat(stringResource(R.string.reading_unknown), sender.unknown, emphasise = sender.unknown > 0, dot = Themis.semantic.warning.fg)
             if (sender.unknownRecent > 0) {
                 Warning(pluralStringResource(R.plurals.reading_unknown_recent, sender.unknownRecent, sender.unknownRecent, MessageReading.RECENT_DAYS))
             } else if (sender.unknownWaiting > 0) {
@@ -127,10 +159,37 @@ private fun SenderCard(sender: SenderReadingUi, today: LocalDate, onOpenReview: 
             if (sender.ignoredRising) Warning(pluralStringResource(R.plurals.reading_ignored_rising, MessageReading.RECENT_DAYS, MessageReading.RECENT_DAYS))
             if (sender.unknownWaiting > 0) {
                 Spacer(Modifier.height(Spacing.x1))
-                FilledTonalButton(onClick = onOpenReview, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
+                FilledTonalButton(onClick = onOpenReview, shape = CircleShape, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
                     Text(stringResource(R.string.reading_open_review))
                 }
             }
+        }
+    }
+}
+
+/**
+ * What became of the sender's messages, as one bar drawn to scale: transactions, confirmations,
+ * set aside, codes, not understood, each in the colour of its dot below. Decorative: the counts
+ * under it say the same in words.
+ */
+@Composable
+private fun OutcomeBar(sender: SenderReadingUi) {
+    val parts = listOf(
+        sender.transactions to Themis.semantic.moneyIn.fg,
+        sender.evidence to Themis.semantic.transfer.fg,
+        sender.ignored to MaterialTheme.colorScheme.outline,
+        sender.sensitive to Themis.semantic.pending.fg,
+        sender.unknown to Themis.semantic.warning.fg,
+    ).filter { it.first > 0 }
+    val total = parts.sumOf { it.first }.coerceAtLeast(1)
+    val gap = MaterialTheme.colorScheme.surface
+    Canvas(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).clearAndSetSemantics {}) {
+        var x = 0f
+        parts.forEach { (n, color) ->
+            val w = size.width * n / total
+            drawRect(color, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Size(w, size.height))
+            x += w
+            if (x < size.width) drawRect(gap, androidx.compose.ui.geometry.Offset(x - 1f, 0f), androidx.compose.ui.geometry.Size(2f, size.height))
         }
     }
 }
@@ -154,7 +213,7 @@ private fun StatusPill(status: ReadingStatus) {
         ReadingStatus.OK -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         ReadingStatus.NO_MESSAGES -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Surface(shape = MaterialTheme.shapes.small, color = container, contentColor = content) {
+    Surface(shape = CircleShape, color = container, contentColor = content) {
         Row(Modifier.padding(horizontal = Spacing.x1, vertical = Spacing.half), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 when (status) {
@@ -180,14 +239,22 @@ private fun StatusPill(status: ReadingStatus) {
     }
 }
 
-/** One count, read by TalkBack as one item: "Became transactions, 1,204". */
+/** One count, read by TalkBack as one item: "Became transactions, 1,204". The dot matches the bar above. */
 @Composable
-private fun Stat(label: String, value: Int, emphasise: Boolean = false) {
+private fun Stat(label: String, value: Int, emphasise: Boolean = false, dot: androidx.compose.ui.graphics.Color? = null, bold: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = Spacing.x2))
+        if (dot != null) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(Spacing.x1))
+        }
+        Text(
+            label,
+            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).padding(end = Spacing.x2),
+        )
         Text(
             NumberFormat.getIntegerInstance(Locale.UK).format(value),
             style = AmountStyles.Row,

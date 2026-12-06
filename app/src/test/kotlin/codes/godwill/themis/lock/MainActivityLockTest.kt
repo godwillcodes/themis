@@ -106,16 +106,16 @@ class MainActivityLockTest {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             s.unlock()
             s.onActivity { it.explainingNotifications = true }
-            compose.onNodeWithText("Ask what payments were for?").assertExists()
+            compose.onNodeWithText("Want a nudge after you pay?").assertExists()
             s.moveToState(Lifecycle.State.CREATED)
             ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
             s.moveToState(Lifecycle.State.RESUMED)
             assertIs<LockState.Locked>(s.lockState())
-            compose.onNodeWithText("Ask what payments were for?").assertDoesNotExist()
+            compose.onNodeWithText("Want a nudge after you pay?").assertDoesNotExist()
             compose.onNodeWithText("Themis is locked").assertExists()
             // Unlocked, the question is back, since it was never answered.
             s.unlock()
-            compose.onNodeWithText("Ask what payments were for?").assertExists()
+            compose.onNodeWithText("Want a nudge after you pay?").assertExists()
         }
     }
 
