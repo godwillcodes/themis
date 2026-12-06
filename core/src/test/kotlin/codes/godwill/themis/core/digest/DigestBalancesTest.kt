@@ -73,7 +73,7 @@ class DigestBalancesTest {
         assertEquals("not known: this account's messages print no balance", str(ab["balance_now"]))
         assertNull(ab["opening"])
         assertNull(ab["closing"])
-        assertEquals("KSh 700", str(ab["moved_out"]))
+        assertEquals("KSh 700", str(ab["all_money_out"]))
     }
 
     @Test

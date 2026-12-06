@@ -52,7 +52,8 @@ object DigestSources {
 
     /**
      * The inputs of a digest of [kind] written at [nowMs]: every entry of the span and the one
-     * before, each with its category, the owner's note and labels; for a month, its insights too.
+     * before, each with its category, the owner's note and labels, and the balances the owner
+     * gave; for a month, its insights too.
      */
     suspend fun inputs(context: Context, kind: SummaryKind, nowMs: Long): DigestInputs {
         val repository = (context.applicationContext as GraphOwner).graph.repository
@@ -77,6 +78,8 @@ object DigestSources {
             val detail = DigestDetail(
                 ledger, categoryOf = { categories[it.key] }, notes = notes, labels = labels,
                 categoryNames = repository.digestCategoryNames(),
+                // The balances the owner gave (Absa prints none), so the digest knows Absa's balance as the card does.
+                anchors = repository.balanceAnchors().first(),
             )
             val month = when (kind) {
                 SummaryKind.MONTH_SO_FAR, SummaryKind.MONTH -> YearMonth.from(period.from)

@@ -4,6 +4,10 @@ import codes.godwill.themis.core.MessageKey
 import codes.godwill.themis.core.NAIROBI
 import codes.godwill.themis.core.Outcome
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.Provider
+import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
+import codes.godwill.themis.core.balances.BalanceAnchor
 import codes.godwill.themis.core.engine.GapId
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEntry
@@ -11,6 +15,7 @@ import codes.godwill.themis.core.engine.OwnIdentity
 import codes.godwill.themis.core.engine.ReviewItem
 import codes.godwill.themis.core.engine.ReviewReason
 import androidx.room.withTransaction
+import codes.godwill.themis.data.db.BalanceAnchorRow
 import codes.godwill.themis.data.db.CategoryEditRow
 import codes.godwill.themis.data.db.MessageStamp
 import codes.godwill.themis.data.db.GapReasonEditRow
@@ -299,6 +304,30 @@ class LedgerRepository(
 
     /** The owner skipped the accounts question in onboarding. */
     suspend fun skipOwnIdentity() = identityStore.markAsked()
+
+    // ---- Balances the owner gives -------------------------------------------------------------------
+
+    /**
+     * Every balance the owner gave, oldest first. A row whose account is not one that carries a
+     * balance, or whose currency is not three capital letters, is skipped rather than failing the screen.
+     */
+    fun balanceAnchors(): Flow<List<BalanceAnchor>> = db.edits().balanceAnchors().map { rows -> rows.mapNotNull(::anchorOf) }
+
+    /**
+     * The owner says [account] holds [amount] now. Kept as a new row (an update never erases what an
+     * earlier figure said about earlier months); the balances read it from the next state. No
+     * rebuild: the ledger does not depend on it. Refuses an account that carries no balance.
+     */
+    suspend fun setBalanceAnchor(account: Provider, amount: Money) {
+        require(account in BALANCE_ACCOUNTS) { "That account carries no balance." }
+        db.edits().insert(BalanceAnchorRow(account = account.name, amountMinor = amount.minorUnits, currency = amount.currency, atMs = clock()))
+    }
+
+    private fun anchorOf(row: BalanceAnchorRow): BalanceAnchor? {
+        val account = Provider.entries.firstOrNull { it.name == row.account }?.takeIf { it in BALANCE_ACCOUNTS } ?: return null
+        val amount = runCatching { Money(row.amountMinor, row.currency) }.getOrNull() ?: return null
+        return BalanceAnchor(account, amount, row.atMs)
+    }
 
     // ---- Edits (append-only) ---------------------------------------------------------------------
 

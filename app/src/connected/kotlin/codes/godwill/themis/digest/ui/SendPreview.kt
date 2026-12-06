@@ -1,5 +1,8 @@
 package codes.godwill.themis.digest.ui
 
+import codes.godwill.themis.ui.screens.parts.RowDivider
+import androidx.compose.foundation.layout.PaddingValues
+import codes.godwill.themis.ui.components.ThemisCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -101,13 +104,13 @@ internal fun SendPreviewScreen(
                 Spacer(Modifier.height(Spacing.x2))
 
                 // The envelope: where it goes, with what, and what it costs.
-                SkinCard(Modifier.testTag(PREVIEW_SUMMARY_TAG), padding = 0.dp) {
+                ThemisCard(Modifier.testTag(PREVIEW_SUMMARY_TAG).fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                     Row(Modifier.padding(Spacing.x2), verticalAlignment = Alignment.CenterVertically) {
                         GlyphDisc(DigestIcons.Send, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 44.dp)
                         Spacer(Modifier.width(Spacing.x2))
                         Fact(stringResource(R.string.digest_preview_to), stringResource(R.string.digest_preview_to_value), Modifier.weight(1f))
                     }
-                    GroupDivider(inset = 0.dp)
+                    RowDivider(inset = 0.dp)
                     Column(Modifier.padding(Spacing.x2), verticalArrangement = Arrangement.spacedBy(Spacing.x1_5)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag(PREVIEW_KEY_TAG)) {
                             Fact(stringResource(R.string.digest_preview_key), key?.let { stringResource(R.string.digest_preview_key_value, it.name, it.hint) } ?: "", Modifier.weight(1f))
@@ -135,7 +138,7 @@ internal fun SendPreviewScreen(
                             stringResource(R.string.digest_preview_size_value, numbers.format(preview.estimate.characters), numbers.format(preview.estimate.inputTokens)),
                         )
                     }
-                    GroupDivider(inset = 0.dp)
+                    RowDivider(inset = 0.dp)
                     Fact(
                         stringResource(R.string.digest_preview_cost),
                         stringResource(
@@ -151,7 +154,7 @@ internal fun SendPreviewScreen(
                 Spacer(Modifier.height(Spacing.x3))
                 DigestSectionTitle(stringResource(R.string.digest_preview_goes))
                 Spacer(Modifier.height(Spacing.x1))
-                SkinCard {
+                ThemisCard(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.Top) {
                         GlyphDisc(DigestIcons.Eye, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, size = 36.dp)
                         Spacer(Modifier.width(Spacing.x1_5))
@@ -174,9 +177,9 @@ internal fun SendPreviewScreen(
                 Spacer(Modifier.height(Spacing.x3))
                 DigestSectionTitle(stringResource(R.string.digest_preview_request))
                 Spacer(Modifier.height(Spacing.x1))
-                SkinCard(padding = 0.dp) {
+                ThemisCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                     preview.sections.forEachIndexed { i, section ->
-                        if (i > 0) GroupDivider(inset = 0.dp)
+                        if (i > 0) RowDivider(inset = 0.dp)
                         CollapsibleSection(section, startOpen = section.title != PreviewSectionKind.ENTRIES || section.rows.size <= OPEN_ENTRIES)
                     }
                 }
@@ -184,7 +187,7 @@ internal fun SendPreviewScreen(
                 Spacer(Modifier.height(Spacing.x3))
                 DigestSectionTitle(stringResource(R.string.digest_preview_section_headers))
                 Spacer(Modifier.height(Spacing.x1))
-                SkinCard {
+                ThemisCard(Modifier.fillMaxWidth()) {
                     headers.forEach { (name, value) -> KeyValueRow(name, value) }
                     Spacer(Modifier.height(Spacing.x1))
                     Text(stringResource(R.string.digest_preview_headers_note), style = MaterialTheme.typography.bodySmall, color = muted)

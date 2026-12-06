@@ -503,8 +503,8 @@ internal class PeriodBuilder(
             }
             if (s.moneyIn.currency == currency) {
                 // Every movement on the account, transfers included, unlike the period's money in and out.
-                fill(o, "moved_in", "$ref.in", s.moneyIn)
-                fill(o, "moved_out", "$ref.out", s.moneyOut)
+                fill(o, "all_money_in", "$ref.in", s.moneyIn)
+                fill(o, "all_money_out", "$ref.out", s.moneyOut)
                 fill(o, "fees", "$ref.fees", s.fees)
                 if (s.transfersIn.minorUnits > 0) fill(o, "from_own_accounts", "$ref.transfers_in", s.transfersIn)
                 if (s.transfersOut.minorUnits > 0) fill(o, "to_own_accounts", "$ref.transfers_out", s.transfersOut)

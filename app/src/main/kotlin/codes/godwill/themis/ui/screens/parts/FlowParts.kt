@@ -262,13 +262,18 @@ fun RowDivider(inset: Dp = Spacing.x2 + 40.dp + Spacing.x2) {
  * Decorative: the sentence beside it says the same.
  */
 @Composable
-fun GoalBar(fraction: Float, goal: Float, modifier: Modifier = Modifier, height: Dp = 14.dp) {
+fun GoalBar(
+    fraction: Float,
+    goal: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 14.dp,
+    /** The bar's colours; on the goal card's hero surface, the hero's accent, track and ink. */
+    fill: Color = MaterialTheme.colorScheme.primary,
+    track: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    tick: Color = MaterialTheme.colorScheme.onSurface,
+) {
     val reduced = LocalReducedMotion.current
     val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), themisSpec(MotionToken.SLOW_SPATIAL, reduced), label = "goal-bar")
-    val reached = fraction >= goal
-    val fill = if (reached) Themis.semantic.moneyIn.fg else MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val tick = MaterialTheme.colorScheme.onSurface
     Canvas(modifier.fillMaxWidth().height(height + 8.dp).clearAndSetSemantics {}) {
         val h = height.toPx()
         val top = (size.height - h) / 2

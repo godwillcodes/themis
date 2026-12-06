@@ -134,6 +134,12 @@ private fun BarItem(item: AppTab, selected: Boolean, reviewCount: Int, onClick: 
 }
 
 /**
+ * True under the inner screen's rail, which already carries the Themis mark, so a page header
+ * there leaves its own mark out rather than show it twice.
+ */
+internal val LocalMarkInRail = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
  * The inner screen's navigation rail: the Themis mark at the top, then each tab as an icon in a
  * pill with its name underneath, the selected one in the brand red.
  */

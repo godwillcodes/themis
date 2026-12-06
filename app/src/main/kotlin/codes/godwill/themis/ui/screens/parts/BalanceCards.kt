@@ -86,6 +86,7 @@ import codes.godwill.themis.ui.model.BalanceTrust
 import codes.godwill.themis.ui.model.BalancesUi
 import codes.godwill.themis.ui.model.CombinedBalanceUi
 import codes.godwill.themis.ui.model.MonthCheck
+import codes.godwill.themis.ui.model.MonthLineKind
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.theme.AmountStyles
 import codes.godwill.themis.ui.theme.BrandColors
@@ -205,13 +206,15 @@ private fun BalancesHeader(combined: CombinedBalanceUi?) {
             contentDescription = spoken
         },
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        val label = @Composable { m: Modifier ->
             Text(
                 stringResource(R.string.bal_header_combined),
                 style = MaterialTheme.typography.titleSmall,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f).padding(bottom = 4.dp).clearAndSetSemantics {},
+                modifier = m.clearAndSetSemantics {},
             )
+        }
+        val total = @Composable {
             Text(
                 MoneyFormat.format(combined.total),
                 style = AmountStyles.Figure,
@@ -219,6 +222,16 @@ private fun BalancesHeader(combined: CombinedBalanceUi?) {
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics {},
             )
+        }
+        // At large font sizes the label above the figure, so neither is squeezed into a column.
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
+            label(Modifier)
+            total()
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                label(Modifier.weight(1f).padding(bottom = 4.dp))
+                total()
+            }
         }
         Spacer(Modifier.height(Spacing.x1))
         CompositionBar(combined)
@@ -816,19 +829,31 @@ private fun NetBar(m: AccountMonthUi, look: CardLook) {
     }
 }
 
+/**
+ * The month's lines between the opening and the closing balance ([AccountMonthUi.lines]): In, Out,
+ * and, when there were any, moves between the owner's own accounts and fees. Together with the
+ * two balances above them they add up, so the check mark under them can be checked by eye.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FlowChips(m: AccountMonthUi, look: CardLook) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.x1_5), verticalArrangement = Arrangement.spacedBy(Spacing.half)) {
-        Chip(ThemisIcons.MoneyIn, stringResource(R.string.bal_month_in), m.moneyIn, look)
-        Chip(ThemisIcons.MoneyOut, stringResource(R.string.bal_month_out), m.moneyOut, look)
-        if (m.fees.minor != 0L) Chip(ThemisIcons.Fee, stringResource(R.string.bal_month_fees), m.fees, look)
+        for (line in m.lines) {
+            val (icon, label, spoken) = when (line.kind) {
+                MonthLineKind.IN -> Triple(ThemisIcons.MoneyIn, R.string.bal_month_in, R.string.bal_month_in_spoken)
+                MonthLineKind.MOVED_IN -> Triple(ThemisIcons.Transfer, R.string.bal_month_moved_in, R.string.bal_month_moved_in_spoken)
+                MonthLineKind.OUT -> Triple(ThemisIcons.MoneyOut, R.string.bal_month_out, R.string.bal_month_out_spoken)
+                MonthLineKind.MOVED_OUT -> Triple(ThemisIcons.Transfer, R.string.bal_month_moved_out, R.string.bal_month_moved_out_spoken)
+                MonthLineKind.FEES -> Triple(ThemisIcons.Fee, R.string.bal_month_fees, R.string.bal_month_fees_spoken)
+            }
+            Chip(icon, stringResource(label), line.amount, look, stringResource(spoken, SpokenMoney.amount(line.amount)))
+        }
     }
 }
 
 @Composable
-private fun Chip(icon: ImageVector, label: String, amount: UiMoney, look: CardLook) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Chip(icon: ImageVector, label: String, amount: UiMoney, look: CardLook, spoken: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         Icon(icon, null, tint = look.muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
         Text(label + " " + MoneyFormat.format(amount), style = MaterialTheme.typography.labelMedium, color = look.muted)
@@ -864,7 +889,8 @@ private fun CheckLine(m: AccountMonthUi, look: CardLook) {
 
 @Composable
 private fun BalanceDialog(account: AccountUi, onDismiss: () -> Unit, onSave: (UiMoney) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+    // Plain remember: a typed balance never goes into the saved-state bundle; it is quick to retype.
+    var text by remember { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     val name = stringResource(account.label)
     AlertDialog(

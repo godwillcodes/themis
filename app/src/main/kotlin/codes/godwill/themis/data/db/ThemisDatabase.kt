@@ -47,6 +47,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OwnCategoryRow::class,
         MetaRow::class,
         ScanStatusRow::class,
+        BalanceAnchorRow::class,
     ],
 )
 abstract class ThemisDatabase : RoomDatabase() {
@@ -57,7 +58,7 @@ abstract class ThemisDatabase : RoomDatabase() {
     abstract fun memory(): MemoryDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val FILE_NAME = "themis.db"
 
         /**
@@ -110,8 +111,22 @@ abstract class ThemisDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 4: the balances the owner gives for accounts whose texts print none (Absa). Adds
+         * one table, exactly as Room exports it in schemas/.../4.json; no table of version 3
+         * changes. The table starts empty: no balance has been given on an older install.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `balance_anchor` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`account` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `at_ms` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         /** Every migration, oldest first. The migration test runs each one against its exported schema. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
         fun open(context: Context): ThemisDatabase =
             Room.databaseBuilder(context.applicationContext, ThemisDatabase::class.java, FILE_NAME)

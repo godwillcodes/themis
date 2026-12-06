@@ -226,6 +226,15 @@ data class MonthOverviewUi(
         }
     }
 
+    /**
+     * The days, keeping only the rows on [account] (what a balance card opens), each shown whole.
+     * Day headers carry no spending total, as in any filtered list.
+     */
+    fun onAccount(account: AccountUi): List<DayGroupUi> = days.mapNotNull { d ->
+        val rows = d.rows.filter { it.account == account }
+        if (rows.isEmpty()) null else d.copy(rows = rows, spent = null)
+    }
+
     override fun toString(): String = "MonthOverviewUi(${summary.month}, hidden)"
 }
 

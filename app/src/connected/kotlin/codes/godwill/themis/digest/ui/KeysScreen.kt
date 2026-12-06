@@ -1,5 +1,7 @@
 package codes.godwill.themis.digest.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import codes.godwill.themis.ui.components.ThemisCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,7 +81,7 @@ internal fun KeysPage(state: DigestUiState, controller: DigestController, onBack
             Text(stringResource(R.string.keys_intro), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(Spacing.x3))
             if (empty && !adding && !state.keySaving) {
-                SkinCard {
+                ThemisCard(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GlyphDisc(DigestIcons.Key, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, size = 48.dp)
                         Spacer(Modifier.width(Spacing.x2))
@@ -130,7 +132,7 @@ private fun KeyCard(key: AiKeyInfo, active: Boolean, state: DigestUiState, contr
     var removing by rememberSaveable { mutableStateOf(false) }
     val test = state.keyTests[key.id]
     val c = MaterialTheme.colorScheme
-    SkinCard(padding = 0.dp) {
+    ThemisCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -223,7 +225,7 @@ private fun KeyAction(icon: ImageVector, label: String, enabled: Boolean = true,
 private fun KeyEntry(problem: KeyEntryProblem?, saving: Boolean, onSave: (CharArray, String?) -> Unit, onEdit: () -> Unit, onCancel: (() -> Unit)?) {
     var typed by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    SkinCard {
+    ThemisCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlyphDisc(DigestIcons.Plus, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 36.dp)
             Spacer(Modifier.width(Spacing.x1_5))

@@ -1,5 +1,9 @@
 package codes.godwill.themis.digest.ui
 
+import codes.godwill.themis.ui.screens.parts.SettingsRow
+import codes.godwill.themis.ui.screens.parts.RowDivider
+import androidx.compose.foundation.layout.PaddingValues
+import codes.godwill.themis.ui.components.ThemisCard
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
@@ -208,11 +212,14 @@ fun DigestPage(state: DigestUiState, controller: DigestController, focus: PageFo
                         onOpen = { reading = it.id },
                     )
                 }
-                if (maxWidth >= LIST_PANE_WIDTH + MIN_READING_WIDTH) {
+                if (maxWidth >= MIN_LIST_WIDTH + MIN_READING_WIDTH) {
                     BackHandler(onBack = onBack)
                     val shown = open ?: state.history.firstOrNull { it.kind == tabKind } ?: newest
+                    // The list keeps its full width when there is room; on the unfolded phone beside
+                    // the rail it gives a little so the reading side stays readable.
+                    val listWidth = (maxWidth - MIN_READING_WIDTH).coerceIn(MIN_LIST_WIDTH, LIST_PANE_WIDTH)
                     Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.width(LIST_PANE_WIDTH).fillMaxHeight()) { home(true, shown?.id) }
+                        Box(Modifier.width(listWidth).fillMaxHeight()) { home(true, shown?.id) }
                         ReadingPane(Modifier.weight(1f)) {
                             if (shown == null) {
                                 ReadingPaneEmpty()
@@ -308,19 +315,21 @@ private fun DigestHome(
 
             DigestSectionTitle(stringResource(R.string.digest_settings_section))
             Spacer(Modifier.height(Spacing.x1))
-            SkinCard(padding = 0.dp) {
-                GroupRow(
+            ThemisCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+                SettingsRow(
                     DigestIcons.Key,
                     stringResource(R.string.keys_row_title),
-                    state.activeKey?.let { stringResource(R.string.keys_row_active, it.name) } ?: stringResource(R.string.keys_row_none),
-                    onKeys,
+                    body = state.activeKey?.let { stringResource(R.string.keys_row_active, it.name) } ?: stringResource(R.string.keys_row_none),
+                    end = RowEnd.Chevron,
+                    onClick = onKeys,
                 )
-                GroupDivider()
-                GroupRow(
+                RowDivider(inset = 72.dp)
+                SettingsRow(
                     DigestIcons.Sunrise,
                     stringResource(R.string.morning_row_title),
-                    if (state.morning.any) stringResource(R.string.morning_row_on, morningList(state.morning)) else stringResource(R.string.morning_row_off),
-                    onMorning,
+                    body = if (state.morning.any) stringResource(R.string.morning_row_on, morningList(state.morning)) else stringResource(R.string.morning_row_off),
+                    end = RowEnd.Chevron,
+                    onClick = onMorning,
                 )
             }
             Spacer(Modifier.height(Spacing.x3))
@@ -332,9 +341,9 @@ private fun DigestHome(
 
             DigestSectionTitle(stringResource(R.string.digest_model_section))
             Spacer(Modifier.height(Spacing.x1))
-            SkinCard(Modifier.selectableGroup(), padding = 0.dp) {
+            ThemisCard(Modifier.selectableGroup().fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                 DigestModel.entries.forEachIndexed { i, model ->
-                    if (i > 0) GroupDivider(inset = 64.dp)
+                    if (i > 0) RowDivider(inset = 64.dp)
                     ModelRow(model, selected = model == state.model) { controller.setModel(model) }
                 }
             }
@@ -390,7 +399,7 @@ private fun Cover(latest: StoredDigest?, onOpen: (StoredDigest) -> Unit) {
 @Composable
 private fun AskCard(state: DigestUiState, controller: DigestController, onKeys: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    SkinCard {
+    ThemisCard(Modifier.fillMaxWidth()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.x1), verticalArrangement = Arrangement.spacedBy(Spacing.half)) {
             for (kind in listOf(SummaryKind.MONTH_SO_FAR, SummaryKind.DAY, SummaryKind.WEEK, SummaryKind.MONTH)) {
                 val on = kind == state.kind
@@ -418,7 +427,7 @@ private fun AskCard(state: DigestUiState, controller: DigestController, onKeys: 
                 Spacer(Modifier.width(Spacing.x1))
                 Text(stringResource(R.string.keys_add))
             }
-            return@SkinCard
+            return@ThemisCard
         }
         state.activeKey?.let { key ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -463,15 +472,15 @@ private val SummaryKind.spanLabel: Int get() = when (this) {
 /** "What Claude sees": full detail or totals only, with what each means and what never goes. */
 @Composable
 internal fun ScopeChoice(scope: DigestScope, onSelect: (DigestScope) -> Unit) {
-    SkinCard(Modifier.selectableGroup(), padding = 0.dp) {
+    ThemisCard(Modifier.selectableGroup().fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
         listOf(
             Triple(DigestScope.FULL_DETAIL, R.string.scope_full_title, R.string.scope_full_body),
             Triple(DigestScope.TOTALS_ONLY, R.string.scope_totals_title, R.string.scope_totals_body),
         ).forEachIndexed { i, (value, title, body) ->
-            if (i > 0) GroupDivider(inset = 64.dp)
+            if (i > 0) RowDivider(inset = 64.dp)
             RadioRow(stringResource(title), stringResource(body), selected = value == scope) { onSelect(value) }
         }
-        GroupDivider(inset = 0.dp)
+        RowDivider(inset = 0.dp)
         Row(Modifier.padding(Spacing.x2), verticalAlignment = Alignment.Top) {
             Icon(DigestIcons.Shield, contentDescription = null, tint = Themis.semantic.moneyIn.fg, modifier = Modifier.padding(top = 2.dp).size(16.dp))
             Spacer(Modifier.width(Spacing.x1_5))
@@ -600,8 +609,11 @@ private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
     else -> null
 }
 
-/** The summaries' side of the wide page: room for the four tabs on one line, the reading gets the rest. */
+/** The summaries' side of the wide page at its widest: room for the four tabs on one line, the reading gets the rest. */
 private val LIST_PANE_WIDTH = 400.dp
 
+/** The narrowest the summaries' side gets (the unfolded Pixel Fold beside the rail is about 700 dp). */
+private val MIN_LIST_WIDTH = 340.dp
+
 /** Below this the reading side would be too narrow to read, so the page stays one column. */
-private val MIN_READING_WIDTH = 360.dp
+private val MIN_READING_WIDTH = 340.dp

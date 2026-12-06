@@ -16,6 +16,13 @@ import codes.godwill.themis.digest.ApiKey
 import codes.godwill.themis.digest.DigestCallResult
 import codes.godwill.themis.digest.DigestClient
 import codes.godwill.themis.digest.DigestController
+import codes.godwill.themis.digest.DigestFeature
+import codes.godwill.themis.digest.LocalDigest
+import codes.godwill.themis.ui.ThemisActions
+import codes.godwill.themis.ui.ThemisAppContent
+import codes.godwill.themis.ui.adaptive.LocalIgnoreWindowPosture
+import codes.godwill.themis.ui.preview.sampleAppState
+import androidx.compose.runtime.Composable
 import codes.godwill.themis.digest.DigestProblem
 import codes.godwill.themis.digest.DigestStep
 import codes.godwill.themis.digest.DigestTestData
@@ -168,6 +175,46 @@ class DigestShots {
         val c = controller()
         c.previewMorning(MorningChoice(daily = true, weekly = true))
         Scene(c, PageFocus.MORNING)
+    }
+
+    /**
+     * The digest as the app shows it on the unfolded phone: inside the shell, beside the rail,
+     * taking both panes (the shell's wide page), so the summaries and the one being read sit side by side.
+     */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun innerInShell() {
+        for ((name, dark) in listOf("inner_shell_light" to false, "inner_shell_dark" to true)) {
+            val c = controller(history = sampleHistory(), twoKeys = true, morning = MorningChoice(daily = true, weekly = true))
+            val feature = object : DigestFeature {
+                override val available = true
+
+                @Composable override fun SettingsEntry(onOpen: () -> Unit) = Unit
+
+                @Composable override fun Page(onBack: () -> Unit) {
+                    val state by c.state.collectAsStateWithLifecycle()
+                    DigestPage(state, c, PageFocus.SUMMARIES, onBack = onBack)
+                }
+            }
+            RuntimeEnvironment.setQualifiers("w791dp-h820dp-land" + (if (dark) "-night" else "-notnight") + "-xxhdpi")
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            activity.get().setContent {
+                CompositionLocalProvider(
+                    LocalAppearance provides Appearance(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT),
+                    LocalReducedMotion provides true,
+                    LocalDigest provides feature,
+                    LocalIgnoreWindowPosture provides true,
+                ) {
+                    ThemisTheme {
+                        Surface(color = MaterialTheme.colorScheme.surface) {
+                            ThemisAppContent(sampleAppState().copy(openDigest = true), ThemisActions())
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/digest/home/$name.png")
+            activity.pause().stop().destroy()
+        }
     }
 
     // ---- Made-up data ----

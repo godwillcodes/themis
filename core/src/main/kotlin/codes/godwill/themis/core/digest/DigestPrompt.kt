@@ -44,7 +44,7 @@ object DigestPrompt {
             "its ref, a dot and a field: {e3.amount}, {e3.fee}, {e3.counterparty}, {e3.date}, {e3.time}, " +
             "{e3.category}, {e3.balance}, {r1.typical}, {r1.latest}, {g1.amount}, {b1.balance}, {a1.opening}, {a1.closing}, {a1.change}, " +
             "{a1.in}, {a1.out}, {a1.fees}, {a1.gap}, where that item has that field. An account balance's change and gap hold only a size: " +
-            "say which way from its change_direction or gap_direction; an opening or closing with opening_below_zero or closing_below_zero is overdrawn by that size. Its moved_in and moved_out include transfers between the person's own accounts.\n" +
+            "say which way from its change_direction or gap_direction; an opening or closing with opening_below_zero or closing_below_zero is overdrawn by that size. Its all_money_in and all_money_out include transfers between the person's own accounts (from_own_accounts and to_own_accounts are those transfers alone).\n" +
             "- Keys starting with up. or above_avg. are rises, and keys starting with down. or below_avg. are falls: each holds " +
             "only the size of the change, with no sign. Say rose, up or above for a rise and fell, down or below for a fall, " +
             "to match the key, and keep a rise and a fall in separate observations. Every other amount is a plain amount, never negative.\n" +

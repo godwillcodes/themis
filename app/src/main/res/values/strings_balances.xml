@@ -67,7 +67,13 @@
     <string name="bal_month_in">In</string>
     <string name="bal_month_out">Out</string>
     <string name="bal_month_fees">Fees</string>
-    <string name="bal_month_transfers">of it between your accounts</string>
+    <string name="bal_month_moved_in">Moved in</string>
+    <string name="bal_month_moved_out">Moved out</string>
+    <string name="bal_month_in_spoken">In, %1$s</string>
+    <string name="bal_month_out_spoken">Out, %1$s</string>
+    <string name="bal_month_fees_spoken">Fees, %1$s</string>
+    <string name="bal_month_moved_in_spoken">Moved in from your own accounts, %1$s</string>
+    <string name="bal_month_moved_out_spoken">Moved out to your own accounts, %1$s</string>
     <string name="bal_net_up">Up %1$s this month</string>
     <string name="bal_net_down">Down %1$s this month</string>
     <string name="bal_net_level">Level with the 1st</string>
@@ -90,7 +96,7 @@
 
     <!-- Giving a balance -->
     <string name="bal_dialog_title">What\'s your %1$s balance?</string>
-    <string name="bal_dialog_body">Check your banking app and type it here. I\'ll keep it current from your alerts. It stays on this phone.</string>
+    <string name="bal_dialog_body">Check your banking app and type it here, once the text for your latest payment has arrived, so nothing counts twice. I\'ll keep it current from your alerts. It stays on this phone.</string>
     <string name="bal_dialog_field">Balance in KSh</string>
     <string name="bal_dialog_invalid">That doesn\'t look like an amount. Try something like 12,500.</string>
     <string name="bal_dialog_save">Save</string>

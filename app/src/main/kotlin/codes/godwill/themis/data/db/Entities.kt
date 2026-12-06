@@ -455,3 +455,23 @@ data class ScanStatusRow(
     @ColumnInfo(name = "messages_reread") val messagesReread: Int,
     @ColumnInfo(name = "last_success_at_ms") val lastSuccessAtMs: Long?,
 )
+
+/**
+ * A balance the owner gave for one account (core BalanceAnchor): Absa's alerts print none, so
+ * the owner can say what the account holds. True at [atMs], the moment it was entered; the
+ * balance walk carries it forward with every later movement until a printed balance (or a newer
+ * figure) replaces it. Append-only like every owner edit: an update is a newer row, and earlier
+ * rows still say what earlier months held. [amountMinor] may be below zero (an overdrawn
+ * account). The amount is private, so [toString] never prints it.
+ */
+@Entity(tableName = "balance_anchor")
+data class BalanceAnchorRow(
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
+    /** The core Provider's name, such as "ABSA". */
+    @ColumnInfo(name = "account") val account: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "currency") val currency: String,
+    @ColumnInfo(name = "at_ms") val atMs: Long,
+) {
+    override fun toString(): String = "BalanceAnchorRow($account, hidden)"
+}

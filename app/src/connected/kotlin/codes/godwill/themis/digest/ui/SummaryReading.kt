@@ -1,5 +1,8 @@
 package codes.godwill.themis.digest.ui
 
+import codes.godwill.themis.ui.screens.parts.RowDivider
+import androidx.compose.foundation.layout.PaddingValues
+import codes.godwill.themis.ui.components.ThemisCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -236,7 +239,7 @@ private fun ObservationNumber(n: Int) {
 /** Where the figures come from, what the checks left out, when and with what it was made, and its cost. */
 @Composable
 private fun Colophon(digest: StoredDigest, modifier: Modifier) {
-    SkinCard(modifier) {
+    ThemisCard(modifier.fillMaxWidth(), contentPadding = PaddingValues(Spacing.x2)) {
         Row(verticalAlignment = Alignment.Top) {
             GlyphDisc(DigestIcons.Shield, Themis.semantic.moneyIn.container, Themis.semantic.moneyIn.onContainer)
             Spacer(Modifier.width(Spacing.x2))
@@ -310,7 +313,7 @@ internal fun Summaries(
     Spacer(Modifier.height(Spacing.x1_5))
     val list = history.filter { it.kind == tab }
     if (list.isEmpty()) {
-        SkinCard {
+        ThemisCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphDisc(if (tab == SummaryKind.MONTH_SO_FAR) DigestIcons.Spark else DigestIcons.Sunrise, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                 Spacer(Modifier.width(Spacing.x2))
@@ -319,9 +322,9 @@ internal fun Summaries(
         }
         return
     }
-    SkinCard(padding = 0.dp) {
+    ThemisCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
         list.forEachIndexed { i, d ->
-            if (i > 0) GroupDivider(inset = 84.dp)
+            if (i > 0) RowDivider(inset = 84.dp)
             SummaryRow(d, selected = d.id == selectedId, onClick = { onOpen(d) })
         }
     }

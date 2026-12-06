@@ -316,6 +316,7 @@ interface EditDao {
     @Insert suspend fun insert(row: LinkEditRow)
     @Insert suspend fun insert(row: GapReasonEditRow)
     @Insert suspend fun insert(row: ReviewDismissalEditRow)
+    @Insert suspend fun insert(row: BalanceAnchorRow)
 
     @Query("SELECT * FROM edit_category ORDER BY id") fun categories(): Flow<List<CategoryEditRow>>
     @Query("SELECT * FROM edit_note ORDER BY id") fun notes(): Flow<List<NoteEditRow>>
@@ -324,6 +325,8 @@ interface EditDao {
     @Query("SELECT * FROM edit_link ORDER BY id") fun links(): Flow<List<LinkEditRow>>
     @Query("SELECT * FROM edit_gap_reason ORDER BY id") fun gapReasons(): Flow<List<GapReasonEditRow>>
     @Query("SELECT * FROM edit_review_dismissal ORDER BY id") fun dismissals(): Flow<List<ReviewDismissalEditRow>>
+    @Query("SELECT * FROM balance_anchor ORDER BY id") fun balanceAnchors(): Flow<List<BalanceAnchorRow>>
+    @Query("SELECT * FROM balance_anchor ORDER BY id") suspend fun allBalanceAnchors(): List<BalanceAnchorRow>
 
     // One-off reads for the ledger rebuild, which turns these into the engine's OwnerDecisions.
     @Query("SELECT * FROM edit_link ORDER BY id") suspend fun allLinks(): List<LinkEditRow>

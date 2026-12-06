@@ -2,6 +2,14 @@ package codes.godwill.themis.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import codes.godwill.themis.ui.theme.Skin
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +74,7 @@ import codes.godwill.themis.ui.model.FirstRunUiMapper
 import codes.godwill.themis.ui.screens.parts.CelebrationBurst
 import codes.godwill.themis.ui.screens.parts.FlowCard
 import codes.godwill.themis.ui.screens.parts.GoalBar
+import codes.godwill.themis.ui.screens.parts.heroGlowStrength
 import codes.godwill.themis.ui.screens.parts.springPress
 import codes.godwill.themis.ui.theme.AmountStyles
 import codes.godwill.themis.ui.theme.CategoryStyle
@@ -164,58 +173,65 @@ fun FirstRunScreen(
 
 /**
  * The progress card: the labelled share as a big figure, a bar with the goal marked, and a plain
- * sentence. A live region, so TalkBack hears it rise. At the goal it turns into the celebration.
+ * sentence. A live region, so TalkBack hears it rise. At the goal it turns into the celebration:
+ * the skin's hero surface (paper with a red glow on Ink, ember glass on Noir, the brand red on
+ * Bold), the bar in the hero's accent, and Done in the hero's own ink, so it reads as the brand
+ * cheering rather than a stock success colour. The text and bar colours are hero tokens that
+ * ContrastTest checks on both gradient ends; the glow behind them stays as faint as the lock
+ * screen's.
  */
 @Composable
 internal fun Coverage(state: FirstRunUi, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
     val copy = FirstRunUiMapper.copy(state)
     val spoken = stringResource(R.string.firstrun_target_spoken, PercentFormat.progress(state.coveredBp), PercentFormat.progress(state.targetBp))
     val reached = copy is CoverageCopy.Reached
+    val hero = Themis.tokens.hero
+    val label = if (reached) hero.contentMuted else MaterialTheme.colorScheme.onSurfaceVariant
+    val figure = if (reached) hero.content else MaterialTheme.colorScheme.onSurface
     Box(modifier.fillMaxWidth()) {
-        FlowCard(
-            Modifier.fillMaxWidth(),
-            color = if (reached) Themis.semantic.moneyIn.container else codes.godwill.themis.ui.screens.parts.flowCardColor(),
-        ) {
+        val body: @Composable () -> Unit = {
             Column(Modifier.padding(Spacing.x3)) {
                 Row(
                     Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.firstrun_gauge_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            PercentFormat.progress(state.coveredBp),
-                            style = AmountStyles.Hero,
-                            color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurface,
-                        )
+                        Text(stringResource(R.string.firstrun_gauge_label), style = MaterialTheme.typography.labelLarge, color = label)
+                        Text(PercentFormat.progress(state.coveredBp), style = AmountStyles.Hero, color = figure)
                     }
                     Text(
                         stringResource(R.string.firstrun_goal, PercentFormat.progress(state.targetBp)),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (reached) Themis.semantic.moneyIn.onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = label,
                         modifier = Modifier.padding(bottom = Spacing.x1_5),
                     )
                 }
                 Spacer(Modifier.height(Spacing.x1))
-                GoalBar(state.coveredBp / 10_000f, state.targetBp / 10_000f)
+                if (reached) {
+                    GoalBar(state.coveredBp / 10_000f, state.targetBp / 10_000f, fill = hero.accent, track = hero.track, tick = hero.content)
+                } else {
+                    GoalBar(state.coveredBp / 10_000f, state.targetBp / 10_000f)
+                }
                 Spacer(Modifier.height(Spacing.x1_5))
                 if (copy is CoverageCopy.Reached) {
                     Text(
                         stringResource(R.string.firstrun_reached_title, copy.covered),
                         style = MaterialTheme.typography.titleLarge,
-                        color = Themis.semantic.moneyIn.onContainer,
+                        color = hero.content,
                         modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
                     )
                     Spacer(Modifier.height(Spacing.half))
-                    Text(stringResource(R.string.firstrun_reached), style = MaterialTheme.typography.bodyMedium, color = Themis.semantic.moneyIn.onContainer)
+                    Text(stringResource(R.string.firstrun_reached), style = MaterialTheme.typography.bodyMedium, color = hero.contentMuted)
                     if (onDone != null) {
                         Spacer(Modifier.height(Spacing.x2))
-                        Button(onClick = onDone, shape = CircleShape, modifier = Modifier.heightIn(min = Spacing.touchTarget)) {
-                            Text(stringResource(R.string.firstrun_done))
+                        // The hero's ink on its fill, inverted: the one action, in the brand's own colours.
+                        Button(
+                            onClick = onDone,
+                            shape = RoundedCornerShape(Themis.look.buttonCorner),
+                            colors = ButtonDefaults.buttonColors(containerColor = hero.content, contentColor = hero.container),
+                            modifier = Modifier.heightIn(min = Spacing.touchTarget),
+                        ) {
+                            Text(stringResource(R.string.firstrun_done), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 } else {
@@ -228,9 +244,40 @@ internal fun Coverage(state: FirstRunUi, modifier: Modifier = Modifier, onDone: 
                 }
             }
         }
+        if (reached) GoalReachedSurface(Modifier.fillMaxWidth()) { body() } else FlowCard(Modifier.fillMaxWidth()) { body() }
         // The one celebration of the flow: the goal, reached. Plays once; nothing with reduced motion.
         if (reached) CelebrationBurst(key = "goal", modifier = Modifier.matchParentSize())
     }
+}
+
+/**
+ * The goal card's celebration surface: the skin's hero fill (as on the month's hero card), its
+ * glow blooming from the top corner, and the skin's edge (a hairline on Ink, a lit rim on Noir,
+ * none on Bold). Decorative; the words on it carry the meaning.
+ */
+@Composable
+private fun GoalReachedSurface(modifier: Modifier, content: @Composable () -> Unit) {
+    val t = Themis.tokens
+    val hero = t.hero
+    val shape = RoundedCornerShape(t.shapes.hero)
+    val edge = when (t.skin) {
+        Skin.INK -> MaterialTheme.colorScheme.outlineVariant
+        Skin.NOIR -> Color.White.copy(alpha = if (t.dark) 0.10f else 0.16f)
+        Skin.BOLD -> Color.Transparent
+    }
+    // The same soft glow as the lock screen's hero, kept faint so the text's contrast holds.
+    val glow = heroGlowStrength()
+    Box(
+        modifier
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(hero.container, hero.containerEnd)))
+            .border(1.dp, edge, shape)
+            .drawBehind {
+                val c = Offset(size.width * 0.92f, 0f)
+                drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = glow), Color.Transparent), c, size.maxDimension * 0.75f), size.maxDimension * 0.75f, c)
+                if (t.skin == Skin.NOIR) drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.Transparent), endY = size.height * 0.35f))
+            },
+    ) { content() }
 }
 
 /** "72% of your spending is labelled. 31 more answers get you to 90%." */

@@ -62,6 +62,9 @@ import codes.godwill.themis.ui.components.LoadingSkeleton
 import codes.godwill.themis.ui.components.LocalSharedScopes
 import codes.godwill.themis.ui.components.SharedScopes
 import codes.godwill.themis.ui.model.BalancesUi
+import codes.godwill.themis.ui.model.AccountUi
+import codes.godwill.themis.ui.model.UiMoney
+import codes.godwill.themis.ui.screens.parts.AccountBalanceCards
 import codes.godwill.themis.ui.model.AccountsPromptUi
 import codes.godwill.themis.ui.model.CategoryChoicesUi
 import codes.godwill.themis.ui.model.CategoryPickerUi
@@ -193,6 +196,8 @@ data class ThemisActions(
     val onTabOpened: () -> Unit = {},
     /** The settings page's own actions. */
     val settings: SettingsActions = SettingsActions(),
+    /** The owner gave the balance an account holds now (Absa's texts print none). */
+    val onSetBalance: (AccountUi, UiMoney) -> Unit = { _, _ -> },
 )
 
 enum class AppTab(val label: Int, val icon: ImageVector) {
@@ -270,6 +275,11 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     var groupPickerToken by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedToken by rememberSaveable { mutableStateOf<String?>(null) }
     var filter by rememberSaveable { mutableStateOf<Figure?>(null) }
+    // The account a balance card opened; it and [filter] are never both set.
+    var accountFilter by rememberSaveable { mutableStateOf<AccountUi?>(null) }
+    // Set by a card tap and cleared once the month list has scrolled to the account's bar, so a
+    // tab switch, a fold or a rescan never moves the owner's place again.
+    var accountScrollPending by rememberSaveable { mutableStateOf(false) }
     val selectable = state.selectableKeys
     val resolved = remember(selectedToken, selectable) { SelectionToken.resolve(selectedToken, selectable) }
     // An earlier key (a settlement since merged into its hold) opens the entry by its current key.
@@ -311,11 +321,15 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         tab = tab,
         selected = selected,
         filter = filter,
+        account = accountFilter,
+        accountScrollPending = accountScrollPending,
+        onAccountScrolled = { accountScrollPending = false },
         monthList = monthList,
         reviewList = reviewList,
         insightsList = insightsList,
         onSelect = select,
-        onFilter = { filter = it },
+        onFilter = { filter = it; accountFilter = null },
+        onAccount = { accountFilter = it; accountScrollPending = it != null; if (it != null) filter = null },
         onTab = { tab = it; page = null },
         page = page,
         onPage = { page = it },
@@ -413,19 +427,22 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
                     Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = with(density) { it.height.toDp() } },
                 )
             }
-            is ShellLayout.TwoPane -> Row(Modifier.fillMaxSize()) {
-                ThemisRail(tab, reviewCount, onTab = onTab)
-                // Settings is a list and detail of its own: it takes both panes.
-                if (panes.WidePage()) return@Row
-                Box(
-                    Modifier
-                        .width(layout.listWidth)
-                        .fillMaxHeight()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                        .consumeWindowInsets(WindowInsets.safeDrawing),
-                ) { panes.List() }
-                Spacer(Modifier.width(layout.gap))
-                DetailCard(Modifier.weight(1f)) { panes.Detail(onBack = null) }
+            // The rail carries the mark, so the pages beside it leave theirs out.
+            is ShellLayout.TwoPane -> CompositionLocalProvider(LocalMarkInRail provides true) {
+                Row(Modifier.fillMaxSize()) {
+                    ThemisRail(tab, reviewCount, onTab = onTab)
+                    // Settings is a list and detail of its own: it takes both panes.
+                    if (panes.WidePage()) return@Row
+                    Box(
+                        Modifier
+                            .width(layout.listWidth)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                            .consumeWindowInsets(WindowInsets.safeDrawing),
+                    ) { panes.List() }
+                    Spacer(Modifier.width(layout.gap))
+                    DetailCard(Modifier.weight(1f)) { panes.Detail(onBack = null) }
+                }
             }
             is ShellLayout.Tabletop -> Column(Modifier.fillMaxSize()) {
                 Box(
@@ -496,11 +513,15 @@ private class Panes(
     val tab: AppTab,
     val selected: String?,
     val filter: Figure?,
+    val account: AccountUi?,
+    val accountScrollPending: Boolean,
+    val onAccountScrolled: () -> Unit,
     val monthList: LazyListState,
     val reviewList: LazyListState,
     val insightsList: LazyListState,
     val onSelect: (String?) -> Unit,
     val onFilter: (Figure?) -> Unit,
+    val onAccount: (AccountUi?) -> Unit,
     val onTab: (AppTab) -> Unit,
     val page: String?,
     val onPage: (String?) -> Unit,
@@ -537,6 +558,7 @@ private class Panes(
                 is LoadState.Ready -> MonthOverviewScreen(
                     state = o.value,
                     onFigureClick = { onFilter(it) },
+                    // Clears an account filter as well.
                     onClearFilter = { onFilter(null) },
                     onRowClick = { onSelect(it) },
                     onPreviousMonth = { onFilter(null); actions.onPreviousMonth() },
@@ -554,6 +576,19 @@ private class Panes(
                     unlabelledCount = state.unlabelled.count,
                     onOpenUnlabelled = { onPage(PAGE_UNLABELLED) },
                     onSettings = if (state.accountsEditable) ({ onPage(PAGE_SETTINGS) }) else null,
+                    account = account,
+                    scrollToAccount = accountScrollPending,
+                    onScrolledToAccount = onAccountScrolled,
+                    // The balance cards: each opens its account's rows for the month; Absa, whose
+                    // texts print no balance, takes one from the owner.
+                    topContent = {
+                        AccountBalanceCards(
+                            model = state.balances,
+                            onOpenAccount = { onAccount(it) },
+                            onSetBalance = actions.onSetBalance,
+                            modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+                        )
+                    },
                 )
             }
             AppTab.INSIGHTS -> when (val i = state.insights) {
@@ -590,7 +625,8 @@ private class Panes(
 
     /**
      * A page that lays itself out across both panes on a wide screen (settings, with message
-     * reading as one of its sections, and the first-run pass). False when the page is not one of those.
+     * reading as one of its sections, the first-run pass, and the AI digest in the connected
+     * build). False when the page is not one of those.
      */
     @Composable
     fun WidePage(): Boolean {
@@ -605,9 +641,20 @@ private class Panes(
             ) { Page() }
             return true
         }
+        val digest = LocalDigest.current
+        // The AI digest (connected build) lays out its own summaries and reading side by side, so
+        // it takes both panes too rather than squeezing into the list pane.
+        if (page == PAGE_DIGEST && digest.available) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { digest.Page(onBack = { onPage(PAGE_SETTINGS) }) }
+            return true
+        }
         if (page != PAGE_SETTINGS && page != PAGE_MESSAGE_READING) return false
         BackHandler { onPage(null) }
-        val digest = LocalDigest.current
         Box(
             Modifier
                 .fillMaxSize()

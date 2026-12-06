@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.LocalMarkInRail
 import codes.godwill.themis.ui.components.ButtonEmphasis
 import codes.godwill.themis.ui.components.CoverageBar
 import codes.godwill.themis.ui.components.EmptyState
@@ -69,6 +71,7 @@ import codes.godwill.themis.ui.format.MoneyFormat
 import codes.godwill.themis.ui.format.PercentFormat
 import codes.godwill.themis.ui.format.SpokenMoney
 import codes.godwill.themis.ui.format.TimeFormat
+import codes.godwill.themis.ui.model.AccountUi
 import codes.godwill.themis.ui.model.DayGroupUi
 import codes.godwill.themis.ui.model.Figure
 import codes.godwill.themis.ui.model.FirstRunUi
@@ -78,6 +81,7 @@ import codes.godwill.themis.ui.model.RelativeDay
 import codes.godwill.themis.ui.model.ScanBanner
 import codes.godwill.themis.ui.model.ScanHealthUi
 import codes.godwill.themis.ui.theme.HeaderTreatment
+import codes.godwill.themis.ui.theme.LocalReducedMotion
 import codes.godwill.themis.ui.theme.Spacing
 import codes.godwill.themis.ui.theme.Themis
 import codes.godwill.themis.ui.theme.ThemisIcons
@@ -130,11 +134,33 @@ fun MonthOverviewScreen(
      * the cards inside choose their own side-by-side layout on the inner screen. Empty by default.
      */
     topContent: @Composable () -> Unit = {},
+    /**
+     * The account a balance card opened: the list keeps only its rows for the month, under a bar
+     * that says so. Takes the place of [filter]; [onClearFilter] clears it too.
+     */
+    account: AccountUi? = null,
+    /** True once after a card tap: scroll the account's bar to the top, then call [onScrolledToAccount]. */
+    scrollToAccount: Boolean = false,
+    onScrolledToAccount: () -> Unit = {},
 ) {
-    val days = state.filtered(filter)
+    val days = if (account != null) state.onAccount(account) else state.filtered(filter)
     val now by rememberNow()
     val banner = scan.banner(now)
     val summary = state.summary
+    val filtering = filter != null || account != null
+    // A balance card sits above the hero, so its rows start well below the fold: bring the bar that
+    // names the account to the top. Items in order: header, the cards, the scan banner and the
+    // review banner when shown, the summary, then the bar.
+    val accountBarIndex = 3 + (if (banner != null) 1 else 0) + (if (state.reviewCount > 0) 1 else 0)
+    val reduced = LocalReducedMotion.current
+    // Once per tap ([scrollToAccount] is cleared after): coming back from another tab, a fold or a
+    // rescan keeps the owner's place.
+    LaunchedEffect(account, scrollToAccount) {
+        if (account != null && scrollToAccount) {
+            if (reduced) listState.scrollToItem(accountBarIndex) else listState.animateScrollToItem(accountBarIndex)
+            onScrolledToAccount()
+        }
+    }
     LazyColumn(modifier.fillMaxSize().skinBackdrop(), state = listState, contentPadding = contentPadding) {
         item(key = "header") {
             MonthHeader(state, scan, now, onPreviousMonth, onNextMonth, onEditAccounts, onSettings)
@@ -154,18 +180,20 @@ fun MonthOverviewScreen(
                 modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
             )
         }
-        if (firstRun != null && !firstRun.reached && firstRun.groups.isNotEmpty() && filter == null) {
+        if (account != null) {
+            item(key = "filter") { AccountFilterBar(account, days.sumOf { it.rows.size }, onClearFilter) }
+        } else if (filter != null) {
+            item(key = "filter") { FilterBar(filter, summary, onClearFilter) }
+        }
+        if (firstRun != null && !firstRun.reached && firstRun.groups.isNotEmpty() && !filtering) {
             item(key = "first-run") { FirstRunCard(firstRun, onOpenFirstRun) }
-        } else if (unlabelledCount > 0 && filter == null) {
+        } else if (unlabelledCount > 0 && !filtering) {
             item(key = "unlabelled") { UnlabelledLine(unlabelledCount, onOpenUnlabelled) }
         }
-        if (filter == null) {
+        if (!filtering) {
             item(key = "set-aside") {
                 MonthSetAsideCard(summary, onFigureClick, Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1))
             }
-        }
-        if (filter != null) {
-            item(key = "filter") { FilterBar(filter, summary, onClearFilter) }
         }
         if (state.isEmpty) {
             item(key = "empty") {
@@ -199,16 +227,24 @@ private val YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy", Locale
 
 /** "Showing money in, 4 transactions" and the way back to everything. */
 @Composable
-private fun FilterBar(filter: Figure, summary: MonthSummaryUi, onClear: () -> Unit) {
+private fun FilterBar(filter: Figure, summary: MonthSummaryUi, onClear: () -> Unit) =
+    FilterBar(stringResource(filter.label), summary.count(filter), onClear)
+
+/** "Just Absa, 14 transactions": the month's rows on the account a balance card opened. */
+@Composable
+private fun AccountFilterBar(account: AccountUi, count: Int, onClear: () -> Unit) =
+    FilterBar(stringResource(account.label), count, onClear)
+
+@Composable
+private fun FilterBar(label: String, count: Int, onClear: () -> Unit) {
     val look = Themis.look
-    val count = summary.count(filter)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
             Text(
-                stringResource(R.string.overview_showing, stringResource(filter.label)),
+                stringResource(R.string.overview_showing, label),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -273,8 +309,10 @@ private fun MonthHeader(
         Modifier.fillMaxWidth().padding(start = Spacing.x2, end = Spacing.half, top = Spacing.x1, bottom = Spacing.x1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ThemisMark(size = 30.dp)
-        Spacer(Modifier.width(Spacing.x1_5))
+        if (!LocalMarkInRail.current) {
+            ThemisMark(size = 30.dp)
+            Spacer(Modifier.width(Spacing.x1_5))
+        }
         Column(Modifier.weight(1f)) {
             val full = TimeFormat.month(month)
             Text(

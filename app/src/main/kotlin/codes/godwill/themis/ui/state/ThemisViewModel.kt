@@ -34,6 +34,9 @@ import codes.godwill.themis.ui.AppTab
 import codes.godwill.themis.ui.model.BackupProblem
 import codes.godwill.themis.ui.model.BackupStatusUi
 import codes.godwill.themis.ui.model.InsightUiMapper
+import codes.godwill.themis.ui.model.BalancesUiMapper
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.ui.screens.SettingsActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -80,11 +83,11 @@ class ThemisViewModel(
     private val data = combine(
         combine(repository.ledger(), repository.edits(), repository.unknownMessages()) { l, e, u -> Triple(l, e, u) },
         combine(repository.templates(), repository.messageStamps()) { t, m -> t to m },
-        repository.scanStatus(),
+        combine(repository.scanStatus(), repository.balanceAnchors()) { s, a -> s to a },
         repository.ownIdentityAsked,
         repository.ownIdentity,
-    ) { (ledger, edits, unknown), (templates, stamps), status, asked, identity ->
-        AppData(ledger, edits, unknown, templates, status, asked, identity, stamps = stamps)
+    ) { (ledger, edits, unknown), (templates, stamps), (status, anchors), asked, identity ->
+        AppData(ledger, edits, unknown, templates, status, asked, identity, stamps = stamps, anchors = anchors)
     }
 
     /** Quiet hours and the weekly summary, where notifications are wired. */
@@ -235,6 +238,10 @@ class ThemisViewModel(
         },
         onDismissMessage = { ui.update { it.copy(messagePreview = null) } },
         onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false) } },
+        onSetBalance = { account, amount ->
+            val provider = BalancesUiMapper.providerOf(account)
+            if (provider in BALANCE_ACCOUNTS) launch { repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency)) }
+        },
         settings = SettingsActions(
             onAllowNotifications = onAllowNotifications,
             onQuietHours = { q ->

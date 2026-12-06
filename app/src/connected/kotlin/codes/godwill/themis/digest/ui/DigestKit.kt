@@ -1,11 +1,9 @@
 package codes.godwill.themis.digest.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -49,7 +45,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -67,9 +62,10 @@ import codes.godwill.themis.ui.theme.themisSpec
 import kotlinx.coroutines.delay
 
 /*
- * The digest's own small kit: the skin-aware surfaces, the kicker label, the notice, the settings
- * group and a few glyphs the shared set does not have yet. Private to the digest screens; each is
- * a candidate for ui/components once the shared design system takes it in (listed in the build log).
+ * The digest's own small kit: the masthead, the kicker label, the glyph disc, the notice and a few
+ * glyphs the shared set does not have yet. Private to the digest screens; each is a candidate for
+ * ui/components once the shared design system takes it in (listed in the build log). Cards are the
+ * shared ThemisCard, settings rows the shared SettingsRow and dividers RowDivider.
  */
 
 /** Glyphs for the digest, drawn like ThemisIcons: 24 dp, 2 dp rounded strokes. */
@@ -166,41 +162,6 @@ internal object DigestIcons {
 }
 
 /**
- * How each skin dresses an ordinary card, so the skins differ across the whole page and not only
- * in the hero: Ink is white paper with a hairline rule, Noir is smoked glass with a lit top edge,
- * Bold is a plump tonal pebble with no outline.
- */
-internal data class CardDress(val color: Color, val border: BorderStroke?, val shape: Shape, val sheen: Boolean)
-
-@Composable
-internal fun cardDress(): CardDress {
-    val t = Themis.tokens
-    val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(t.shapes.card)
-    return when (t.skin) {
-        Skin.INK -> CardDress(if (t.dark) c.surfaceContainer else c.surfaceContainerLowest, BorderStroke(1.dp, c.outlineVariant), shape, sheen = false)
-        Skin.NOIR -> CardDress(c.surfaceContainer, BorderStroke(1.dp, if (t.dark) Color.White.copy(alpha = 0.09f) else c.outlineVariant), shape, sheen = t.dark)
-        Skin.BOLD -> CardDress(c.surfaceContainerHigh, null, shape, sheen = false)
-    }
-}
-
-/** A card in the skin's dress. */
-@Composable
-internal fun SkinCard(modifier: Modifier = Modifier, padding: Dp = Spacing.x2, content: @Composable ColumnScope.() -> Unit) {
-    val d = cardDress()
-    Surface(shape = d.shape, color = d.color, border = d.border, modifier = modifier.fillMaxWidth()) {
-        Box {
-            if (d.sheen) {
-                Canvas(Modifier.matchParentSize()) {
-                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.Transparent), endY = size.height * 0.4f))
-                }
-            }
-            Column(Modifier.padding(padding), content = content)
-        }
-    }
-}
-
-/**
  * The masthead surface: the skin's hero colours (paper on Ink, glass on Noir, the brand red on
  * Bold) with the soft glow in the top corner, as on the month's hero card.
  */
@@ -262,30 +223,6 @@ internal fun GlyphDisc(icon: ImageVector, container: Color, tint: Color, size: D
     Box(Modifier.size(size).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.5f))
     }
-}
-
-/** A tappable settings row inside a [SkinCard] group: glyph, title, one line of state, chevron. */
-@Composable
-internal fun GroupRow(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.x2, vertical = Spacing.x1_5),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GlyphDisc(icon, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        Spacer(Modifier.width(Spacing.x2))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(Spacing.x1))
-        Icon(ThemisIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A hairline between rows of a group, inset to the text. */
-@Composable
-internal fun GroupDivider(inset: Dp = 72.dp) {
-    HorizontalDivider(Modifier.padding(start = inset), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
 /** How a notice reads: a plain note, or something that went wrong (amber, with the triangle). */

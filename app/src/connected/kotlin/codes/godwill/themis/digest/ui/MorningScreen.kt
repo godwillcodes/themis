@@ -1,5 +1,8 @@
 package codes.godwill.themis.digest.ui
 
+import codes.godwill.themis.ui.screens.parts.RowDivider
+import androidx.compose.foundation.layout.PaddingValues
+import codes.godwill.themis.ui.components.ThemisCard
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -86,11 +89,11 @@ internal fun MorningPage(state: DigestUiState, controller: DigestController, onB
                 Spacer(Modifier.height(Spacing.x2))
             }
             val c = state.morning
-            SkinCard(padding = 0.dp) {
+            ThemisCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
                 MorningSwitch(R.string.morning_daily_title, R.string.morning_daily_body, c.daily, enabled = state.keySaved) { on -> change(controller, c, c.copy(daily = on)) }
-                GroupDivider(inset = Spacing.x2)
+                RowDivider(inset = Spacing.x2)
                 MorningSwitch(R.string.morning_weekly_title, R.string.morning_weekly_body, c.weekly, enabled = state.keySaved) { on -> change(controller, c, c.copy(weekly = on)) }
-                GroupDivider(inset = Spacing.x2)
+                RowDivider(inset = Spacing.x2)
                 MorningSwitch(R.string.morning_monthly_title, R.string.morning_monthly_body, c.monthly, enabled = state.keySaved) { on -> change(controller, c, c.copy(monthly = on)) }
             }
             Spacer(Modifier.height(Spacing.x1_5))

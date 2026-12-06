@@ -117,6 +117,32 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `version 3 migrates to 4 with the owner's balances table, and every label and own category is kept`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 3).use { db ->
+            insertMessage(db)
+            db.execSQL("INSERT INTO edit_category (tx_key, category, made_at_ms) VALUES ('msg:x', 'food.groceries', 1)")
+            db.execSQL("INSERT INTO own_category (category_id, name, made_at_ms) VALUES ('own_aaaaaaaaaa', 'Synthetic', 4)")
+        }
+        helper.runMigrationsAndValidate(name, 4, true, ThemisDatabase.MIGRATION_3_4).use { db ->
+            db.query("SELECT COUNT(*) FROM balance_anchor").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("INSERT INTO balance_anchor (account, amount_minor, currency, at_ms) VALUES ('ABSA', -120000, 'KES', 5)")
+            for (table in listOf("messages", "edit_category", "own_category")) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0), table) }
+            }
+        }
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            assertEquals(listOf("msg:x" to "food.groceries"), runBlocking { db.edits().allCategories() }.map { it.txKey to it.category })
+            assertEquals(listOf("own_aaaaaaaaaa"), runBlocking { db.memory().allOwnCategories() }.map { it.categoryId })
+            val anchors = runBlocking { db.edits().allBalanceAnchors() }
+            assertEquals(listOf(Triple("ABSA", -120000L, 5L)), anchors.map { Triple(it.account, it.amountMinor, it.atMs) })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun insertMessage(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             "INSERT INTO messages (message_key, sender, received_at_ms, sent_at_ms, first_seen_at_ms, parser_version, outcome, " +

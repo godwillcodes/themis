@@ -42,6 +42,26 @@ enum class MonthCheck {
     UNKNOWN,
 }
 
+/** One line of an account's month on its card, and which way it moves the balance. */
+enum class MonthLineKind(val sign: Int) {
+    /** Money in from anyone but the owner's own accounts. */
+    IN(+1),
+
+    /** Moved in from another of the owner's accounts. */
+    MOVED_IN(+1),
+
+    /** Money out to anyone but the owner's own accounts. */
+    OUT(-1),
+
+    /** Moved out to another of the owner's accounts. */
+    MOVED_OUT(-1),
+    FEES(-1),
+}
+
+data class MonthLine(val kind: MonthLineKind, val amount: UiMoney) {
+    override fun toString(): String = "MonthLine($kind, hidden)"
+}
+
 /** One account over the month on screen. Every figure is the engine's, through [codes.godwill.themis.core.balances.Balances]. */
 data class AccountMonthUi(
     val opening: UiMoney? = null,
@@ -61,6 +81,29 @@ data class AccountMonthUi(
     /** For [MonthCheck.GAP]: closing minus what the texts add up to. Negative: money left with no text. */
     val gap: UiMoney? = null,
 ) {
+    /**
+     * The lines the card shows between the opening and the closing balance, in order. In and Out
+     * always show; moves between the owner's own accounts and fees only when not zero. They split
+     * the engine's totals exactly ([moneyIn] = In + Moved in, [moneyOut] = Out + Moved out), so
+     * opening + the lines = closing whenever [check] is [MonthCheck.ADDS_UP]: a reader can do the sum.
+     */
+    val lines: List<MonthLine>
+        get() = buildList {
+            add(MonthLine(MonthLineKind.IN, UiMoney(Math.subtractExact(moneyIn.minor, transfersIn.minor), moneyIn.currency)))
+            if (transfersIn.minor != 0L) add(MonthLine(MonthLineKind.MOVED_IN, transfersIn))
+            add(MonthLine(MonthLineKind.OUT, UiMoney(Math.subtractExact(moneyOut.minor, transfersOut.minor), moneyOut.currency)))
+            if (transfersOut.minor != 0L) add(MonthLine(MonthLineKind.MOVED_OUT, transfersOut))
+            if (fees.minor != 0L) add(MonthLine(MonthLineKind.FEES, fees))
+        }
+
+    /** The opening balance plus every line, in minor units; null when the opening is not known or a currency differs. */
+    val linesEnd: UiMoney?
+        get() {
+            val start = opening ?: return null
+            if (lines.any { it.amount.currency != start.currency }) return null
+            return UiMoney(lines.fold(start.minor) { sum, l -> Math.addExact(sum, l.kind.sign * l.amount.minor) }, start.currency)
+        }
+
     override fun toString(): String = "AccountMonthUi($check)"
 }
 
@@ -125,7 +168,10 @@ data class BalancesUi(
     }
 }
 
-/** Maps the core's balance overview to the cards. Pure; no arithmetic here except unit changes. */
+/**
+ * Maps the core's balance overview to the cards. Pure; no arithmetic here except unit changes (the
+ * card's lines split the core's totals into the parts it reports, in [AccountMonthUi.lines]).
+ */
 object BalancesUiMapper {
 
     fun map(overview: BalanceOverview, nowMs: Long): BalancesUi {
