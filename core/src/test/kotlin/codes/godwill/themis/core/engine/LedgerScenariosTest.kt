@@ -783,7 +783,9 @@ class LedgerScenariosTest {
         assertEquals(1, ledgerOf(d, inside).transfers.size)
 
         val outside = receipt("am-out", "TEST0000053", kes(3_000), kes(3_000), at(0, 11), name = "JANE EXAMPLE")
-        val ledger = ledgerOf(d, outside)
+        // Changed in wave 2 (balances): a confirmed pair may pair late, up to the late window. This
+        // scenario is about the near window alone, so the late window is switched off.
+        val ledger = ledgerOf(d, outside, settings = EngineSettings(lateMatchWindowMs = 0))
         // Decision D1: money from the owner's own identity that pairs with nothing is a one-sided
         // transfer, never income. So the receipt outside the window is a TRANSFER with no out side,
         // raised for review; the debit is still spending and no two-sided transfer is formed.
@@ -802,7 +804,8 @@ class LedgerScenariosTest {
         // one-sided transfer (out = null) rather than none at all. The rule under test is unchanged.
         assertEquals(
             listOf(Transfer(out = null, into = ofAm("TEST0000054"), matchedBy = MatchBasis.OWN_IDENTITY)),
-            ledgerOf(d, r, settings = EngineSettings(matchWindowMs = 2 * 60_000L)).transfers,
+            // Changed in wave 2 (balances): the late window is off, so only the near window is under test.
+            ledgerOf(d, r, settings = EngineSettings(matchWindowMs = 2 * 60_000L, lateMatchWindowMs = 0)).transfers,
         )
         assertEquals(1, ledgerOf(d, r, settings = EngineSettings(matchWindowMs = 6 * 60_000L)).transfers.size)
     }
@@ -922,9 +925,14 @@ class LedgerScenariosTest {
         val c = absaCredit("ab-c", kes(4_000), ms(at(0, 2)))
         val ledger = ledgerOf(p, c)
         assertEquals(emptyList(), ledger.transfers)
-        assertEquals(Treatment.PROBABLE_TRANSFER, ledger.of(p).treatment)
-        assertEquals(Treatment.PROBABLE_TRANSFER, ledger.of(c).treatment)
-        assertEquals(setOf(ofAm("TEST0000061"), ofMsg(c)), ledger.reviewEntries(ReviewReason.UNCONFIRMED_TRANSFER))
+        // Changed in wave 2 (balances): with the owner's Absa ending known, a printed account that does
+        // not end in it is someone else's account at the bank, so the pair is not even probable: the
+        // payment is spending and the credit is income. With no ending known it is still probable.
+        assertEquals(Treatment.SPENDING, ledger.of(p).treatment)
+        assertEquals(Treatment.INCOME, ledger.of(c).treatment)
+        val unknownEnding = engine.build(listOf(p, c), own.copy(absaEnding = null), defaults)
+        assertEquals(Treatment.PROBABLE_TRANSFER, unknownEnding.of(p).treatment)
+        assertEquals(Treatment.PROBABLE_TRANSFER, unknownEnding.of(c).treatment)
     }
 
     @Test

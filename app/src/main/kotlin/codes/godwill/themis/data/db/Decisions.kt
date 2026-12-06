@@ -22,9 +22,9 @@ suspend fun EditDao.ownerDecisions(): OwnerDecisions =
  *    are never paired.
  *  - A refund link answers for its (refund, debit) pair. A refund keeps at most one confirmed
  *    debit, the latest confirmed.
- *  - A transfer mark of true makes the entry a one-sided transfer. False or null asks nothing of
- *    the engine (it has no "never a transfer" input for a single entry); the review queue uses
- *    false to put the item aside.
+ *  - A transfer mark of true makes the entry a one-sided transfer. False says it is not a
+ *    transfer at all ([OwnerDecisions.notTransfers]): the engine never makes it one on its own,
+ *    so it counts as the spending or income it is. Null withdraws the answer.
  *  - A gap reason, when not null, is the gap's reason code.
  *
  * A row whose key is not a stored transaction key is skipped rather than failing the rebuild.
@@ -75,6 +75,7 @@ fun ownerDecisions(
     val marked = LinkedHashMap<String, Boolean?>()
     for (row in marks) marked[row.txKey] = row.isTransfer
     val markedTransfers = marked.filterValues { it == true }.keys.mapNotNull(::key).toSet()
+    val notTransfers = marked.filterValues { it == false }.keys.mapNotNull(::key).toSet()
 
     val reasons = LinkedHashMap<String, String?>()
     for (row in gapReasons) reasons[row.gapId] = row.reasonCode?.trim()?.takeIf { it.isNotEmpty() }
@@ -87,5 +88,6 @@ fun ownerDecisions(
         rejectedRefundLinks = rejectedRefunds,
         markedTransfers = markedTransfers,
         gapReasons = gapReasonMap,
+        notTransfers = notTransfers,
     )
 }

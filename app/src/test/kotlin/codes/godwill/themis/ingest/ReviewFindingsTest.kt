@@ -219,15 +219,21 @@ class ReviewFindingsTest {
     }
 
     @Test
-    fun `saying a one-sided transfer is not a transfer puts its review item aside`() {
+    fun `saying a one-sided transfer is not a transfer takes it out of review and counts it`() {
         runBlocking { h.repository.setOwnIdentity(OwnIdentity(airtelNumber = "0700000001")) }
         h.provider.add("AirtelMoney", airtelSend(1, 100, 900), t0, t0) // to the owner's own number
         scan()
-        fun item() = runBlocking { h.repository.reviewItems().first() }.filterIsInstance<ReviewEntry.Ledger>()
-            .single { it.item.reason == ReviewReason.ONE_SIDED_TRANSFER }
-        assertFalse(item().resolvedByOwner)
-        runBlocking { h.repository.markAsTransfer(item().item.entries.single(), false) }
-        assertTrue(item().resolvedByOwner)
+        fun items() = runBlocking { h.repository.reviewItems().first() }.filterIsInstance<ReviewEntry.Ledger>()
+            .filter { it.item.reason == ReviewReason.ONE_SIDED_TRANSFER }
+        val item = items().single()
+        assertFalse(item.resolvedByOwner)
+        val key = item.item.entries.single()
+        runBlocking { h.repository.markAsTransfer(key, false) }
+        // Changed in wave 2 (balances): "not a transfer" now reaches the engine, so the entry is the
+        // spending it is and the engine raises no item for it.
+        assertTrue(items().isEmpty())
+        val entry = runBlocking { h.database.ledger().load() }.entries.single { it.key == key }
+        assertEquals(codes.godwill.themis.core.engine.Treatment.SPENDING, entry.treatment)
     }
 
     @Test

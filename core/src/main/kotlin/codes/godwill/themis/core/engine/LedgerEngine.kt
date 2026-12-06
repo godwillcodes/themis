@@ -523,18 +523,51 @@ private class Run(
 
     private fun open(d: Draft) = d.treatment == null && d.status != EventStatus.PENDING
 
+    /** Entries the owner said are not a transfer; filled by [applyOwnerTransfers]. */
+    private val notTransfer = HashSet<Draft>()
+
+    /** Open, and the owner has not ruled out a transfer: the engine may pair it on its own. */
+    private fun auto(d: Draft) = open(d) && d !in notTransfer
+
+    /** Whole words of a printed sender that name the owner's bank. The owner banks with Absa only. */
+    private val ownBankWords = setOf("ABSA")
+
+    /** An Airtel Money receipt whose printed sender is the owner's bank: a top-up from their own account. */
+    private fun isOwnBankSender(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.RECEIPT &&
+        d.counterpartyName?.let { n -> words(n).any { it in ownBankWords } } == true
+
+    /**
+     * A receipt that prints a sender's phone number that is not the owner's, when the owner's number
+     * is known: money from another phone, so never the other side of a bank debit of the owner's.
+     */
+    private fun fromAnotherPhone(d: Draft): Boolean {
+        val mine = digits(own.airtelNumber)
+        val theirs = digits(d.counterpartyNumber)
+        return mine.length >= 9 && theirs.length >= 9 && mine.takeLast(9) != theirs.takeLast(9)
+    }
+
+    /**
+     * A payment to the bank's paybill whose account is printed and is not the owner's, when the
+     * owner's Absa ending is known: money to someone else's Absa account, never a transfer.
+     */
+    private fun paysSomeoneElsesAccount(d: Draft): Boolean {
+        val ending = digits(own.absaEnding)
+        val ref = digits(d.accountReference)
+        return ending.length >= 3 && ref.isNotEmpty() && !ref.endsWith(ending)
+    }
+
     /** An Absa debit that may be the outgoing side of a transfer to Airtel Money. */
-    private fun absaOut(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_DEBIT && open(d) &&
+    private fun absaOut(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_DEBIT && auto(d) &&
         (d.counterpartyName == null || isOwnSender(d))
 
-    private fun airtelIn(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.RECEIPT && open(d)
+    private fun airtelIn(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.RECEIPT && auto(d)
 
     /** An Absa credit that may be the incoming side; like [absaOut], evidence naming someone else rules it out. */
-    private fun absaIn(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_CREDIT && open(d) &&
+    private fun absaIn(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_CREDIT && auto(d) &&
         (d.counterpartyName == null || isOwnSender(d))
 
     private fun airtelPaybill(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.PAYMENT &&
-        d.accountReference != null && open(d)
+        d.accountReference != null && auto(d)
 
     /**
      * Money leaving for an account of the owner's at a bank or wallet the app does not read: an
@@ -543,11 +576,13 @@ private class Run(
      * name configured as an own identity would otherwise turn every bill paid to that bank into
      * a transfer.
      */
-    private fun ownOutflow(d: Draft) = open(d) && isOwnSender(d) &&
+    private fun ownOutflow(d: Draft) = auto(d) && isOwnSender(d) &&
         ((d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_DEBIT) ||
             (d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.SEND_TO_PERSON))
 
-    private class Edge(val out: Draft, val into: Draft, val basis: MatchBasis?)
+    private class Edge(val out: Draft, val into: Draft, val basis: MatchBasis?) {
+        fun copy(basis: MatchBasis?) = Edge(out, into, basis)
+    }
 
     private val draftByKey: Map<TransactionKey, Draft> by lazy { drafts.associateBy { it.key } }
 
@@ -569,6 +604,10 @@ private class Run(
 
     /** The owner's confirmed pairs and marked transfers come before anything the engine would guess. */
     private fun applyOwnerTransfers() {
+        for (k in decisions.notTransfers.sortedBy { it.value }) {
+            val d = draftByKey[k]
+            if (d == null || !transferCapable(d)) stale += StaleDecision(DecisionKind.NOT_TRANSFER, listOf(k)) else notTransfer += d
+        }
         for ((a, b) in decisions.confirmedTransfers.sortedWith(compareBy({ it.first.value }, { it.second.value }))) {
             val x = draftByKey[a]
             val y = draftByKey[b]
@@ -597,6 +636,33 @@ private class Run(
         }
     }
 
+    /**
+     * Entries whose printed balance moved by exactly their own movement (amount, and fee where
+     * printed) from the printed balance of the entry just before them on the same account. Worked
+     * out once, before pairing, in the same order the balance ledger uses.
+     */
+    private val balanceChecked: Set<Draft> by lazy {
+        val out = HashSet<Draft>()
+        val airtel = orderAirtel(drafts.filter { it.account == Provider.AIRTEL_MONEY })
+        val others = drafts.filter { it.account != Provider.AIRTEL_MONEY }.groupBy { it.account }.values
+            .map { l -> l.sortedWith(compareBy({ it.time }, { it.key.value })) }
+        for (list in listOf(airtel) + others) {
+            var previous: Draft? = null
+            for (d in list) {
+                val before = previous?.balanceAfter
+                val after = d.balanceAfter
+                val delta = d.delta()
+                if (before != null && after != null && before.currency == after.currency && delta.currency == after.currency &&
+                    before + delta == after
+                ) {
+                    out += d
+                }
+                previous = d
+            }
+        }
+        out
+    }
+
     private fun pairTransfers() {
         applyOwnerTransfers()
         val sorted = drafts.sortedWith(BY_TIME)
@@ -604,92 +670,160 @@ private class Run(
         val probable = mutableListOf<Edge>()
         val w = settings.matchWindowMs
 
-        fun pairUnique(edges: List<Edge>) {
+        fun link(edge: Edge, basis: MatchBasis) {
+            transfers += Link(edge.out, edge.into, basis)
+            edge.out.treatment = Treatment.TRANSFER
+            edge.into.treatment = Treatment.TRANSFER
+            resolved += edge.out
+            resolved += edge.into
+        }
+
+        /** Connected groups of [edges], each as its entries and its edges, in time order of their first entry. */
+        fun components(edges: List<Edge>): List<Pair<Set<Draft>, List<Edge>>> {
+            val adjacency = HashMap<Draft, MutableList<Edge>>()
+            for (edge in edges) {
+                adjacency.getOrPut(edge.out) { mutableListOf() } += edge
+                adjacency.getOrPut(edge.into) { mutableListOf() } += edge
+            }
+            val seen = HashSet<Draft>()
+            val out = mutableListOf<Pair<Set<Draft>, List<Edge>>>()
+            for (start in sorted) {
+                if (start in seen || start !in adjacency) continue
+                val component = linkedSetOf(start)
+                val queue = ArrayDeque(listOf(start))
+                val componentEdges = LinkedHashSet<Edge>()
+                while (queue.isNotEmpty()) {
+                    val node = queue.removeFirst()
+                    for (edge in adjacency.getValue(node)) {
+                        componentEdges += edge
+                        for (other in listOf(edge.out, edge.into)) if (component.add(other)) queue += other
+                    }
+                }
+                seen += component
+                out += component to componentEdges.toList()
+            }
+            return out
+        }
+
+        /**
+         * Pairs what the evidence settles and leaves the rest as probable:
+         *  1. a confirmed edge whose two entries have no other edge pairs on its own;
+         *  2. a group joined only by confirmed edges, with as many money-out entries as money-in
+         *     ones, all of one amount, pairs in time order (the k-th out with the k-th in) when every
+         *     such pair is itself an edge. Which of two same-amount top-ups pairs with which changes
+         *     no figure; that both are transfers is what the evidence says.
+         * Anything else stays a candidate for review.
+         */
+        fun settle(edges: List<Edge>) {
             val live = edges.filter { it.out !in resolved && it.into !in resolved }
             val degree = HashMap<Draft, Int>()
             live.forEach { degree.merge(it.out, 1, Int::plus); degree.merge(it.into, 1, Int::plus) }
             for (edge in live) {
-                if (degree[edge.out] == 1 && degree[edge.into] == 1) {
-                    transfers += Link(edge.out, edge.into, edge.basis!!)
-                    edge.out.treatment = Treatment.TRANSFER
-                    edge.into.treatment = Treatment.TRANSFER
-                    resolved += edge.out
-                    resolved += edge.into
-                }
+                val basis = edge.basis ?: continue
+                if (degree[edge.out] == 1 && degree[edge.into] == 1) link(edge, basis)
             }
-            probable += live.filter { it.out !in resolved && it.into !in resolved }
+            val rest = live.filter { it.out !in resolved && it.into !in resolved }
+            for ((nodes, group) in components(rest)) {
+                if (group.any { it.basis == null }) continue
+                val outs = nodes.filter { !it.inflow }.sortedWith(BY_TIME)
+                val ins = nodes.filter { it.inflow }.sortedWith(BY_TIME)
+                if (outs.size != ins.size || nodes.map { it.amount }.toSet().size != 1) continue
+                val zipped = outs.indices.map { k -> group.firstOrNull { it.out === outs[k] && it.into === ins[k] } }
+                if (zipped.any { it == null }) continue
+                zipped.forEach { link(it!!, it.basis!!) }
+            }
+            probable += rest.filter { it.out !in resolved && it.into !in resolved }
         }
 
         // Step 2: a reference printed on both sides links them on that alone.
         val insById = HashMap<String, MutableList<Draft>>()
         for (d in sorted) {
-            if (open(d) && d.inflow && d.ids.isNotEmpty() && transferCapable(d)) d.ids.forEach { insById.getOrPut(it) { mutableListOf() } += d }
+            if (auto(d) && d.inflow && d.ids.isNotEmpty() && transferCapable(d)) d.ids.forEach { insById.getOrPut(it) { mutableListOf() } += d }
         }
-        val referenceEdges = sorted.filter { open(it) && !it.inflow && it.ids.isNotEmpty() && transferCapable(it) }.flatMap { o ->
+        val referenceEdges = sorted.filter { auto(it) && !it.inflow && it.ids.isNotEmpty() && transferCapable(it) }.flatMap { o ->
             o.ids.flatMap { insById[it].orEmpty() }.distinct().sortedWith(BY_TIME)
                 .filter { i -> i.account != o.account && !rejected(o, i) }
                 .map { Edge(o, it, MatchBasis.REFERENCE) }
         }
-        pairUnique(referenceEdges)
+        settle(referenceEdges)
         val referenced = HashSet<Draft>()
         referenceEdges.forEach { referenced += it.out; referenced += it.into }
 
-        // Step 4: identity and paybill confirmations, same amount inside the window. The mirror
-        // direction only considers payments to the owner's bank: a till or a stranger's paybill
-        // that happens to match an Absa credit is ordinary spending.
-        val airtelIns = TimeIndex(sorted.filter { airtelIn(it) && it !in referenced }) { it.amount }
-        val forward = sorted.filter { absaOut(it) && it !in referenced }.flatMap { o ->
-            airtelIns.window(o.amount, o.time - w, o.time + w).filter { !rejected(o, it) }.map { i ->
-                Edge(o, i, if (isOwnSender(i)) MatchBasis.OWN_IDENTITY else null)
-            }
+        // Step 4: identity, bank-name and paybill confirmations, same amount inside the window. The
+        // mirror direction only considers payments to the owner's bank: a till or a stranger's paybill
+        // that happens to match an Absa credit is ordinary spending, and so is a payment to someone
+        // else's account at the owner's bank.
+        fun forwardBasis(i: Draft): MatchBasis? = when {
+            isOwnSender(i) -> MatchBasis.OWN_IDENTITY
+            isOwnBankSender(i) -> MatchBasis.OWN_BANK_SENDER
+            else -> null
         }
-        val absaIns = TimeIndex(sorted.filter { absaIn(it) && it !in referenced }) { it.amount }
-        val mirror = sorted.filter { airtelPaybill(it) && paysOwnBank(it) && it !in referenced }.flatMap { o ->
-            absaIns.window(o.amount, o.time - w, o.time + w).filter { !rejected(o, it) }.map { i ->
-                Edge(o, i, if (isOwnAbsaPaybill(o)) MatchBasis.PAYBILL_ACCOUNT else null)
-            }
-        }
-        val all = forward + mirror
-        pairUnique(all.filter { it.basis != null })
-        probable += all.filter { it.basis == null && it.out !in resolved && it.into !in resolved }
+        val forwardOuts = sorted.filter { absaOut(it) && it !in referenced }
+        // The bank's name outranks a printed number: a receipt from the bank is the bank's, whatever number it shows.
+        val forwardIns = sorted.filter { airtelIn(it) && it !in referenced && (isOwnBankSender(it) || !fromAnotherPhone(it)) }
+        val mirrorOuts = sorted.filter { airtelPaybill(it) && paysOwnBank(it) && !paysSomeoneElsesAccount(it) && it !in referenced }
+        val mirrorIns = sorted.filter { absaIn(it) && it !in referenced }
 
-        // Whatever could pair but did not is a probable transfer, grouped into connected candidates.
-        val remaining = probable.filter { it.out !in resolved && it.into !in resolved }.distinct()
-        val adjacency = HashMap<Draft, MutableList<Edge>>()
-        for (edge in remaining) {
-            adjacency.getOrPut(edge.out) { mutableListOf() } += edge
-            adjacency.getOrPut(edge.into) { mutableListOf() } += edge
-        }
-        val seen = HashSet<Draft>()
-        for (start in sorted) {
-            if (start in seen || start !in adjacency) continue
-            val component = linkedSetOf(start)
-            val queue = ArrayDeque(listOf(start))
-            val componentEdges = HashSet<Edge>()
-            while (queue.isNotEmpty()) {
-                val node = queue.removeFirst()
-                for (edge in adjacency.getValue(node)) {
-                    componentEdges += edge
-                    for (other in listOf(edge.out, edge.into)) if (component.add(other)) queue += other
+        fun edgesWithin(window: Long, outs: List<Draft>, ins: List<Draft>): List<Edge> {
+            val forwardIndex = TimeIndex(ins.filter { it.account == Provider.AIRTEL_MONEY }) { it.amount }
+            val mirrorIndex = TimeIndex(ins.filter { it.account == Provider.ABSA }) { it.amount }
+            return outs.flatMap { o ->
+                if (o.account == Provider.ABSA) {
+                    forwardIndex.window(o.amount, o.time - window, o.time + window).filter { !rejected(o, it) }.map { i -> Edge(o, i, forwardBasis(i)) }
+                } else {
+                    mirrorIndex.window(o.amount, o.time - window, o.time + window).filter { !rejected(o, it) }.map { i ->
+                        Edge(o, i, if (isOwnAbsaPaybill(o)) MatchBasis.PAYBILL_ACCOUNT else null)
+                    }
                 }
             }
-            seen += component
-            component.forEach { it.treatment = Treatment.PROBABLE_TRANSFER }
-            val reason = if (component.size == 2 && componentEdges.all { it.basis == null }) {
+        }
+        val near = edgesWithin(w, forwardOuts + mirrorOuts, forwardIns + mirrorIns)
+        settle(near)
+
+        // A late alert: an entry that nothing could pair with inside the window may pair farther
+        // away, up to the late window. The owner's own name or account still confirms there. The
+        // bank's name alone does not: the bank is the sender of every Absa-to-Airtel payment, so a
+        // late pair on it goes to review, unless both sides print a balance that moved by exactly
+        // the amount (no message missing in between on either side). A stranger never pairs late.
+        val touched = HashSet<Draft>()
+        (referenceEdges + near).forEach { touched += it.out; touched += it.into }
+        fun late(d: Draft) = d !in touched && d !in resolved
+        val far = edgesWithin(
+            settings.lateMatchWindowMs,
+            (forwardOuts + mirrorOuts).filter(::late),
+            (forwardIns + mirrorIns).filter(::late),
+        ).mapNotNull { e ->
+            when (e.basis) {
+                null -> null
+                MatchBasis.OWN_BANK_SENDER ->
+                    if (e.out in balanceChecked && e.into in balanceChecked) e.copy(basis = MatchBasis.BALANCES) else e.copy(basis = null)
+                else -> e
+            }
+        }
+        settle(far)
+
+        // Whatever could pair but did not is a probable transfer, grouped into connected candidates.
+        // Balances that add up never confirm a pair on their own: they show no message is missing,
+        // not whose money it was.
+        val remaining = probable.filter { it.out !in resolved && it.into !in resolved }.distinct()
+        for ((nodes, group) in components(remaining)) {
+            nodes.forEach { it.treatment = Treatment.PROBABLE_TRANSFER }
+            val reason = if (nodes.size == 2 && group.all { it.basis == null }) {
                 ReviewReason.UNCONFIRMED_TRANSFER
             } else {
                 ReviewReason.AMBIGUOUS_TRANSFER
             }
-            review += ReviewItem(reason, component.sortedWith(BY_TIME).map { it.key })
+            review += ReviewItem(reason, nodes.sortedWith(BY_TIME).map { it.key })
         }
 
-        // Money from or to the owner's own identity with nothing to pair against is a one-sided
-        // transfer: never income or spending, recorded with its other side missing, and raised for
-        // review so the owner can find the missing alert or confirm the account is theirs.
+        // Money from or to the owner's own identity, or from the owner's bank, with nothing to pair
+        // against is a one-sided transfer: never income or spending, recorded with its other side
+        // missing, and raised for review so the owner can find the missing alert or say it is not theirs.
         for (d in sorted) {
-            if (!open(d)) continue
+            if (!auto(d)) continue
             val link = when {
                 airtelIn(d) && isOwnSender(d) -> Link(null, d, MatchBasis.OWN_IDENTITY)
+                airtelIn(d) && isOwnBankSender(d) -> Link(null, d, MatchBasis.OWN_BANK_SENDER)
                 absaIn(d) && isOwnSender(d) -> Link(null, d, MatchBasis.OWN_IDENTITY)
                 airtelPaybill(d) && isOwnAbsaPaybill(d) -> Link(d, null, MatchBasis.PAYBILL_ACCOUNT)
                 ownOutflow(d) -> Link(d, null, MatchBasis.OWN_IDENTITY)

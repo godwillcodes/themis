@@ -5,6 +5,12 @@ import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.NAIROBI
 import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
+import codes.godwill.themis.core.balances.BalanceAnchor
+import codes.godwill.themis.core.balances.BalanceConfidence
+import codes.godwill.themis.core.balances.Balances
+import codes.godwill.themis.core.balances.OpeningSource
+import codes.godwill.themis.core.balances.ReconciliationStatus
 import codes.godwill.themis.core.categories.CategoryId
 import codes.godwill.themis.core.categories.CategoryTree
 import codes.godwill.themis.core.categories.CounterpartyId
@@ -35,7 +41,9 @@ import java.util.Locale
  * and people alike, what it counts as, its category and group, the owner's labels and note, the
  * other side of a transfer, the payment a refund undoes, the balance the provider printed), the
  * period's totals and changes, category totals and shares, the biggest counterparties, recurring
- * payments, balance gaps and the latest printed balances.
+ * payments, balance gaps, the latest printed balances, and each account's balance over the period
+ * (opening, closing, change, money in and out, fees, how sure the figure is, and any gap), all
+ * worked out on the phone by [Balances].
  *
  * Never sent, from any field: phone numbers, account numbers and masked endings, transaction IDs
  * and references, links and e-mail addresses ([DigestText.scrub]), nor the fields that hold only
@@ -84,6 +92,8 @@ class DigestDetail(
     val notes: Map<TransactionKey, String> = emptyMap(),
     val labels: Map<TransactionKey, Set<String>> = emptyMap(),
     val categoryNames: DigestCategoryNames = DigestCategoryNames.BuiltIn,
+    /** Balances the owner gave for accounts whose messages print none (see [BalanceAnchor]). */
+    val anchors: List<BalanceAnchor> = emptyList(),
 ) {
     override fun toString(): String = "DigestDetail(hidden)"
 }
@@ -260,6 +270,7 @@ internal class PeriodBuilder(
             recurring?.let { json["recurring"] = it }
             gaps()?.let { json["balance_gaps"] = it }
             balances()?.let { json["latest_balances"] = it }
+            accountBalances()?.let { json["account_balances"] = it }
             entrySection(json)
         }
         return DigestPayload(JsonValue.Obj(json), b.fills, b.standIns, period.kind, scope, period)
@@ -446,6 +457,75 @@ internal class PeriodBuilder(
                 JsonValue.Obj(o)
             },
         )
+    }
+
+    /**
+     * Each account's balance over the period, as finished numbers: opening and closing (worked out by
+     * [Balances], never by the model), the change and any gap as a size with its direction in words,
+     * and how sure the current figure is. An account whose messages print no balance says so. Only
+     * accounts with entries; no account number or ending is ever part of it.
+     */
+    private fun accountBalances(): JsonValue? {
+        val month = java.time.YearMonth.from(period.from)
+        val items = BALANCE_ACCOUNTS.filter { a -> entries.any { it.account == a } }.mapIndexed { i, account ->
+            val ref = "a${i + 1}"
+            val s = Balances.span(ledger, account, period.fromMs, cut, asOfMs, detail.anchors)
+            val current = Balances.view(ledger, account, month, asOfMs, detail.anchors).current
+            val o = linkedMapOf<String, JsonValue>("ref" to Json.str(ref), "account" to Json.str(accountName(account)))
+            o["balance_now"] = Json.str(
+                when (current.confidence) {
+                    BalanceConfidence.PRINTED -> "printed by the latest message"
+                    BalanceConfidence.DERIVED -> "worked out from the last printed or given balance and the movements since"
+                    BalanceConfidence.STALE -> "known, but no message from this account for a week or more"
+                    BalanceConfidence.UNKNOWN -> "not known: this account's messages print no balance"
+                },
+            )
+            // A balance can be below zero (an overdrawn account): sent as its size with a flag, since
+            // placeholders carry sizes only.
+            fun balance(field: String, key: String, m: Money) {
+                fill(o, field, key, Money(Math.abs(m.minorUnits), m.currency))
+                if (m.minorUnits < 0) o["${field}_below_zero"] = JsonValue.Bool(true)
+            }
+            val opening = s.opening?.takeIf { it.currency == currency }
+            opening?.let { balance("opening", "$ref.opening", it) }
+            if (opening != null) {
+                o["opening_from"] = Json.str(
+                    if (s.openingSource == OpeningSource.CARRIED_FORWARD) "the balance just before the period" else "worked back from the first balance in the period",
+                )
+            }
+            s.closing?.takeIf { it.currency == currency }?.let {
+                balance("closing", "$ref.closing", it)
+                if (s.closingSoFar) o["closing_is_so_far"] = JsonValue.Bool(true)
+            }
+            s.netChange?.takeIf { it.currency == currency }?.let { c ->
+                o["change_direction"] = Json.str(if (c.minorUnits > 0) "up" else if (c.minorUnits < 0) "down" else "no change")
+                if (c.minorUnits != 0L) fill(o, "change", "$ref.change", Money(Math.abs(c.minorUnits), currency))
+            }
+            if (s.moneyIn.currency == currency) {
+                // Every movement on the account, transfers included, unlike the period's money in and out.
+                fill(o, "moved_in", "$ref.in", s.moneyIn)
+                fill(o, "moved_out", "$ref.out", s.moneyOut)
+                fill(o, "fees", "$ref.fees", s.fees)
+                if (s.transfersIn.minorUnits > 0) fill(o, "from_own_accounts", "$ref.transfers_in", s.transfersIn)
+                if (s.transfersOut.minorUnits > 0) fill(o, "to_own_accounts", "$ref.transfers_out", s.transfersOut)
+            }
+            val r = s.reconciliation
+            o["check"] = Json.str(
+                when (r.status) {
+                    ReconciliationStatus.MATCHES -> "opening plus movements equals the closing balance"
+                    ReconciliationStatus.MISSING_MESSAGES -> "does not add up: probably missing messages"
+                    ReconciliationStatus.NOT_CHECKED -> "no balance printed in the period to check against"
+                    ReconciliationStatus.OTHER_CURRENCY -> "a movement in another currency, so not checked"
+                    ReconciliationStatus.UNKNOWN -> "not checked: a balance is not known"
+                },
+            )
+            r.difference?.takeIf { r.status == ReconciliationStatus.MISSING_MESSAGES && it.currency == currency }?.let { d ->
+                o["gap_direction"] = Json.str(if (d.minorUnits < 0) "money left with no message to explain it" else "money arrived with no message to explain it")
+                fill(o, "gap", "$ref.gap", Money(Math.abs(d.minorUnits), currency))
+            }
+            JsonValue.Obj(o)
+        }
+        return if (items.isEmpty()) null else JsonValue.Arr(items)
     }
 
     /**

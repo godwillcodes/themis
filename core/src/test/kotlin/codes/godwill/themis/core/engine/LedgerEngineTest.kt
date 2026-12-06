@@ -674,7 +674,10 @@ class LedgerEngineTest {
         val rec = receipt("r1", 4000, "TEST0000004", 2, 4000, "SOMEONE", number = lookalike)
         val ledger = build(debit, rec)
         assertTrue(ledger.transfers.isEmpty())
-        assertEquals(Treatment.PROBABLE_TRANSFER, ledger.entry("r1").treatment)
+        // Changed in wave 2 (balances): a receipt printing another phone's number is money from that
+        // phone, never the other side of the owner's Absa debit, so it is income and not a candidate.
+        assertEquals(Treatment.INCOME, ledger.entry("r1").treatment)
+        assertEquals(Treatment.SPENDING, ledger.entry("d1").treatment)
     }
 
     @Test
