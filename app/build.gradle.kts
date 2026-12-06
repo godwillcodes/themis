@@ -277,13 +277,18 @@ tasks.matching { it.name.contains("UnitTest") && (it.name.startsWith("compile") 
 // those alone, `recordScreenshots` runs both.
 val screenshotPackage = "codes/godwill/themis/screenshots/**"
 val connectedScreenshotPackage = "codes/godwill/themis/screenshots/digest/**"
+// The AI chat exists only in the connected build, so its screenshots (codes.godwill.themis.screenshots.chat,
+// in src/testConnected) run on the connected debug build: `recordChatScreenshots` alone, `recordScreenshots` with the rest.
+val chatScreenshotPackage = "codes/godwill/themis/screenshots/chat/**"
 fun requested(task: String) = gradle.startParameter.taskNames.any { it == task || it.endsWith(":$task") }
 val recordingScreenshots = requested("recordScreenshots")
 val recordingDigestScreenshots = recordingScreenshots || requested("recordDigestScreenshots")
+val recordingChatScreenshots = recordingScreenshots || requested("recordChatScreenshots")
 tasks.withType<Test>().configureEach {
     val shots = when {
-        recordingScreenshots && name == "testOfflineDebugUnitTest" -> screenshotPackage
-        recordingDigestScreenshots && name == "testConnectedDebugUnitTest" -> connectedScreenshotPackage
+        recordingScreenshots && name == "testOfflineDebugUnitTest" -> listOf(screenshotPackage)
+        name == "testConnectedDebugUnitTest" && (recordingDigestScreenshots || recordingChatScreenshots) ->
+            listOfNotNull(connectedScreenshotPackage.takeIf { recordingDigestScreenshots }, chatScreenshotPackage.takeIf { recordingChatScreenshots })
         else -> null
     }
     if (shots != null) {
@@ -305,6 +310,11 @@ tasks.register("recordScreenshots") {
 tasks.register("recordDigestScreenshots") {
     group = "verification"
     description = "Renders the connected build's AI digest screens (made-up data) into app/build/outputs/roborazzi/digest."
+    dependsOn("testConnectedDebugUnitTest")
+}
+tasks.register("recordChatScreenshots") {
+    group = "verification"
+    description = "Renders the connected build's chat screenshots (made-up data) into app/build/outputs/roborazzi/chat."
     dependsOn("testConnectedDebugUnitTest")
 }
 

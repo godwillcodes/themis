@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The AI chat, connected build only. The Themis voice: fact first, warm, never corporate. Serious moments (consent, keys, cost, errors) plain and kind. -->
+<resources>
+    <string name="chat_title">Ask Themis</string>
+    <string name="chat_subtitle">%1$s · %2$s</string>
+    <string name="chat_setup_cd">Model %1$s, key %2$s. Change</string>
+    <string name="chat_no_key_short">No key yet</string>
+    <string name="chat_open_chats">Your chats</string>
+    <string name="chat_new">New chat</string>
+    <string name="chat_more">More options</string>
+
+    <!-- Empty conversation -->
+    <string name="chat_empty_title">Ask about your money</string>
+    <string name="chat_empty_body">Themis works out every figure on your phone. Claude just finds the words. Tap any figure to see the payments behind it.</string>
+    <string name="chat_starters_heading">Start with one of these</string>
+    <string name="chat_starter_top_category">What went on %1$s this month?</string>
+    <string name="chat_starter_why_pricier">Why was %1$s pricier than the month before?</string>
+    <string name="chat_starter_compare">How did %1$s compare with the month before?</string>
+    <string name="chat_starter_top_person">Who did I send the most to in %1$s?</string>
+    <string name="chat_starter_biggest_week">What were my biggest payments this week?</string>
+    <string name="chat_starter_recurring">What do I pay for every month?</string>
+    <string name="chat_starter_balance">How’s my %1$s balance looking?</string>
+    <string name="chat_starter_where">Where did my money go this month?</string>
+
+    <!-- Composer -->
+    <string name="chat_composer_hint">Ask about your money</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_composer_left">%1$d characters left</string>
+
+    <!-- The conversation -->
+    <string name="chat_you_asked">You asked: %1$s</string>
+    <string name="chat_answer_from">Themis</string>
+    <string name="chat_receipts_heading">Behind these figures</string>
+    <string name="chat_figure_cd">%1$s, %2$s. Shows the payments behind it.</string>
+    <string name="chat_untraced_chip">hidden</string>
+    <string name="chat_untraced_spoken">a figure Themis couldn’t check</string>
+    <plurals name="chat_untraced_note">
+        <item quantity="one">I hid %d figure I couldn’t match to your data.</item>
+        <item quantity="other">I hid %d figures I couldn’t match to your data.</item>
+    </plurals>
+    <plurals name="chat_checks">
+        <item quantity="one">%d check on your phone</item>
+        <item quantity="other">%d checks on your phone</item>
+    </plurals>
+    <string name="chat_cost_about">about %1$s</string>
+    <string name="chat_cost_tiny">under $0.0001</string>
+    <string name="chat_not_kept">This answer couldn’t be saved on your phone, so it won’t be here next time.</string>
+
+    <!-- Thinking -->
+    <string name="chat_thinking_title">Working it out on your phone</string>
+    <string name="chat_step_waiting">Asking Claude what to look up</string>
+    <string name="chat_step_overview">Checking what your history covers</string>
+    <string name="chat_step_totals">Adding up the totals</string>
+    <string name="chat_step_compare">Comparing the two spans</string>
+    <string name="chat_step_transactions">Finding the payments</string>
+    <string name="chat_step_recurring">Looking for repeat payments</string>
+    <string name="chat_step_balances">Reading your balances</string>
+    <string name="chat_step_writing">Writing it up</string>
+
+    <!-- The sheet of payments behind a figure -->
+    <plurals name="chat_sheet_payments">
+        <item quantity="one">%d payment</item>
+        <item quantity="other">%d payments</item>
+    </plurals>
+    <string name="chat_sheet_adds_up">Adds up to %1$s</string>
+    <string name="chat_sheet_changed">This list may not add up to the figure: some payments behind it have changed since, or it was too long to keep in full.</string>
+    <string name="chat_sheet_not_a_sum">Where this figure comes from</string>
+    <string name="chat_sheet_empty">This figure isn’t tied to particular payments.</string>
+    <string name="chat_sheet_no_name">No name on the message</string>
+    <string name="chat_sheet_open">Open</string>
+
+    <!-- Consent, shown once -->
+    <string name="chat_consent_title">Before your first question</string>
+    <string name="chat_consent_body">Here’s what happens each time you press Send.</string>
+    <string name="chat_consent_goes">What goes to Claude</string>
+    <string name="chat_consent_goes_question">Your question exactly as you type it, and the recent ones in this chat.</string>
+    <string name="chat_consent_goes_full">The figures and payments Claude asks your phone for: amounts, dates, names as printed, categories, and your notes and labels.</string>
+    <string name="chat_consent_goes_totals">Totals by category, account and month, rounded to ten shillings. No names and no single payments.</string>
+    <string name="chat_consent_stays">What never leaves your phone</string>
+    <string name="chat_consent_stays_ids">Phone numbers, account numbers, transaction codes and your messages’ text.</string>
+    <string name="chat_consent_stays_key">Your key goes only to Anthropic, to sign in. Themis never shows it.</string>
+    <string name="chat_consent_cost">About %1$s an answer with %2$s, billed to your Anthropic account. Nothing is sent until you press Send.</string>
+    <string name="chat_consent_agree">Send my question</string>
+    <string name="chat_consent_decline">Not now</string>
+
+    <!-- Model and key -->
+    <string name="chat_setup_title">Model and key</string>
+    <string name="chat_setup_model">Model</string>
+    <string name="chat_setup_key">Key</string>
+    <string name="chat_setup_model_cost">About %1$s an answer</string>
+    <string name="chat_setup_detail_full">Full detail. Change it in AI settings.</string>
+    <string name="chat_setup_detail_totals">Totals only. Change it in AI settings.</string>
+    <string name="chat_setup_manage">Manage keys</string>
+    <string name="chat_setup_shared">The same choice as your AI digest.</string>
+
+    <!-- No key -->
+    <string name="chat_no_key_title">Add a key to start chatting</string>
+    <string name="chat_no_key_body">The chat uses your own Anthropic key, the same one as the AI digest. It stays encrypted on this phone.</string>
+    <string name="chat_no_key_action">Add a key</string>
+
+    <!-- Your chats -->
+    <string name="chat_list_title">Your chats</string>
+    <string name="chat_list_empty">No chats yet. Your questions are kept here, on this phone only.</string>
+    <plurals name="chat_list_questions">
+        <item quantity="one">%d question</item>
+        <item quantity="other">%d questions</item>
+    </plurals>
+    <string name="chat_delete">Delete chat</string>
+    <string name="chat_delete_cd">Delete chat: %1$s</string>
+    <string name="chat_delete_all">Delete all chats</string>
+    <string name="chat_delete_all_title">Delete every chat?</string>
+    <string name="chat_delete_all_body">They’re kept only on this phone, so they’ll be gone for good. Your payments and labels stay as they are.</string>
+    <string name="chat_delete_all_confirm">Delete all</string>
+    <string name="chat_cancel">Cancel</string>
+    <string name="chat_close">Close</string>
+
+    <!-- Errors -->
+    <string name="chat_retry">Ask again</string>
+    <string name="chat_open_keys">Open AI settings</string>
+    <string name="chat_error_no_key_title">No key yet</string>
+    <string name="chat_error_no_key_body">Add your Anthropic key, then ask again. Nothing was sent.</string>
+    <string name="chat_error_key_unreadable_title">Your key can’t be read</string>
+    <string name="chat_error_key_unreadable_body">This phone can’t unlock the saved key any more. Add it again and you’re set. Nothing was sent.</string>
+    <string name="chat_error_key_busy_title">Your key is locked for a moment</string>
+    <string name="chat_error_key_busy_body">Unlock your phone and give it another go. Nothing was sent.</string>
+    <string name="chat_error_no_data_title">Your ledger didn’t load in time</string>
+    <string name="chat_error_no_data_body">Nothing was sent. Give it another go in a moment.</string>
+    <string name="chat_error_too_many_steps_title">That one took too many steps</string>
+    <string name="chat_error_too_many_steps_body">Try it in a smaller piece, like one month or one category.</string>
+    <string name="chat_error_key_rejected_title">Anthropic didn’t accept that key</string>
+    <string name="chat_error_key_rejected_body">Check the key in AI settings, or switch to another one.</string>
+    <string name="chat_error_not_permitted_title">This key can’t use that model</string>
+    <string name="chat_error_not_permitted_body">Pick another model or key, then ask again.</string>
+    <string name="chat_error_billing_title">Your Anthropic account needs a look</string>
+    <string name="chat_error_billing_body">There’s a billing problem on the account. Sort it in the Anthropic console, then ask again.</string>
+    <string name="chat_error_spend_limit_title">You’ve reached your spend limit</string>
+    <string name="chat_error_spend_limit_body">Your Anthropic account hit the limit you set. Raise it in the console, or wait for it to reset.</string>
+    <string name="chat_error_rate_limited_title">Too many questions at once</string>
+    <string name="chat_error_rate_limited_body">Anthropic asked for a breather. Wait a minute, then ask again.</string>
+    <string name="chat_error_overloaded_title">Claude is swamped right now</string>
+    <string name="chat_error_overloaded_body">It’s not you. Give it a minute and ask again.</string>
+    <string name="chat_error_server_title">Anthropic had a hiccup</string>
+    <string name="chat_error_server_body">Something went wrong on their side. Ask again in a moment.</string>
+    <string name="chat_error_model_unavailable_title">That model isn’t open to your key</string>
+    <string name="chat_error_model_unavailable_body">Pick another model and ask again.</string>
+    <string name="chat_error_refused_title">Anthropic turned the request down</string>
+    <string name="chat_error_refused_body">Try a shorter question, or start a new chat.</string>
+    <string name="chat_error_no_connection_title">You’re offline</string>
+    <string name="chat_error_no_connection_body">Nothing was sent. Connect to the internet and ask again.</string>
+    <string name="chat_error_timed_out_title">No reply in time</string>
+    <string name="chat_error_timed_out_body">The answer took too long to arrive. It may still be billed. Ask again when you’re ready.</string>
+    <string name="chat_error_cut_short_title">The answer ran too long</string>
+    <string name="chat_error_cut_short_body">Claude was cut off before it finished, so it isn’t shown. Try a narrower question.</string>
+    <string name="chat_error_declined_title">Claude didn’t answer that one</string>
+    <string name="chat_error_declined_body">Try asking it another way.</string>
+    <string name="chat_error_bad_response_title">That reply didn’t make sense</string>
+    <string name="chat_error_bad_response_body">Themis couldn’t read what came back, so nothing is shown. Ask again.</string>
+</resources>
