@@ -67,11 +67,14 @@ import codes.godwill.themis.ui.components.LoadingSkeleton
 import codes.godwill.themis.ui.components.LocalSharedScopes
 import codes.godwill.themis.ui.components.SharedScopes
 import codes.godwill.themis.ui.model.BalancesUi
+import codes.godwill.themis.ui.model.BalanceCheckAnswer
+import codes.godwill.themis.ui.model.BalanceCheckUi
 import codes.godwill.themis.ui.model.AccountUi
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.screens.parts.AccountBalanceDetail
 import codes.godwill.themis.ui.screens.parts.AccountBalanceSheet
 import codes.godwill.themis.ui.screens.parts.CompactBalanceCards
+import codes.godwill.themis.ui.screens.parts.BalanceCheckCard
 import codes.godwill.themis.ui.screens.parts.UsefulPaceCard
 import codes.godwill.themis.ui.components.PageTopBar
 import androidx.compose.foundation.layout.navigationBars
@@ -166,6 +169,8 @@ data class ThemisAppState(
     val settings: SettingsUi = SettingsUi(),
     /** The balance cards at the top of home: each account now and over the month on screen. */
     val balances: BalancesUi = BalancesUi.Empty,
+    /** "Is your Absa balance about KSh 12,340 now?", when core BalanceCheck says it is due; else null. */
+    val balanceCheck: BalanceCheckUi? = null,
 ) {
     /** The detail for [key], current or earlier. Null when the transaction is no longer there. */
     fun detailFor(key: String?): TransactionDetailUi? {
@@ -213,6 +218,8 @@ data class ThemisActions(
     val settings: SettingsActions = SettingsActions(),
     /** The owner gave the balance an account holds now (Absa's texts print none). */
     val onSetBalance: (AccountUi, UiMoney) -> Unit = { _, _ -> },
+    /** The owner's answer to the balance check, with the figure they were shown. */
+    val onBalanceCheck: (BalanceCheckUi, BalanceCheckAnswer) -> Unit = { _, _ -> },
     /**
      * A transaction from outside this month's screens is about to open (the chat's figures name
      * entries of any month): the data layer loads its detail, so the selection can resolve.
@@ -708,6 +715,15 @@ private class Panes(
                             onOpen = { onBalance(it) },
                             modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
                         )
+                        // "Is your Absa balance about KSh 12,340 now?", right under the figure it asks about.
+                        state.balanceCheck?.let { check ->
+                            BalanceCheckCard(
+                                check,
+                                onAnswer = { actions.onBalanceCheck(check, it) },
+                                onSetBalance = actions.onSetBalance,
+                                modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1),
+                            )
+                        }
                     },
                     // The pace since payday, under the hero, when it has something to say: this
                     // month only, as the pace is about the cycle running now.

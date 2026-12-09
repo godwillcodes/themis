@@ -391,4 +391,8 @@ interface StatusDao {
 
     @Query("DELETE FROM meta WHERE name = :name")
     suspend fun deleteMeta(name: String)
+
+    /** Every meta row whose name starts with [prefix] (no wildcards of its own), as they change. */
+    @Query("SELECT * FROM meta WHERE substr(name, 1, length(:prefix)) = :prefix ORDER BY name")
+    fun metaStartingWith(prefix: String): Flow<List<MetaRow>>
 }

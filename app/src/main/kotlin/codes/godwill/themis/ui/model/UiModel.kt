@@ -218,6 +218,8 @@ data class MonthOverviewUi(
     val reviewCount: Int,
     val canGoBack: Boolean = true,
     val canGoForward: Boolean = false,
+    /** "Where your money came from": the month's income by payer; null when the month has none. */
+    val incomeSources: IncomeSourcesUi? = null,
 ) {
     val isEmpty: Boolean get() = days.isEmpty()
 
@@ -270,6 +272,13 @@ data class TransactionDetailUi(
     /** The debit a refund undoes. */
     val refundOf: TransactionRowUi? = null,
     val reviews: List<ReviewKind> = emptyList(),
+    /**
+     * Who paid, for income: the payer's printed name, or null when the texts name nobody (an Absa
+     * credit alert alone). Only meaningful when [paidIn] is true.
+     */
+    val payer: String? = null,
+    /** True for income, where the detail says who it came from (or plainly that no name was printed). */
+    val paidIn: Boolean = false,
 ) {
     override fun toString(): String = "TransactionDetailUi(hidden)"
 }

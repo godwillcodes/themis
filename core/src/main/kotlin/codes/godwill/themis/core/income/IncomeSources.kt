@@ -18,7 +18,7 @@ import java.time.YearMonth
  * or probable), refunds, loans and money not yet arrived are never in it. [total] is always the sum
  * of [sources] and [unnamed], and equals the month screen's money-in figure.
  *
- * The payer is the name the messages print ([IncomeSources.payerOf]). Income whose messages print no
+ * The payer is the name printed in the messages ([IncomeSources.payerOf]). Income whose messages print no
  * payer (an Absa credit alert with no PesaLink or M-PESA notice beside it) is never given an
  * invented one: it is the [unnamed] line.
  *

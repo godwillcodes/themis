@@ -181,6 +181,19 @@ fun TransactionDetailScreen(
 
                 // The facts.
                 Card(stringResource(R.string.detail_facts)) {
+                    // Who paid: the printed name, or plainly that the text names nobody. Never a guess.
+                    if (detail.paidIn) {
+                        val payer = detail.payer
+                        if (payer != null) {
+                            Fact(stringResource(R.string.engine_detail_from), displayName(payer))
+                        } else {
+                            Fact(
+                                stringResource(R.string.engine_detail_from),
+                                stringResource(R.string.engine_detail_from_none),
+                                note = stringResource(R.string.engine_detail_from_none_note),
+                            )
+                        }
+                    }
                     Fact(stringResource(R.string.detail_when), TimeFormat.full(row.occurredAtMs), note = if (row.timeApproximate) stringResource(R.string.detail_when_approximate) else null)
                     Fact(
                         stringResource(R.string.detail_account),

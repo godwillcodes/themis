@@ -115,6 +115,11 @@ data class AccountBalanceUi(
     val trust: BalanceTrust = BalanceTrust.UNKNOWN,
     /** The figure starts from a balance the owner gave, not one a text printed. */
     val ownerSet: Boolean = false,
+    /**
+     * The owner confirmed the worked-out figure (the balance check's "Right") and nothing has moved
+     * since: drawn with the printed seal, and said as "You checked it".
+     */
+    val confirmed: Boolean = false,
     /** When the figure last moved. */
     val asOfMs: Long? = null,
     /** The latest text of any kind on the account. */
@@ -199,12 +204,13 @@ object BalancesUiMapper {
             account = accountOf(cur.account),
             amount = cur.amount?.let(::ui),
             trust = when (cur.confidence) {
-                BalanceConfidence.PRINTED -> BalanceTrust.PRINTED
+                BalanceConfidence.PRINTED, BalanceConfidence.CONFIRMED -> BalanceTrust.PRINTED
                 BalanceConfidence.DERIVED -> BalanceTrust.WORKED_OUT
                 BalanceConfidence.STALE -> BalanceTrust.STALE
                 BalanceConfidence.UNKNOWN -> BalanceTrust.UNKNOWN
             },
-            ownerSet = cur.source == BalanceSource.OWNER_SET,
+            ownerSet = cur.source == BalanceSource.OWNER_SET || cur.source == BalanceSource.OWNER_CONFIRMED,
+            confirmed = cur.confidence == BalanceConfidence.CONFIRMED,
             asOfMs = cur.asOfMs,
             lastMessageAtMs = cur.lastMessageAtMs,
             movementsSince = cur.movementsSince,

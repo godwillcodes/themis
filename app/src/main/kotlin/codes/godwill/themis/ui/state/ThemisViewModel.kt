@@ -35,6 +35,7 @@ import codes.godwill.themis.ui.model.BackupProblem
 import codes.godwill.themis.ui.model.BackupStatusUi
 import codes.godwill.themis.ui.model.InsightUiMapper
 import codes.godwill.themis.ui.model.BalancesUiMapper
+import codes.godwill.themis.ui.model.BalanceCheckAnswer
 import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.ui.screens.SettingsActions
@@ -83,11 +84,11 @@ class ThemisViewModel(
     private val data = combine(
         combine(repository.ledger(), repository.edits(), repository.unknownMessages()) { l, e, u -> Triple(l, e, u) },
         combine(repository.templates(), repository.messageStamps()) { t, m -> t to m },
-        combine(repository.scanStatus(), repository.balanceAnchors()) { s, a -> s to a },
+        combine(repository.scanStatus(), repository.balanceAnchors(), repository.balanceChecks()) { s, a, c -> Triple(s, a, c) },
         repository.ownIdentityAsked,
         repository.ownIdentity,
-    ) { (ledger, edits, unknown), (templates, stamps), (status, anchors), asked, identity ->
-        AppData(ledger, edits, unknown, templates, status, asked, identity, stamps = stamps, anchors = anchors)
+    ) { (ledger, edits, unknown), (templates, stamps), (status, anchors, checks), asked, identity ->
+        AppData(ledger, edits, unknown, templates, status, asked, identity, stamps = stamps, anchors = anchors, checks = checks)
     }
 
     /** Quiet hours and the weekly summary, where notifications are wired. */
@@ -243,6 +244,18 @@ class ThemisViewModel(
         onSetBalance = { account, amount ->
             val provider = BalancesUiMapper.providerOf(account)
             if (provider in BALANCE_ACCOUNTS) launch { repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency)) }
+        },
+        onBalanceCheck = { check, answer ->
+            val provider = BalancesUiMapper.providerOf(check.account)
+            if (provider in BALANCE_ACCOUNTS) {
+                launch {
+                    when (answer) {
+                        BalanceCheckAnswer.RIGHT -> repository.confirmBalance(provider, Money(check.amount.minor, check.amount.currency))
+                        BalanceCheckAnswer.NOT_QUITE -> repository.answerBalanceCheck(provider, later = false)
+                        BalanceCheckAnswer.LATER -> repository.answerBalanceCheck(provider, later = true)
+                    }
+                }
+            }
         },
         settings = SettingsActions(
             onAllowNotifications = onAllowNotifications,

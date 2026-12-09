@@ -46,6 +46,9 @@ import codes.godwill.themis.ui.model.PickerSubject
 import codes.godwill.themis.ui.model.QuietHoursUi
 import codes.godwill.themis.ui.model.SettingsUi
 import codes.godwill.themis.core.balances.BalanceAnchor
+import codes.godwill.themis.core.balances.BalanceCheck
+import codes.godwill.themis.core.balances.BalanceCheckRecord
+import codes.godwill.themis.ui.model.BalanceCheckUi
 import codes.godwill.themis.core.balances.Balances
 import codes.godwill.themis.ui.model.BalancesUiMapper
 import java.time.YearMonth
@@ -69,15 +72,17 @@ class AppData(
     val stamps: List<MessageStamp> = emptyList(),
     /** Balances the owner gave for accounts whose texts print none (Absa). */
     val anchors: List<BalanceAnchor> = emptyList(),
+    /** When the owner last answered each account's balance check, and any "Ask me later". */
+    val checks: List<BalanceCheckRecord> = emptyList(),
 ) {
     fun withMeaning(meaning: MeaningData): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
 
     fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
 
     fun withAnchors(anchors: List<BalanceAnchor>): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
 
     override fun toString(): String = "AppData(hidden)"
 }
@@ -282,6 +287,7 @@ object AppStateBuilder {
             problem = problem,
             running = data.status.running,
         )
+        val balanceOverview = Balances.overview(ledger, ui.month, nowMs, data.anchors)
         return ThemisAppState(
             onboarding = onboarding,
             accounts = accounts,
@@ -300,7 +306,9 @@ object AppStateBuilder {
             openTab = ui.openTab,
             choices = choices,
             openDigest = ui.openDigest,
-            balances = BalancesUiMapper.map(Balances.overview(ledger, ui.month, nowMs, data.anchors), nowMs),
+            balances = BalancesUiMapper.map(balanceOverview, nowMs),
+            // The figure is "now", whatever month is on screen; core BalanceCheck decides when to ask.
+            balanceCheck = BalanceCheck.dueAll(ledger, balanceOverview, data.anchors, data.checks, nowMs).firstOrNull()?.let(BalanceCheckUi::of),
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },

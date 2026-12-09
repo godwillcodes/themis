@@ -64,6 +64,12 @@ flowchart LR
 
 Every message ends up in exactly one ledger entry or one uncounted record with a reason. Anything the engine cannot settle on its own (ambiguous evidence, balance gaps, guessed refund links, one-sided transfers, stale holds, messages that share an ID but disagree) becomes a review item naming the entries involved. Transfers, review items and gaps carry IDs derived from their keys, so the owner's decisions (confirm or reject a pair, confirm or reject a refund link, mark a transfer, explain a gap) can be fed back into the next build; a decision that no longer matches anything is reported, not applied. Month totals in Nairobi time list, for every figure, the entries that add up to it.
 
+**Own-account transfers by amount and time.** The two sides of a move between the owner's accounts (Absa to Airtel Money, Airtel Money to Absa by paybill with the owner's account ending, PesaLink) are paired by reference where the messages share one, and otherwise by amount and time: several same-amount moves close together pair in time order, and the incoming text may arrive first. When an Absa debit is the Airtel receipt plus a charge of at most KSh 500 (`EngineSettings.transferFeeLimitMinor`), within the same 10 minutes and with the receipt naming the bank, the debit is split: the moved amount is a transfer and the charge stays a fee. An exact match always wins over a charged one. A side with no partner stays a one-sided transfer for review; pairing on the bank's name alone stays within 10 minutes, the 2-hour late window applies only to pairs the owner confirmed, and "Not a transfer" (with Undo) still undoes any pair. No transfer side counts in money in, money out, income by payer, the digest or the chat's figures.
+
+**Income by payer.** `IncomeSources.forMonth(ledger, month)` (or `between`) in `core/income` groups a month's money in by the payer its messages print (an Airtel Money receipt's sender, an Absa credit's or M-PESA deposit's named sender), spellings that differ only in case, punctuation or a leading title counted as one payer. Income whose messages name no one is its own line, never guessed. The lines add up to the month's money-in figure exactly, and transfers are never in it. The app shows it as "Where your money came from" under the Money in filter, and "From" on an income's detail.
+
+**Balance check.** `BalanceCheck.dueAll` in `core/balances` decides when to ask "Is your Absa balance about KSh 12,340 now?": only for a worked-out or out-of-date figure, and only when it was never confirmed, the last confirmation (or typed balance) is over 7 days old, or a balance gap was found since. It asks at most once per account per Nairobi day, and "Ask me later" holds it 3 days. "Right" stores the figure as a balance the owner confirmed (shown as "You checked it"), not one they typed; "Not quite" opens the balance entry.
+
 Tests come from two directions: unit tests written with the engine, and scenario tests written independently from the rules, against the contract alone, and later adjusted only for recorded decisions and review findings (each adjustment is commented where it is made). A third set keeps every finding of the pre-commit review as a regression test, with one test for each code path a mutation once survived.
 
 ## App
@@ -226,7 +232,7 @@ adb install -r app/build/outputs/apk/offline/debug/app-offline-debug.apk
 | Sender | Templates | What becomes money |
 |---|---|---|
 | Airtel Money | Sends, till and paybill payments, receipts, electricity, bundles, airtime | Every movement, with fee and running balance |
-| Absa | Card debits (merchant, city, country, pending), account debits and credits, reversals, refunds, foreign-currency charges | Every movement; one-time PINs and codes are discarded unread |
+| Absa | Card debits (merchant, city, country, pending), account debits and credits, M-PESA deposits (with the sender's name and number where printed), reversals, refunds, foreign-currency charges | Every movement; one-time PINs and codes are discarded unread |
 | PesaLink | Sent and received notices | Evidence only: attaches a recipient to the Absa movement it describes |
 | Kenya Power | Prepaid token receipts | Evidence only: adds energy bought to the Airtel payment; the token and meter number are never stored |
 

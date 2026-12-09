@@ -299,4 +299,30 @@ class LedgerUiMapperTest {
     @Test fun `amounts never print in logs`() {
         assertFalse(UiMoney.ksh(1_250).toString().contains("125"))
     }
+
+    @Test fun `where the money came from adds up to money in, names the payer, and leaves transfers out`() {
+        val o = SampleData.overview
+        val sources = o.incomeSources!!
+        assertEquals(o.summary.total(Figure.MONEY_IN), sources.total)
+        assertEquals(sources.total.minor, sources.lines.sumOf { it.total.minor })
+        assertEquals(listOf("EXAMPLE EMPLOYER LTD"), sources.lines.map { it.payer })
+        // The receipts from ABSA BANK are own-account transfers, and JOHN EXAMPLE's is a probable one.
+        val keys = sources.lines.flatMap { it.keys }.toSet()
+        assertEquals(setOf(key(6).value), keys)
+    }
+
+    @Test fun `a month with no income has no money-came-from card`() {
+        val empty = Ledger(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        assertNull(LedgerUiMapper.overview(empty, SampleData.month, SampleData.nowMs, emptyMap(), 0).incomeSources)
+    }
+
+    @Test fun `the detail names the payer on income only, and never on a transfer`() {
+        val income = SampleData.details.getValue(key(6).value)
+        assertTrue(income.paidIn)
+        assertEquals("EXAMPLE EMPLOYER LTD", income.payer)
+        val transfer = SampleData.details.getValue(key(5).value)
+        assertFalse(transfer.paidIn)
+        val spend = SampleData.details.getValue(key(2).value)
+        assertFalse(spend.paidIn)
+    }
 }

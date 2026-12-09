@@ -14,6 +14,7 @@ import codes.godwill.themis.core.engine.MonthTotals
 import codes.godwill.themis.core.engine.ReviewReason
 import codes.godwill.themis.core.engine.Treatment
 import codes.godwill.themis.core.engine.totals
+import codes.godwill.themis.core.income.IncomeSources
 import codes.godwill.themis.ui.format.TimeFormat
 import java.time.YearMonth
 import codes.godwill.themis.core.engine.Figure as EngineFigure
@@ -256,6 +257,7 @@ object LedgerUiMapper {
             today = today,
             reviewCount = reviewCount,
             canGoForward = month < YearMonth.from(today),
+            incomeSources = IncomeSourcesUi.of(IncomeSources.forMonth(ledger, month, UiMoney.KES)),
         )
     }
 
@@ -367,6 +369,8 @@ object LedgerUiMapper {
                 transferPartner = rowOf(partnerOf[entry.key]),
                 refundOf = rowOf(entry.refundOf),
                 reviews = reviews,
+                payer = IncomeSources.payerOf(entry),
+                paidIn = entry.treatment == Treatment.INCOME,
             )
         }
         return result
