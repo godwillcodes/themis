@@ -34,6 +34,18 @@ data class StarterSeed(val kind: Kind, val arg: String? = null) {
 
         /** "Where did my money go this month?": always there. */
         WHERE_THIS_MONTH,
+
+        /** "Label all my {Uber} rides" (full detail; ride-hailing payments not yet labelled as rides). */
+        LABEL_RIDES,
+
+        /** "Who paid me this year?" (full detail; money came in this year). */
+        WHO_PAID_ME,
+
+        /** "Where did my money go in {month}?" (full detail; last month had spending). */
+        WHERE_LAST_MONTH,
+
+        /** "Label my payments that have no category" (full detail; this month has some). */
+        LABEL_UNLABELLED,
     }
 
     override fun toString(): String = "StarterSeed($kind, hidden)"
@@ -47,6 +59,9 @@ data class StarterSeed(val kind: Kind, val arg: String? = null) {
 object ChatStarters {
     const val MAX = 4
 
+    /** Ride-hailing brands as printed on Kenyan statements, for the "label my rides" starter. */
+    val RIDE_BRANDS = listOf("Uber", "Bolt")
+
     fun of(data: ChatData, scope: DigestScope): List<StarterSeed> {
         val full = scope == DigestScope.FULL_DETAIL
         val today = DigestPeriod.dateOf(data.asOfMs)
@@ -59,6 +74,18 @@ object ChatStarters {
         fun outIn(m: YearMonth) = entries.filter { inMonth(it, m) && out(it) }.sumOf { it.amount.minorUnits }
 
         val seeds = ArrayList<StarterSeed>()
+        // In full detail the chat can change things: the first starters show that.
+        if (full) {
+            val rides = entries.filter { out(it) && data.detail.categoryOf(it) != ChatTools.RIDE_HAILING }
+                .mapNotNull { e -> e.counterpartyName?.let { n -> RIDE_BRANDS.firstOrNull { n.contains(it, ignoreCase = true) } } }
+            rides.groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { seeds += StarterSeed(StarterSeed.Kind.LABEL_RIDES, it.key) }
+            if (rides.isEmpty() && entries.any { inMonth(it, month) && out(it) && data.detail.categoryOf(it) == null }) {
+                seeds += StarterSeed(StarterSeed.Kind.LABEL_UNLABELLED)
+            }
+            val yearStart = DigestPeriod.startMs(today.withDayOfYear(1))
+            if (entries.any { it.occurredAtMs >= yearStart && it.treatment == Treatment.INCOME }) seeds += StarterSeed(StarterSeed.Kind.WHO_PAID_ME)
+            if (outIn(last) > 0) seeds += StarterSeed(StarterSeed.Kind.WHERE_LAST_MONTH, ChatTools.monthText(last).substringBefore(' '))
+        }
         // The biggest built-in category group this month, by name.
         val byGroup = entries.filter { inMonth(it, month) && out(it) }.groupBy { e ->
             data.detail.categoryOf(e)?.let { data.detail.categoryNames.naming(it) }?.takeIf { n -> CategoryTree.groups.any { it.id.value == n.groupId } }?.groupName

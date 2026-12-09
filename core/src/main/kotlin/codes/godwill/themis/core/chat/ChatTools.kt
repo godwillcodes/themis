@@ -5,6 +5,9 @@ import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.categories.CounterpartyId
 import codes.godwill.themis.core.categories.CounterpartyKind
+import codes.godwill.themis.core.categories.MoneyDirection
+import codes.godwill.themis.core.categories.CategoryTree
+import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.core.digest.DigestDetail
 import codes.godwill.themis.core.digest.DigestPeriod
 import codes.godwill.themis.core.digest.DigestScope
@@ -36,6 +39,8 @@ class ChatData(
     val asOfMs: Long,
     val recurring: Recurring? = null,
     val currency: String = "KES",
+    /** Categories, rules, review items, display names and payers: what full detail adds ([ChatPowers]). */
+    val extras: ChatExtras = ChatExtras(),
 ) {
     override fun toString(): String = "ChatData(hidden)"
 }
@@ -45,14 +50,32 @@ class ToolOutcome(val content: String, val isError: Boolean) {
     override fun toString(): String = "ToolOutcome(error=$isError, hidden)"
 }
 
-/** A tool the model may call, by its API name. [fullOnly]: offered only when the owner chose full detail. */
-enum class ChatTool(val id: String, val fullOnly: Boolean) {
+/**
+ * A tool the model may call, by its API name. [fullOnly]: offered only when the owner chose full
+ * detail. [write]: it changes something in the app (applied by a [ChatWriter], recorded, undoable);
+ * every write tool is full detail only.
+ */
+enum class ChatTool(val id: String, val fullOnly: Boolean, val write: Boolean = false) {
     OVERVIEW("overview", false),
     TOTALS("totals", false),
     COMPARE("compare_periods", false),
     TRANSACTIONS("list_transactions", true),
     RECURRING("recurring_payments", true),
     BALANCES("balances", true),
+    SEARCH("search_entries", true),
+    GET_ENTRY("get_entry", true),
+    INCOME_BY_PAYER("income_by_payer", true),
+    SPENDING_BY("spending_by", true),
+    SET_CATEGORY("set_category", true, write = true),
+    SET_CATEGORY_FOR_ALL("set_category_for_all", true, write = true),
+    CREATE_CATEGORY("create_category", true, write = true),
+    ADD_NOTE("add_note", true, write = true),
+    MARK_TRANSFER("mark_transfer", true, write = true),
+    MARK_NOT_TRANSFER("mark_not_transfer", true, write = true),
+    MARK_RIDE("mark_ride", true, write = true),
+    SET_BALANCE("set_balance", true, write = true),
+    RENAME_COUNTERPARTY("rename_counterparty_display", true, write = true),
+    DISMISS_REVIEW("dismiss_review_item", true, write = true),
     ;
 
     companion object {
@@ -103,10 +126,14 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         }
     }
 
+    /** Short ids for the entries, as the ledger block and every result name them. */
+    val ids: EntryIds = EntryIds(entries)
+
     /** Runs tool [name] with [input]. Never throws for anything the model sends; a bad input is an error result. */
     fun run(name: String, input: JsonValue?): ToolOutcome {
         val tool = ChatTool.byId(name)
         if (tool == null || tool !in ChatTool.offered(scope)) return error("There is no tool called that here.")
+        if (tool.write) return error("That tool changes the app; it runs through the app's writer.")
         val args = (input as? JsonValue.Obj)?.fields ?: emptyMap()
         return try {
             val result = when (tool) {
@@ -116,6 +143,11 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                 ChatTool.TRANSACTIONS -> transactions(args)
                 ChatTool.RECURRING -> recurring()
                 ChatTool.BALANCES -> balances(args)
+                ChatTool.SEARCH -> search(args)
+                ChatTool.GET_ENTRY -> getEntry(args)
+                ChatTool.INCOME_BY_PAYER -> totals(args + mapOf("flow" to Json.str("in"), "group_by" to Json.str("payer")))
+                ChatTool.SPENDING_BY -> spendingBy(args)
+                else -> throw BadInput("That tool changes the app; it runs through the app's writer.")
             }
             ToolOutcome(Json.render(result), false)
         } catch (bad: BadInput) {
@@ -249,7 +281,12 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         return leafMatches || groupMatches
     }
 
-    private fun nameOf(e: LedgerEntry): String? = CounterpartyId.of(e)?.let { names[it] } ?: DigestText.scrub(e.counterpartyName, DigestText.NAME_CHARS)
+    private fun nameOf(e: LedgerEntry): String? =
+        if (full) displayName(e) else CounterpartyId.of(e)?.let { names[it] } ?: DigestText.scrub(e.counterpartyName, DigestText.NAME_CHARS)
+
+    /** Full detail: the owner's display name for the counterparty if one was given, else the name as stored, on one line. */
+    private fun displayName(e: LedgerEntry): String? =
+        CounterpartyId.of(e)?.let { data.extras.aliases[it.value] } ?: e.counterpartyName?.let { plain(it, MAX_RAW_NAME) }
 
     // ---- Figures --------------------------------------------------------------------------------
 
@@ -334,6 +371,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
     private enum class GroupBy(val id: String, val fullOnly: Boolean) {
         NONE("none", false), CATEGORY("category", false), SUBCATEGORY("subcategory", false), ACCOUNT("account", false),
         WEEKDAY("weekday", false), MONTH("month", false), WHO("who", true), MERCHANT("merchant", true), PERSON("person", true), DAY("day", true),
+        WEEK("week", true), PAYER("payer", true),
     }
 
     private fun groupBy(args: Map<String, JsonValue>): GroupBy {
@@ -355,6 +393,8 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         GroupBy.WHO -> nameOf(e) ?: NO_NAME
         GroupBy.MERCHANT -> if (CounterpartyId.of(e)?.kind == CounterpartyKind.MERCHANT) nameOf(e) ?: NO_NAME else NOT_A_BUSINESS
         GroupBy.PERSON -> if (CounterpartyId.of(e)?.kind == CounterpartyKind.PERSON) nameOf(e) ?: NO_NAME else NOT_A_PERSON
+        GroupBy.WEEK -> DigestPeriod.dateOf(e.occurredAtMs).let { d -> "week of " + dateText(d.minusDays((d.dayOfWeek.value - 1).toLong())) }
+        GroupBy.PAYER -> data.extras.payers.payerOf(e)?.let { plain(it, MAX_RAW_NAME) } ?: NO_NAME
     }
 
     /**
@@ -367,7 +407,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         else -> groupOf(by, e)
     }
 
-    private fun calendarOrder(by: GroupBy) = by == GroupBy.WEEKDAY || by == GroupBy.MONTH || by == GroupBy.DAY
+    private fun calendarOrder(by: GroupBy) = by == GroupBy.WEEKDAY || by == GroupBy.MONTH || by == GroupBy.DAY || by == GroupBy.WEEK
 
     // ---- Tools ----------------------------------------------------------------------------------
 
@@ -455,7 +495,6 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         val items = ArrayList<JsonValue>()
         for ((key, f) in shown) {
             val name = key.substringBefore('\u0000')
-            book.noteName(name)
             if (onePerson(f)) {
                 items += Json.obj("name" to Json.str(name), "total" to withheld(if (hidesTotal) "" else "; counted in everything else"))
                 continue
@@ -507,7 +546,6 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                 compareByDescending<String> { k -> maxOf(figure(ga[k].orEmpty()).total.minorUnits, figure(gb[k].orEmpty()).total.minorUnits) }.thenBy { it },
             )
             val listed = keys.take(top)
-            listed.forEach { book.noteName(it.substringBefore('\u0000')) }
             val sides = listed.associateWith { k -> figure(ga[k].orEmpty()) to figure(gb[k].orEmpty()) }
             val sent = listed.filter { k -> sides.getValue(k).let { (a, b) -> !pairReveals(a, b) } }.toSet()
             val unsent = keys.filter { it !in sent }
@@ -560,15 +598,21 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
 
     private fun transactions(args: Map<String, JsonValue>): JsonValue.Obj {
         val span = span(args, "from", "to")
-        val flowArg = str(args, "flow")?.lowercase(Locale.ROOT)
-        val flow = when (flowArg) {
-            null, "any" -> null
-            else -> Flow.entries.firstOrNull { it.id == flowArg } ?: throw BadInput("flow must be out, in, fees or any.")
-        }
+        val flow = listFlow(args)
+        val matched = select(args, span, flow).filter { flow == null || it.second != null }
+        return listing(args, matched, spanText(span), flow, DEFAULT_LIST, MAX_LIST)
+    }
+
+    private fun listFlow(args: Map<String, JsonValue>): Flow? = when (val f = str(args, "flow")?.lowercase(Locale.ROOT)) {
+        null, "any" -> null
+        else -> Flow.entries.firstOrNull { it.id == f } ?: throw BadInput("flow must be out, in, fees or any.")
+    }
+
+    /** A list of entries as the tools send it: the matching count and total, then the rows, sorted and cut to the limit. */
+    private fun listing(args: Map<String, JsonValue>, matched: List<Pair<LedgerEntry, Money?>>, period: String, flow: Flow?, default: Int, max: Int): JsonValue.Obj {
         val sort = str(args, "sort")?.lowercase(Locale.ROOT) ?: "newest"
         if (sort !in setOf("newest", "oldest", "largest")) throw BadInput("sort must be newest, oldest or largest.")
-        val limit = int(args, "limit", DEFAULT_LIST, 1, MAX_LIST)
-        val matched = select(args, span, flow).filter { flow == null || it.second != null }
+        val limit = int(args, "limit", default, 1, max)
         val ordered = when (sort) {
             "oldest" -> matched
             // The ledger's own currency first: amounts in different currencies are never compared.
@@ -579,7 +623,6 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             )
             else -> matched.reversed()
         }
-        val period = spanText(span)
         val out = linkedMapOf<String, JsonValue>(
             "period" to whenRef(period, emptyList(), "the span asked about"),
             "matching" to countRef(matched.size, matched.map { it.first.key }, "entries matching, $period"),
@@ -592,44 +635,52 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             out["total_out"] = amountRef(figure(outLines), "money out, $period")
             out["total_in"] = amountRef(figure(inLines), "money in, $period")
         }
-        val rows = ordered.take(limit).map { (e, m) -> row(e, m ?: e.amount) }
-        out["transactions"] = JsonValue.Arr(rows)
+        out["transactions"] = JsonValue.Arr(ordered.take(limit).map { (e, m) -> row(e, m ?: e.amount) })
         if (matched.size > limit) out["not_listed"] = countRef(matched.size - limit, emptyList(), "entries not listed")
         return JsonValue.Obj(out)
     }
 
     private fun row(e: LedgerEntry, amount: Money): JsonValue.Obj {
         val d = DigestPeriod.dateOf(e.occurredAtMs)
-        val t = java.time.Instant.ofEpochMilli(e.occurredAtMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalTime()
-        val time = t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+        val time = timeText(e)
         val name = nameOf(e)
         val c = cat(e)
-        val fields = linkedMapOf<String, JsonValue>(
-            "when" to whenRef(dateText(d) + ", " + time, listOf(e.key), "when"),
-            "amount" to book.json(book.add(ChatValue.Amount(amount), listOf(e.key), (name ?: "payment") + ", " + dateText(d), parts = listOf(amount), totalsOnly = !full)),
-            "direction" to Json.str(if (e.kind in INFLOW_KINDS) "in" else "out"),
-            "counts_as" to Json.str(treatmentWords(e.treatment)),
-            "with" to Json.str(name ?: NO_NAME),
-            "category" to Json.str(sendable(c.leaf, c.own)),
-            "account" to Json.str(accountName(e.account)),
-        )
+        val fields = linkedMapOf<String, JsonValue>()
+        if (full) ids.idOf(e.key)?.let { fields["id"] = Json.str(it) }
+        fields["when"] = whenRef(dateText(d) + ", " + time, listOf(e.key), "when")
+        fields["amount"] = book.json(book.add(ChatValue.Amount(amount), listOf(e.key), (name ?: "payment") + ", " + dateText(d), parts = listOf(amount), totalsOnly = !full))
+        fields["direction"] = Json.str(if (e.kind in INFLOW_KINDS) "in" else "out")
+        fields["counts_as"] = Json.str(treatmentWords(e.treatment))
+        fields["with"] = Json.str(name ?: NO_NAME)
+        if (full) {
+            e.counterpartyNumber?.let { fields["number"] = Json.str(plain(it, MAX_RAW_NAME)) }
+            if (e.treatment == Treatment.INCOME) data.extras.payers.payerOf(e)?.let { fields["payer"] = Json.str(plain(it, MAX_RAW_NAME)) }
+        }
+        fields["category"] = Json.str(sendable(c.leaf, c.own))
+        fields["account"] = Json.str(accountName(e.account))
         e.fee?.takeIf { it.minorUnits > 0 && it.currency == currency }?.let {
             fields["fee"] = book.json(book.add(ChatValue.Amount(it), listOf(e.key), "fee, " + dateText(d), parts = listOf(it), totalsOnly = !full))
         }
-        data.detail.notes[e.key]?.let { DigestText.scrub(it, DigestText.NOTE_CHARS) }?.let { fields["your_note"] = Json.str(it) }
-        data.detail.labels[e.key]?.mapNotNull { DigestText.scrub(it, DigestText.LABEL_CHARS) }?.takeIf { it.isNotEmpty() }?.let { l ->
-            fields["your_labels"] = JsonValue.Arr(l.sorted().map { Json.str(it) })
-        }
-        if (name != null) book.noteName(name)
+        noteOf(e)?.let { fields["your_note"] = Json.str(it) }
+        labelsOf(e).takeIf { it.isNotEmpty() }?.let { l -> fields["your_labels"] = JsonValue.Arr(l.map { Json.str(it) }) }
         return JsonValue.Obj(fields)
     }
+
+    private fun timeText(e: LedgerEntry): String {
+        val t = java.time.Instant.ofEpochMilli(e.occurredAtMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalTime()
+        return t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+    }
+
+    private fun noteOf(e: LedgerEntry): String? = data.detail.notes[e.key]?.let { if (full) plain(it, DigestText.NOTE_CHARS) else DigestText.scrub(it, DigestText.NOTE_CHARS) }
+
+    private fun labelsOf(e: LedgerEntry): List<String> =
+        data.detail.labels[e.key].orEmpty().mapNotNull { if (full) plain(it, DigestText.LABEL_CHARS) else DigestText.scrub(it, DigestText.LABEL_CHARS) }.sorted()
 
     private fun recurring(): JsonValue.Obj {
         val charges = data.recurring?.charges.orEmpty().filter { c -> c.typical.total.currency == currency }
         val items = charges.take(MAX_TOP).map { c ->
             val latestKey = c.latest.lines.firstOrNull()?.key
             val name = latestKey?.let { byKey[it] }?.let(::nameOf) ?: NO_NAME
-            book.noteName(name)
             val occurrences = keys(c.occurrences)
             Json.obj(
                 "name" to Json.str(name),
@@ -686,6 +737,350 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         )
     }
 
+    // ---- Full detail: search, one entry, spending by --------------------------------------------
+
+    private fun search(args: Map<String, JsonValue>): JsonValue.Obj {
+        val first = entries.firstOrNull()?.let { DigestPeriod.dateOf(it.occurredAtMs) } ?: today
+        val span = if (args["from"] == null && args["to"] == null) Span(first, today) else span(
+            args + mapOf("from" to (args["from"] ?: Json.str(first.toString())), "to" to (args["to"] ?: Json.str(today.toString()))).filterValues { it != JsonValue.Null },
+            "from", "to",
+        )
+        val flow = listFlow(args)
+        val text = str(args, "text")?.let(::fold)?.takeIf { it.isNotBlank() }
+        val digits = str(args, "text")?.filter { it.isDigit() }?.takeIf { it.length >= 3 }
+        val min = moneyArg(args, "min_amount")
+        val max = moneyArg(args, "max_amount")
+        val matched = select(args, span, flow).filter { (e, m) ->
+            val amount = (m ?: e.amount).minorUnits
+            (flow == null || m != null) &&
+                (min == null || amount >= min) && (max == null || amount <= max) &&
+                (text == null || haystack(e).contains(text) || (digits != null && e.counterpartyNumber.orEmpty().filter { it.isDigit() }.contains(digits)))
+        }
+        return listing(args, matched, spanText(span), flow, DEFAULT_SEARCH, MAX_SEARCH)
+    }
+
+    /** Everything search_entries matches its text against, folded: name, display name, number, note, labels, category. */
+    private fun haystack(e: LedgerEntry): String {
+        val c = cat(e)
+        return fold(listOfNotNull(e.counterpartyName, nameOf(e), e.counterpartyNumber, data.detail.notes[e.key], c.leaf, c.group, data.extras.payers.payerOf(e)).joinToString(" ") + " " + data.detail.labels[e.key].orEmpty().joinToString(" "))
+    }
+
+    /** An amount the model gave, in shillings ("1250", "1,250.50"), as minor units; null when absent. */
+    private fun moneyArg(args: Map<String, JsonValue>, key: String): Long? {
+        val raw = when (val v = args[key]) {
+            null, JsonValue.Null -> return null
+            is JsonValue.Num -> v.text
+            is JsonValue.Str -> v.value
+            else -> throw BadInput("$key must be an amount in shillings.")
+        }.replace(",", "").trim()
+        if (!AMOUNT.matches(raw)) throw BadInput("$key must be an amount in shillings, like 1250 or 1250.50.")
+        val parts = raw.split('.')
+        val minor = parts[0].toLong() * 100 + (parts.getOrNull(1)?.padEnd(2, '0')?.toLong() ?: 0L)
+        if (minor > MAX_AMOUNT_MINOR) throw BadInput("$key is larger than any amount this app holds.")
+        return minor
+    }
+
+    private fun entryArg(args: Map<String, JsonValue>, key: String): LedgerEntry {
+        val id = str(args, key) ?: throw BadInput("$key is needed: an entry id from the ledger, like t3k9x2a.")
+        return ids.keyOf(id)?.let { byKey[it] } ?: throw BadInput("No entry has the id $id. Use the ids in the ledger or from search_entries.")
+    }
+
+    private fun entriesArg(args: Map<String, JsonValue>, key: String): List<LedgerEntry> {
+        val list = when (val v = args[key]) {
+            is JsonValue.Arr -> v.items.map { (it as? JsonValue.Str)?.value ?: throw BadInput("$key must be a list of entry ids.") }
+            is JsonValue.Str -> listOf(v.value)
+            else -> throw BadInput("$key is needed: a list of entry ids from the ledger.")
+        }
+        if (list.isEmpty()) throw BadInput("$key is empty.")
+        if (list.size > MAX_WRITES_PER_CALL) throw BadInput("At most $MAX_WRITES_PER_CALL entries in one call.")
+        val unknown = list.filter { ids.keyOf(it)?.let { k -> byKey[k] } == null }
+        if (unknown.isNotEmpty()) throw BadInput("No entry has the id " + unknown.take(5).joinToString(", ") + ". Use the ids in the ledger or from search_entries.")
+        return list.map { byKey.getValue(ids.keyOf(it)!!) }.distinctBy { it.key }
+    }
+
+    private fun getEntry(args: Map<String, JsonValue>): JsonValue.Obj {
+        val e = entryArg(args, "id")
+        val fields = LinkedHashMap(row(e, e.amount).fields)
+        fields["kind"] = Json.str(e.kind.name.lowercase(Locale.ROOT))
+        fields["status"] = Json.str(e.status.name.lowercase(Locale.ROOT))
+        if (e.timeIsApproximate) fields["time_note"] = Json.str("the message printed no time; this is when the phone received it")
+        data.detail.categoryOf(e)?.let { fields["category_id"] = Json.str(it) }
+        e.counterpartyInstitution?.let { fields["institution"] = Json.str(plain(it, MAX_RAW_NAME)) }
+        e.accountReference?.let { fields["account_reference"] = Json.str(plain(it, MAX_RAW_NAME)) }
+        e.location?.let { fields["location"] = Json.str(plain(it, MAX_RAW_NAME)) }
+        e.balanceAfter?.takeIf { it.currency == currency }?.let {
+            fields["balance_after"] = book.json(book.add(ChatValue.Amount(it), listOf(e.key), accountName(e.account) + " balance after"))
+        }
+        data.detail.ledger.transfers.firstOrNull { it.out == e.key || it.into == e.key }?.let { t ->
+            val other = if (t.out == e.key) t.into else t.out
+            fields["transfer_other_side"] = Json.str(other?.let { ids.idOf(it) } ?: "not in the ledger")
+        }
+        val review = data.extras.review.filter { e.key in it.entries && !it.dismissed }
+        if (review.isNotEmpty()) fields["review"] = JsonValue.Arr(review.map { Json.str(it.id + ": " + it.reason) })
+        return JsonValue.Obj(fields)
+    }
+
+    private fun spendingBy(args: Map<String, JsonValue>): JsonValue.Obj {
+        val by = when (str(args, "by")?.lowercase(Locale.ROOT)) {
+            "category" -> "category"
+            "subcategory" -> "subcategory"
+            "counterparty" -> "who"
+            "day" -> "day"
+            "week" -> "week"
+            "month" -> "month"
+            else -> throw BadInput("by must be category, subcategory, counterparty, day, week or month.")
+        }
+        return totals(args.filterKeys { it != "by" } + mapOf("flow" to Json.str("out"), "group_by" to Json.str(by)))
+    }
+
+    // ---- Full detail: changes -------------------------------------------------------------------
+
+    /** A write tool's input, checked: the change to apply, or the error the model sees. Nothing is changed here. */
+    class Planned private constructor(val request: WriteRequest?, val error: ToolOutcome?) {
+        override fun toString(): String = "Planned(${request?.javaClass?.simpleName ?: "error"})"
+
+        companion object {
+            fun of(r: WriteRequest) = Planned(r, null)
+            fun refused(e: ToolOutcome) = Planned(null, e)
+        }
+    }
+
+    /** Checks write tool [name]'s [input] against the ledger and the owner's categories. Never throws. */
+    fun plan(name: String, input: JsonValue?): Planned {
+        val tool = ChatTool.byId(name)
+        if (tool == null || !tool.write || tool !in ChatTool.offered(scope)) return Planned.refused(error("There is no tool called that here."))
+        val args = (input as? JsonValue.Obj)?.fields ?: emptyMap()
+        return try {
+            Planned.of(
+                when (tool) {
+                    ChatTool.SET_CATEGORY -> WriteRequest.SetCategory(entriesArg(args, "entries").map { it.key }, categoryArg(args))
+                    ChatTool.MARK_RIDE -> WriteRequest.SetCategory(entriesArg(args, "entries").map { it.key }, RIDE_HAILING, ride = true)
+                    ChatTool.SET_CATEGORY_FOR_ALL -> forAll(args)
+                    ChatTool.CREATE_CATEGORY -> {
+                        val n = str(args, "name") ?: throw BadInput("name is needed.")
+                        val parent = str(args, "parent")?.let { p ->
+                            CategoryTree.groups.firstOrNull { it.id.value.equals(p, true) || it.name.equals(p, true) }?.id?.value
+                                ?: throw BadInput("parent must be one of the built-in groups: " + CategoryTree.groups.joinToString(", ") { it.name } + ".")
+                        }
+                        if (data.extras.categories.any { it.name.equals(n.trim(), true) }) throw BadInput("A category called that already exists; use it.")
+                        WriteRequest.CreateCategory(n, parent)
+                    }
+                    ChatTool.ADD_NOTE -> {
+                        val e = entryArg(args, "entry")
+                        val note = str(args, "note") ?: throw BadInput("note is needed.")
+                        if (note.length > DigestText.NOTE_CHARS) throw BadInput("A note may be at most ${DigestText.NOTE_CHARS} characters.")
+                        WriteRequest.AddNote(e.key, note)
+                    }
+                    ChatTool.MARK_TRANSFER -> WriteRequest.MarkTransfer(entriesArg(args, "entries").map { it.key }, true)
+                    ChatTool.MARK_NOT_TRANSFER -> WriteRequest.MarkTransfer(entriesArg(args, "entries").map { it.key }, false)
+                    ChatTool.SET_BALANCE -> {
+                        val account = str(args, "account")?.let(::accountOf) ?: throw BadInput("account is needed.")
+                        if (account !in BALANCE_ACCOUNTS) throw BadInput("Only Absa and Airtel Money hold a balance.")
+                        val minor = moneyArg(args, "amount") ?: throw BadInput("amount is needed, in shillings.")
+                        val at = str(args, "at")?.let { a ->
+                            val dateOnly = a.length == 10
+                            val d = try {
+                                if (dateOnly) LocalDate.parse(a).atTime(23, 59) else java.time.LocalDateTime.parse(a)
+                            } catch (_: RuntimeException) {
+                                throw BadInput("at must be YYYY-MM-DD or YYYY-MM-DDTHH:MM.")
+                            }
+                            val ms = d.atZone(codes.godwill.themis.core.NAIROBI).toInstant().toEpochMilli()
+                            // A date alone means the end of that day; for today, that is now. A later day stays in the future.
+                            val today = java.time.Instant.ofEpochMilli(data.asOfMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalDate()
+                            if (dateOnly && d.toLocalDate() == today) minOf(ms, data.asOfMs) else ms
+                        } ?: data.asOfMs
+                        if (at > data.asOfMs) throw BadInput("at cannot be in the future.")
+                        WriteRequest.SetBalance(account, Money(minor, currency), at)
+                    }
+                    ChatTool.RENAME_COUNTERPARTY -> {
+                        val e = entryArg(args, "entry")
+                        val id = CounterpartyId.of(e) ?: throw BadInput("That entry names nobody to rename.")
+                        val alias = str(args, "display_name")?.let { plain(it, MAX_ALIAS) }
+                        WriteRequest.RenameCounterparty(id.value, alias)
+                    }
+                    ChatTool.DISMISS_REVIEW -> {
+                        val id = str(args, "id") ?: throw BadInput("id is needed: a review item id from the ledger.")
+                        val item = data.extras.review.firstOrNull { it.id == id } ?: throw BadInput("No review item has that id.")
+                        if (item.dismissed) throw BadInput("That review item is already dismissed.")
+                        WriteRequest.DismissReview(item.id)
+                    }
+                    else -> throw BadInput("There is no tool called that here.")
+                },
+            )
+        } catch (bad: BadInput) {
+            Planned.refused(error(bad.reason))
+        }
+    }
+
+    private fun categoryArg(args: Map<String, JsonValue>): String {
+        val c = str(args, "category") ?: throw BadInput("category is needed: an id or a name from the categories list.")
+        return data.extras.categories.firstOrNull { it.id.equals(c, true) }?.id
+            ?: data.extras.categories.filter { it.name.equals(c, true) }.let { m ->
+                when (m.size) {
+                    1 -> m.first().id
+                    0 -> throw BadInput("No category called $c. Use an id from the categories list, or create_category first.")
+                    else -> throw BadInput("More than one category is called $c; use its id: " + m.joinToString(", ") { it.id } + ".")
+                }
+            }
+    }
+
+    private fun forAll(args: Map<String, JsonValue>): WriteRequest {
+        val example = entryArg(args, "entry")
+        val id = CounterpartyId.of(example) ?: throw BadInput("That entry names nobody, so there is no one to make a rule for. Use set_category.")
+        val person = id.kind == CounterpartyKind.PERSON
+        // The direction as the categoriser reads it, so the rule covers exactly these entries.
+        val direction = MoneyDirection.of(example)
+        val all = entries.filter { CounterpartyId.of(it) == id && (!person || MoneyDirection.of(it) == direction) }
+        if (all.size > MAX_WRITES_PER_CALL) throw BadInput("That is more than $MAX_WRITES_PER_CALL entries in one change.")
+        val future = when (val v = args["include_future"]) {
+            null, JsonValue.Null -> true
+            is JsonValue.Bool -> v.value
+            else -> throw BadInput("include_future must be true or false.")
+        }
+        return WriteRequest.SetCategoryForAll(id.value, if (person) direction.name else null, all.map { it.key }, categoryArg(args), future)
+    }
+
+    /** What a write tool's result says to the model once the app applied it. */
+    fun applied(action: ChatAction): ToolOutcome = ToolOutcome(
+        Json.render(
+            Json.obj(
+                "done" to Json.str(action.kind.name.lowercase(Locale.ROOT)),
+                "changed" to Json.str(action.count.toString() + " entr" + (if (action.count == 1) "y" else "ies")),
+                "note" to Json.str("applied in the app now; the owner sees it in the chat with an Undo button"),
+            ),
+        ),
+        false,
+    )
+
+    /** What a write tool's result says when the app refused it. */
+    fun refused(reason: String): ToolOutcome = error(reason)
+
+    // ---- Full detail: the whole ledger, sent once and cached -------------------------------------
+
+    /**
+     * Everything the app holds, as one compact text block: the accounts, the categories, the
+     * owner's rules, every entry (newest first while they fit in [maxChars]; the rest are named
+     * and searchable), each account's balance at each month end, recurring payments and review
+     * items. Amounts are in shillings with two decimals, as the provider printed them. Depends
+     * only on the data, never on the question or the clock, so it is a stable prefix to cache.
+     */
+    fun ledgerBlock(maxChars: Int = MAX_BLOCK_CHARS): String {
+        check(full) { "The ledger block is full detail only." }
+        val sb = StringBuilder()
+        sb.append("THE OWNER'S LEDGER (everything the app holds, on their phone)\n")
+        sb.append("Currency ").append(currency).append(". Amounts are exact, in shillings. Times are Nairobi time. ")
+        sb.append("Entry ids (t...) are what the tools take. Cite one entry's amount as {id} and its date and time as {id.when}.\n\n")
+        sb.append("## Accounts\n").append(entries.map { accountName(it.account) }.distinct().sorted().joinToString(", ")).append("\n\n")
+        sb.append("## Categories (id | name | group)\n")
+        for (c in data.extras.categories) sb.append(c.id).append(" | ").append(c.name).append(" | ").append(c.group).append(if (c.own) " | own\n" else "\n")
+        if (data.extras.rules.isNotEmpty()) {
+            sb.append("\n## The owner's rules (who | direction | category)\n")
+            for (r in data.extras.rules) sb.append(r.name?.let { plain(it, MAX_RAW_NAME) } ?: "?").append(" | ").append(r.direction?.lowercase(Locale.ROOT) ?: "any").append(" | ").append(r.category).append('\n')
+        }
+        if (data.extras.aliases.isNotEmpty()) {
+            sb.append("\n## Display names the owner gave\n")
+            val printed = entries.mapNotNull { e -> CounterpartyId.of(e)?.let { it.value to e.counterpartyName } }.toMap()
+            for ((cp, alias) in data.extras.aliases.entries.sortedBy { it.value }) {
+                sb.append(printed[cp]?.let { plain(it, MAX_RAW_NAME) } ?: "?").append(" -> ").append(alias).append('\n')
+            }
+        }
+        val tail = StringBuilder()
+        balanceTable(tail)
+        recurringTable(tail)
+        reviewTable(tail)
+        sb.append("\n## Entries, newest first\n")
+        sb.append("id|date time|account|in/out|kind|counts as|amount|fee|name|number|category|note|labels|balance after\n")
+        val budget = maxChars - sb.length - tail.length - 200
+        var used = 0
+        var listed = 0
+        val newest = entries.asReversed()
+        for (e in newest) {
+            val line = entryLine(e)
+            if (used + line.length > budget) break
+            sb.append(line)
+            used += line.length
+            listed++
+        }
+        if (listed < newest.size) {
+            val oldestListed = newest.getOrNull(listed - 1)?.let { dateText(DigestPeriod.dateOf(it.occurredAtMs)) } ?: "today"
+            sb.append("(").append(newest.size - listed).append(" older entries, before ").append(oldestListed)
+                .append(", are not listed here: use search_entries or list_transactions to read them.)\n")
+        }
+        sb.append(tail)
+        return sb.toString()
+    }
+
+    private fun entryLine(e: LedgerEntry): String {
+        val d = DigestPeriod.dateOf(e.occurredAtMs)
+        val c = cat(e)
+        fun cell(s: String?) = s?.replace('|', '/')?.replace('\n', ' ').orEmpty()
+        return listOf(
+            ids.idOf(e.key).orEmpty(),
+            d.toString() + " " + timeText(e),
+            accountName(e.account),
+            if (e.kind in INFLOW_KINDS) "in" else "out",
+            e.kind.name.lowercase(Locale.ROOT),
+            treatmentShort(e.treatment),
+            plainAmount(e.amount),
+            e.fee?.takeIf { it.minorUnits != 0L }?.let(::plainAmount),
+            cell(nameOf(e)) + (if (e.treatment == Treatment.INCOME) data.extras.payers.payerOf(e)?.takeIf { it != e.counterpartyName }?.let { " (payer " + cell(it) + ")" }.orEmpty() else ""),
+            cell(e.counterpartyNumber),
+            data.detail.categoryOf(e) ?: "",
+            cell(noteOf(e)),
+            labelsOf(e).joinToString(",") { cell(it) },
+            e.balanceAfter?.let(::plainAmount),
+        ).joinToString("|") { it ?: "" } + "\n"
+    }
+
+    private fun balanceTable(sb: StringBuilder) {
+        val withBalance = entries.filter { it.balanceAfter?.currency == currency }
+        if (withBalance.isEmpty() && data.detail.anchors.isEmpty()) return
+        sb.append("\n## Balances: the last one each account printed in each month\n")
+        for ((acct, list) in withBalance.groupBy { it.account }.toSortedMap()) {
+            val byMonth = list.groupBy { YearMonth.from(DigestPeriod.dateOf(it.occurredAtMs)) }.toSortedMap()
+            sb.append(accountName(acct)).append(": ")
+            sb.append(byMonth.entries.joinToString("; ") { (m, l) -> m.toString() + " " + plainAmount(l.last().balanceAfter!!) }).append('\n')
+        }
+        for (a in data.detail.anchors.sortedBy { it.atMs }) {
+            sb.append("The owner said ").append(accountName(a.account)).append(" held ").append(plainAmount(a.amount))
+                .append(" on ").append(DigestPeriod.dateOf(a.atMs)).append('\n')
+        }
+    }
+
+    private fun recurringTable(sb: StringBuilder) {
+        val charges = data.recurring?.charges.orEmpty()
+        if (charges.isEmpty()) return
+        sb.append("\n## Recurring payments (who | every | typical | last paid | next expected | status)\n")
+        for (c in charges) {
+            val name = c.latest.lines.firstOrNull()?.key?.let { byKey[it] }?.let(::nameOf) ?: NO_NAME
+            sb.append(name).append(" | ").append(if (c.cadence == Cadence.WEEKLY) "week" else "month").append(" | ").append(plainAmount(c.typical.total))
+                .append(" | ").append(c.lastDate).append(" | ").append(c.nextExpected).append(" | ").append(c.status.name.lowercase(Locale.ROOT)).append('\n')
+        }
+    }
+
+    private fun reviewTable(sb: StringBuilder) {
+        val open = data.extras.review.filter { !it.dismissed }
+        if (open.isEmpty()) return
+        sb.append("\n## Waiting for the owner's review (id | reason | entries)\n")
+        for (r in open) sb.append(r.id).append(" | ").append(r.reason.lowercase(Locale.ROOT)).append(" | ").append(r.entries.mapNotNull { ids.idOf(it) }.joinToString(",")).append('\n')
+    }
+
+    /**
+     * The answer with each entry reference ({t3k9x2a} for its amount, {t3k9x2a.when} for its date
+     * and time) made a figure in the book, so it is filled from the app's numbers and opens the
+     * entry. An id no entry has is left as written.
+     */
+    fun resolveEntryRefs(text: String): String = ENTRY_REF.replace(text) { m ->
+        val e = ids.keyOf(m.groupValues[1])?.let { byKey[it] } ?: return@replace m.value
+        val d = DigestPeriod.dateOf(e.occurredAtMs)
+        val ref = if (m.groupValues[2] == "when") {
+            book.add(ChatValue.When(dateText(d) + ", " + timeText(e)), listOf(e.key), "when")
+        } else {
+            book.add(ChatValue.Amount(e.amount), listOf(e.key), (nameOf(e) ?: "payment") + ", " + dateText(d), parts = listOf(e.amount), totalsOnly = !full)
+        }
+        "{$ref}"
+    }
+
     private fun flowLabel(flow: Flow) = when (flow) {
         Flow.OUT -> "money out"
         Flow.IN -> "money in"
@@ -705,6 +1100,48 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         const val NO_NAME = "no name on the message"
         const val NOT_A_BUSINESS = "not a business"
         const val NOT_A_PERSON = "not a person"
+        const val DEFAULT_SEARCH = 20
+        const val MAX_SEARCH = 50
+        const val MAX_RAW_NAME = 80
+        const val MAX_ALIAS = 60
+
+        /** The most entries one write call may change. */
+        const val MAX_WRITES_PER_CALL = 200
+
+        /**
+         * The ledger block's size. About sixty thousand tokens: room for a few thousand entries, and
+         * with the conversation still under the 100,000-token line past which Haiku 5.5 costs more.
+         */
+        const val MAX_BLOCK_CHARS = 180_000
+        const val MAX_AMOUNT_MINOR = 100_000_000_000L
+        const val RIDE_HAILING = "transport.ride_hailing"
+        private val AMOUNT = Regex("""\d{1,12}(?:\.\d{1,2})?""")
+        val ENTRY_REF = Regex("""\{\s*(t[0-9a-z]{${EntryIds.MIN_LEN},${EntryIds.MAX_LEN}})(?:\.(when))?\s*\}""")
+
+        /** Text as stored, on one line, without control characters, at most [max] characters. */
+        internal fun plain(s: String, max: Int): String {
+            val t = s.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").replace(Regex("\\s+"), " ").trim()
+            return if (t.length <= max) t else t.take(max).trimEnd()
+        }
+
+        /** "1250.00": an amount as the ledger block writes it. */
+        internal fun plainAmount(m: Money): String {
+            val abs = Math.abs(m.minorUnits)
+            return (if (m.minorUnits < 0) "-" else "") + (abs / 100) + "." + (abs % 100).toString().padStart(2, '0') + (if (m.currency != "KES") " " + m.currency else "")
+        }
+
+        internal fun treatmentShort(t: Treatment): String = when (t) {
+            Treatment.SPENDING -> "spending"
+            Treatment.INCOME -> "income"
+            Treatment.TRANSFER -> "transfer"
+            Treatment.PROBABLE_TRANSFER -> "probable transfer"
+            Treatment.REFUND -> "refund"
+            Treatment.UNCATEGORISED_REFUND -> "unmatched refund"
+            Treatment.PENDING_HOLD -> "pending hold"
+            Treatment.UNSETTLED_HOLD -> "unsettled hold"
+            Treatment.DEBT_REPAYMENT -> "loan repayment"
+            Treatment.DEBT_DISBURSEMENT -> "loan received"
+        }
 
         private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
         private val FOLD = Regex("[^\\p{L}\\p{N}]+")

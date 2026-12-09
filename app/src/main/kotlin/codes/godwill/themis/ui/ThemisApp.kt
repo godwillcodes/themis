@@ -169,6 +169,8 @@ data class ThemisAppState(
     val openUnlabelled: Boolean = false,
     /** A balance check's "Not quite" asked for this account's balance, ready to type, until the screen shows it. */
     val openBalance: AccountUi? = null,
+    /** The daily coach's notification asked for Ask Themis (connected build), until the screen shows it. */
+    val openChat: Boolean = false,
     /** The settings page. */
     val settings: SettingsUi = SettingsUi(),
     /** The balance cards at the top of home: each account now and over the month on screen. */
@@ -394,6 +396,15 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         if (state.openUnlabelled) {
             switchTab(AppTab.MONTH)
             page = PAGE_UNLABELLED
+            selectedToken = null
+            actions.onTabOpened()
+        }
+    }
+    LaunchedEffect(state.openChat) {
+        if (state.openChat) {
+            page = PAGE_CHAT
+            balanceOpen = null
+            pendingEntry = null
             selectedToken = null
             actions.onTabOpened()
         }

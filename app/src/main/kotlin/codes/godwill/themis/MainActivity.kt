@@ -321,6 +321,10 @@ class MainActivity : FragmentActivity() {
                 FlavorDigest.openSummaries()
                 graph.deepLinks.open(DeepLink.Digest)
             }
+            IncomingLink.Coach -> {
+                codes.godwill.themis.chat.FlavorChat.openCoach()
+                graph.deepLinks.open(DeepLink.Chat)
+            }
         }
     }
 

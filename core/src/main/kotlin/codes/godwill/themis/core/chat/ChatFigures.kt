@@ -12,12 +12,10 @@ import codes.godwill.themis.core.digest.formatShare
  * The AI chat: the owner asks about their money and the model answers in words. Pure, like the
  * digest: no clock, no I/O, no randomness, no logging, and no network code.
  *
- * Arithmetic happens in code. The model never sees a figure it could quote as its own: every
- * figure a tool gives it comes with a reference ("f12"), and the model writes the reference in
- * curly braces ("{f12}") where the figure belongs. The app fills each reference from its own
- * numbers ([ChatFigure.display], always exact) and links it to the entries behind it. A figure
- * the model writes itself, or a reference no tool gave, is never shown as a figure
- * ([ChatAnswer.parse]).
+ * Arithmetic happens in code. Every total a tool gives the model comes with a reference ("f12"),
+ * and the model writes the reference in curly braces ("{f12}") where the figure belongs. The app
+ * fills each reference from its own numbers ([ChatFigure.display], always exact) and links it to
+ * the entries behind it. Words the model writes are shown as written ([ChatAnswer.parse]).
  */
 
 /** What a reference stands for. Held on the phone; only [ChatFigure.sent] went to the model. */
@@ -84,25 +82,12 @@ class ChatFigure(
  */
 class FigureBook(
     initial: Collection<ChatFigure> = emptyList(),
-    names: Collection<String> = emptyList(),
     nextRef: Int = 1,
     /** Everything this conversation sent in totals only, so no later figure can be subtracted to tell one person ([ChatTools]). */
     val guard: SentGuard = SentGuard(),
 ) {
     private val byRef = LinkedHashMap<String, ChatFigure>()
     private var next = maxOf(1, nextRef)
-    private val digitNames = LinkedHashSet<String>(names)
-
-    /**
-     * Names the tools sent that hold a digit ("Naivas Westlands 2"). The answer checker lets the
-     * model write these as they were sent; any other digit is a figure it made up.
-     */
-    val namesWithDigits: Set<String> get() = digitNames
-
-    /** Notes a name a tool sent, for [namesWithDigits]. */
-    fun noteName(name: String) {
-        if (name.any { Character.isDigit(it) }) digitNames += name
-    }
 
     init {
         for (f in initial) {
@@ -160,7 +145,7 @@ class FigureBook(
                 ChatFigure(f.ref, f.value, f.sent, f.entries.takeLast(maxEntries), f.label, f.parts?.takeLast(maxEntries), f.totalsOnly)
             }
         }
-        return FigureBook(kept, digitNames, next, guard)
+        return FigureBook(kept, next, guard)
     }
 
     override fun toString(): String = "FigureBook(figures=${byRef.size})"
@@ -170,7 +155,6 @@ class FigureBook(
 
         /** The book as the phone keeps it. Holds amounts and entry keys: kept in no-backup storage only. */
         fun encode(book: FigureBook): JsonValue = Json.obj(
-            "names" to JsonValue.Arr(book.namesWithDigits.map { Json.str(it) }),
             "next" to Json.num(book.next.toLong()),
             "figures" to encodeFigures(book),
             "guard" to encodeGuard(book.guard),
@@ -238,7 +222,6 @@ class FigureBook(
         /** The book from [encode]'s form. A figure that cannot be read is left out; the rest are kept. */
         fun decode(v: JsonValue?): FigureBook {
             val root = (v as? JsonValue.Obj)?.fields
-            val names = (root?.get("names") as? JsonValue.Arr)?.items.orEmpty().mapNotNull { (it as? JsonValue.Str)?.value }
             val items = (root?.get("figures") as? JsonValue.Arr)?.items.orEmpty()
             val out = ArrayList<ChatFigure>()
             for (item in items) {
@@ -269,7 +252,7 @@ class FigureBook(
                 out += ChatFigure(ref, value, s("sent") ?: continue, entries, s("label").orEmpty(), whole, totalsOnly)
             }
             val next = (root?.get("next") as? JsonValue.Num)?.text?.toIntOrNull() ?: 1
-            return FigureBook(out, names, next, decodeGuard(root?.get("guard")))
+            return FigureBook(out, next, decodeGuard(root?.get("guard")))
         }
     }
 }

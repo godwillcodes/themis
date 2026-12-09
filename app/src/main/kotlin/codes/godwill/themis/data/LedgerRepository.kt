@@ -485,6 +485,9 @@ class LedgerRepository(
         return true
     }
 
+    /** Entries the AI chat labelled: their "what was this for?" prompts go away, as after an answer here. */
+    suspend fun labelled(keys: Collection<TransactionKey>) = onLabelled(keys)
+
     /** The first-run pass: uncategorised spending grouped by merchant and person, biggest first. */
     fun firstRun(): Flow<FirstRunPlan> = categories.firstRun()
 

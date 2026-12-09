@@ -26,6 +26,9 @@ sealed interface DeepLink {
 
     /** Open [account]'s balance, asking for the right figure ("Not quite" on a balance check). */
     data class Balance(val account: codes.godwill.themis.core.Provider) : DeepLink
+
+    /** Open Ask Themis (the daily coach's reading; the connected build only). */
+    data object Chat : DeepLink
 }
 
 /**

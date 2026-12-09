@@ -174,6 +174,7 @@ class ThemisViewModel(
                             pickerKey = null,
                         )
                     }
+                    DeepLink.Chat -> ui.update { it.copy(openChat = true, pickerKey = null) }
                 }
                 repository.deepLinks.consume(link)
             }
@@ -269,7 +270,7 @@ class ThemisViewModel(
             launch { repository.confirmTransferLink(TransactionKey.restore(out), TransactionKey.restore(into), true) }
         },
         onDismissMessage = { ui.update { it.copy(messagePreview = null) } },
-        onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false, openUnlabelled = false, openBalance = null) } },
+        onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false, openUnlabelled = false, openBalance = null, openChat = false) } },
         onSetBalance = { account, amount ->
             val provider = BalancesUiMapper.providerOf(account)
             if (provider in BALANCE_ACCOUNTS) {

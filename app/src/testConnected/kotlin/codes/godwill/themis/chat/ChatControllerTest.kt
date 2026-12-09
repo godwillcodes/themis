@@ -104,6 +104,7 @@ class ChatControllerTest {
     @Test fun `with no key nothing is sent, and the owner is told`() {
         val client = answering()
         preferences.consented = true
+        preferences.consentedFull = true
         val c = controller(client, vault = OneKeyVault(has = false))
         c.send("Anything?")
         assertTrue(client.bodies.isEmpty())
@@ -113,6 +114,7 @@ class ChatControllerTest {
     @Test fun `a ledger that does not load sends nothing`() {
         val client = answering()
         preferences.consented = true
+        preferences.consentedFull = true
         val c = controller(client, source = { null })
         c.send("Anything?")
         assertTrue(client.bodies.isEmpty())
@@ -122,6 +124,7 @@ class ChatControllerTest {
     @Test fun `a failure is kept warmly, and asking again replaces it`() {
         val client = ScriptedClient(ChatCallResult.Failed(DigestProblem.OVERLOADED))
         preferences.consented = true
+        preferences.consentedFull = true
         val c = controller(client)
         c.send("How much?")
         assertEquals(ChatProblem.OVERLOADED.name, c.state.value.open!!.exchanges.single().problem)
@@ -141,6 +144,7 @@ class ChatControllerTest {
     @Test fun `stopping keeps nothing and gives the question back`() {
         val client = answering().also { it.gate = CompletableDeferred() }
         preferences.consented = true
+        preferences.consentedFull = true
         val c = controller(client)
         c.send("How much?")
         assertNotNull(c.state.value.pending)
@@ -168,6 +172,7 @@ class ChatControllerTest {
         val file = File(dir, ChatStorage.CONVERSATIONS_FILE)
         val book = FigureBook()
         preferences.consented = true
+        preferences.consentedFull = true
         val c = controller(answering(), source = { ChatTestData.data(it) })
         c.send("How much in November?")
         val made = c.state.value.open!!
@@ -198,11 +203,13 @@ class ChatControllerTest {
 
     @Test fun `switching to totals only never sends a full-detail answer again`() {
         preferences.consented = true
+        preferences.consentedFull = true
         val client = ScriptedClient(ChatTestData.text("You sent the most to JANE EXAMPLE."))
         val c = controller(client)
         c.send("Who did I send the most to? My number is 0700000001.")
-        assertFalse(client.bodies.single().contains("0700000001"), "a number in the question is taken out before it goes")
-        assertEquals("Who did I send the most to? My number is [removed].", c.state.value.open!!.exchanges.single().question, "kept and shown as sent")
+        // Full detail: the question goes and is kept as typed (the owner's choice).
+        assertTrue(client.bodies.single().contains("0700000001"))
+        assertEquals("Who did I send the most to? My number is 0700000001.", c.state.value.open!!.exchanges.single().question, "kept and shown as sent")
         ai.scope = codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY
         c.refresh()
         c.send("And last month?")
@@ -219,6 +226,7 @@ class ChatControllerTest {
 
     @Test fun `a switch to totals only made after the page opened holds for the next question`() {
         preferences.consented = true
+        preferences.consentedFull = true
         val client = ScriptedClient(ChatTestData.text("All done."))
         val c = controller(client)
         assertEquals(codes.godwill.themis.core.digest.DigestScope.FULL_DETAIL, c.state.value.scope)
@@ -233,6 +241,7 @@ class ChatControllerTest {
 
     @Test fun `Stop pressed while the answer is being saved still shows it, and the page is not stuck`() {
         preferences.consented = true
+        preferences.consentedFull = true
         lateinit var c: ChatController
         var stops = 0
         val stopping = object : ChatStore by store {
@@ -256,6 +265,7 @@ class ChatControllerTest {
 
     @Test fun `delete all while an answer is being saved leaves nothing behind`() {
         preferences.consented = true
+        preferences.consentedFull = true
         lateinit var c: ChatController
         val deleting = object : ChatStore by store {
             override fun save(conversation: ChatConversation) {

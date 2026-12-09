@@ -259,10 +259,12 @@ private fun ChatPane(
                     Spacer(Modifier.height(Spacing.x2))
                     val answer = remember(open?.id, i, exchange.answer) { open?.let { actions.answerOf(it, exchange) } }
                     if (answer != null) {
-                        AnswerCard(answer, exchange, onFigure, notKept = last && state.notKept)
+                        AnswerCard(answer, exchange, onFigure, notKept = last && state.notKept, onUndo = { a -> open?.let { actions.undo(it.id, a.id) } })
                     } else {
                         val problem = ChatProblem.byName(exchange.problem) ?: ChatProblem.BAD_RESPONSE
-                        ProblemCard(problem, exchange, onRetry = if (last && pending == null) actions::retry else null, onOpenKeys = onOpenKeys)
+                        ProblemCard(problem, exchange, onRetry = if (last && pending == null) actions::retry else null, onOpenKeys = onOpenKeys,
+                            onUndo = { a -> open?.let { actions.undo(it.id, a.id) } },
+                        )
                     }
                 }
             }

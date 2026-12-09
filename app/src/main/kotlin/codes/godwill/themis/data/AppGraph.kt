@@ -92,6 +92,9 @@ class AppGraph(
         cancelAllPrompts = { prompts?.cancelAll() },
     )
 
+    /** The AI chat's changes and their undo, over [repository]. */
+    val chatEdits = ChatEdits(database, repository, clock)
+
     private class Controls(private val parts: NotifyParts) : NotificationControls {
         override val quietHours: Flow<QuietHours> get() = parts.settings.quietHoursFlow
         override fun setQuietHours(value: QuietHours) = parts.settings.setQuietHours(value)

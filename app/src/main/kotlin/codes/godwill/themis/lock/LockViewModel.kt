@@ -48,6 +48,7 @@ object IntentLinks {
             ?.takeIf { name -> codes.godwill.themis.core.balances.BALANCE_ACCOUNTS.any { it.name == name } }
             ?.let(IncomingLink::Balance)
         codes.godwill.themis.digest.DigestLinks.ACTION_SUMMARIES -> IncomingLink.Summaries
+        codes.godwill.themis.chat.ChatLinks.ACTION_COACH -> IncomingLink.Coach
         else -> null
     }
 }
@@ -68,6 +69,7 @@ object SavedLinks {
     private const val KIND_TODAY = "today"
     private const val KIND_BALANCE = "balance"
     private const val KEY_ACCOUNT = "codes.godwill.themis.lock.PENDING_ACCOUNT"
+    private const val KIND_COACH = "coach"
 
     fun save(link: IncomingLink?, out: Bundle) {
         when (link) {
@@ -85,6 +87,7 @@ object SavedLinks {
                 out.putString(KEY_KIND, KIND_BALANCE)
                 out.putString(KEY_ACCOUNT, link.account)
             }
+            IncomingLink.Coach -> out.putString(KEY_KIND, KIND_COACH)
         }
     }
 
@@ -97,6 +100,7 @@ object SavedLinks {
         KIND_UNLABELLED -> IncomingLink.Unlabelled
         KIND_TODAY -> IncomingLink.Today
         KIND_BALANCE -> saved.getString(KEY_ACCOUNT)?.let(IncomingLink::Balance)
+        KIND_COACH -> IncomingLink.Coach
         else -> null
     }
 }

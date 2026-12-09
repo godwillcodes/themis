@@ -48,13 +48,23 @@ class ChatClientTest {
         val messages = listOf(ChatHistory.message("user", "How much on food?"))
         val body = obj(ChatRequest.body(DigestModel.HAIKU, DigestScope.FULL_DETAIL, messages))
         assertEquals("claude-haiku-5-5", (body["model"] as JsonValue.Str).value)
-        assertEquals("4096", (body["max_tokens"] as JsonValue.Num).text)
+        assertEquals(ChatRequest.MAX_TOKENS.toString(), (body["max_tokens"] as JsonValue.Num).text)
         assertEquals("low", ((body["output_config"] as JsonValue.Obj).fields["effort"] as JsonValue.Str).value)
         assertNull(body["tool_choice"])
         assertNull(body["temperature"], "no sampling settings: current models refuse them")
         assertNull(body["thinking"], "thinking is left at the model's adaptive default")
         val names = (body["tools"] as JsonValue.Arr).items.map { ((it as JsonValue.Obj).fields["name"] as JsonValue.Str).value }
-        assertEquals(listOf("overview", "totals", "compare_periods", "list_transactions", "recurring_payments", "balances"), names)
+        assertEquals(
+            listOf(
+                "overview", "totals", "compare_periods", "list_transactions", "recurring_payments", "balances",
+                "search_entries", "get_entry", "income_by_payer", "spending_by",
+                "set_category", "set_category_for_all", "create_category", "add_note", "mark_transfer", "mark_not_transfer", "mark_ride",
+                "set_balance", "rename_counterparty_display", "dismiss_review_item",
+            ),
+            names,
+        )
+        // No tool deletes, exports, or touches a key or the lock.
+        assertTrue(names.none { n -> listOf("delete", "export", "key", "lock", "send").any { it in n } })
 
         val last = obj(ChatRequest.body(DigestModel.HAIKU, DigestScope.FULL_DETAIL, messages, toolsAllowed = false))
         assertEquals("none", ((last["tool_choice"] as JsonValue.Obj).fields["type"] as JsonValue.Str).value)

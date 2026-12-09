@@ -27,6 +27,9 @@ sealed interface IncomingLink {
 
     /** An account's balance, ready to type the right figure ("Not quite" on a balance check). [account] is a provider's name. */
     data class Balance(val account: String) : IncomingLink
+
+    /** Ask Themis, on the daily coach's newest reading (the connected build only). */
+    data object Coach : IncomingLink
 }
 
 /**
