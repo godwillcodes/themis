@@ -761,4 +761,103 @@ class PromptNotificationTest {
         }
         assertFalse(NotificationPrivacy.redact(noKeyguard))
     }
+
+    // ---- Wave 3 review fixes -----------------------------------------------------------------------
+
+    @Test
+    fun `a prompt whose payment got a category another way is taken away by the next pass`() {
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        later()
+        assertEquals(1, notifications().size)
+        // A rule made outside the prompt (the chat, say), with no dismiss of its own.
+        val merchant = runBlocking { h.database.memory().allPrompts() }.single().merchant!!
+        runBlocking { h.database.memory().insert(codes.godwill.themis.data.db.MerchantAnswerRow(counterparty = merchant, category = "food.groceries", madeAtMs = h.clock.now)) }
+        val pass = later(minute)
+        assertEquals(0, pass.waiting, "answered by the rule")
+        assertTrue(notifications().isEmpty(), "the payment is not waiting any more")
+    }
+
+    @Test
+    fun `a prompt whose payment became a transfer is taken away`() {
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        scan()
+        later()
+        assertEquals(1, notifications().size)
+        val key = keyFor("EXAMPLE SHOP")
+        runBlocking { h.database.edits().insert(codes.godwill.themis.data.db.TransferMarkEditRow(txKey = key.value, isTransfer = true, madeAtMs = h.clock.now)) }
+        runBlocking { h.ingestor.rebuildLedger(ScanTrigger.OWNER_EDIT) }
+        assertEquals(Treatment.TRANSFER, runBlocking { h.database.ledger().load() }.entries.single { it.key == key }.treatment)
+        assertTrue(notifications().isEmpty())
+    }
+
+    @Test
+    fun `taking every prompt away forgets their reminders and ride answers too`() {
+        h.notificationSettings.setRemindersSent(1, 2)
+        h.notificationSettings.markNotRide(1)
+        h.graph.prompts!!.cancelAll()
+        assertEquals(0, h.notificationSettings.remindersSent(1), "prompt ids start again from 1")
+        assertFalse(h.notificationSettings.notRide(1))
+    }
+
+    @Test
+    fun `a prompt pass that fails still books a later check`() {
+        val broken = object : PromptPoster by h.poster {
+            override fun canPost(): Boolean = throw IllegalStateException("notification service gone")
+            override fun cancelRoundUps() = throw IllegalStateException("notification service gone")
+        }
+        val scheduler = codes.godwill.themis.testing.RecordingScheduler()
+        val service = PromptService(h.graph.categories, broken, scheduler, h.notificationSettings, h.clock)
+        assertEquals(PromptPassResult.NONE, runBlocking { service.check() })
+        assertEquals(listOf(h.clock.now + PromptService.RETRY_AFTER_FAILURE_MS), scheduler.requests, "the chain of checks goes on")
+    }
+
+    @Test
+    fun `the fixed notification ids sit far above any prompt id and never collide`() {
+        val fixed = listOf(
+            codes.godwill.themis.places.PlaceCaptureService.NOTIFICATION_ID,
+            DailyUpdateNotice.NOTIFICATION_ID, WeeklySummary.NOTIFICATION_ID, AndroidPromptPoster.ROUND_UP_ID, AndroidPromptPoster.SUMMARY_ID,
+        ) + codes.godwill.themis.core.Provider.entries.map(BalanceCheckNotice::notificationId)
+        assertEquals(fixed.size, fixed.toSet().size)
+        assertTrue(fixed.all { it > Int.MAX_VALUE - 1_000 }, "prompt ids count up from 1")
+    }
+
+    @Test
+    fun `only the prompt whose payment stopped waiting goes, the other stays`() {
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        sms("AirtelMoney", airtelPay(12, "EXAMPLE TRADERS", 200, 1800))
+        scan()
+        later()
+        assertEquals(2, notifications().size)
+        val rows = runBlocking { h.database.memory().allPrompts() }
+        val shop = rows.single { it.txKey == keyFor("EXAMPLE SHOP").value }.merchant!!
+        runBlocking { h.database.memory().insert(codes.godwill.themis.data.db.MerchantAnswerRow(counterparty = shop, category = "food.groceries", madeAtMs = h.clock.now)) }
+        val pass = later(minute)
+        assertEquals(1, pass.waiting)
+        assertEquals(listOf("Example Traders"), notifications().map(::payee))
+    }
+
+    @Test
+    fun `a failed pass keeps a sooner check booked before it`() {
+        var broken = false
+        val poster = object : PromptPoster by h.poster {
+            override fun canPost(): Boolean = if (broken) throw IllegalStateException("gone") else h.poster.canPost()
+            override fun cancelRoundUps() = if (broken) throw IllegalStateException("gone") else h.poster.cancelRoundUps()
+        }
+        val scheduler = codes.godwill.themis.testing.RecordingScheduler()
+        val service = PromptService(h.graph.categories, poster, scheduler, h.notificationSettings, h.clock)
+        h.clock.now += minute
+        sms("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000))
+        runBlocking { h.ingestor.scan(ScanTrigger.MANUAL) }
+        h.clock.now += settle
+        runBlocking { service.check() }
+        val booked = scheduler.requests.last()
+        h.clock.now = booked - 5 * minute
+        broken = true
+        runBlocking { service.check() }
+        assertEquals(booked, scheduler.requests.last(), "the check five minutes away is not pushed back half an hour")
+    }
 }

@@ -50,9 +50,15 @@ class OfflineChatTest {
     @Test fun `the cleanup cancels the daily coach's runs, and this build has no coach to send anything`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val cancelled = mutableListOf<String>()
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        for (id in listOf(ChatStorage.COACH_CHANNEL, ChatStorage.LEGACY_COACH_CHANNEL)) {
+            manager.createNotificationChannel(android.app.NotificationChannel(id, "Daily coach", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        }
         OfflineChatCleanup.run(app) { cancelled += it }
         assertTrue(ChatStorage.COACH_EVENING_WORK in cancelled && ChatStorage.COACH_MORNING_WORK in cancelled)
+        assertTrue(manager.getNotificationChannel(ChatStorage.COACH_CHANNEL) == null && manager.getNotificationChannel(ChatStorage.LEGACY_COACH_CHANNEL) == null, "both coach channels are deleted")
         FlavorChat.openCoach()
+        FlavorChat.redactShown(app, true)
         for (name in listOf("codes.godwill.themis.coach.CoachWork", "codes.godwill.themis.coach.DailyCoachRunner", "codes.godwill.themis.chat.net.AnthropicChatClient")) {
             assertTrue(runCatching { Class.forName(name) }.isFailure, "$name is not in the offline build")
         }

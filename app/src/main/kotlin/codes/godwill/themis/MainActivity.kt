@@ -318,6 +318,7 @@ class MainActivity : FragmentActivity() {
             IncomingLink.Insights -> graph.deepLinks.open(DeepLink.Insights)
             IncomingLink.Unlabelled -> graph.deepLinks.open(DeepLink.Unlabelled)
             IncomingLink.Today -> graph.deepLinks.open(DeepLink.Today)
+            is IncomingLink.Day -> graph.deepLinks.open(DeepLink.Day(java.time.LocalDate.ofEpochDay(link.epochDay)))
             is IncomingLink.Balance -> codes.godwill.themis.core.Provider.entries.firstOrNull { it.name == link.account }
                 ?.let {
                     // "Not quite": the owner gives the figure in the app, so the question is answered.
@@ -378,8 +379,9 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Notifications follow the app lock: when it (or the phone's screen lock) changed, the
-     * prompts on show are posted again, redacted or in full, and a weekly summary, daily update or
-     * balance question on show loses its figures (and the balance question its Right button).
+     * prompts on show are posted again, redacted or in full, and a weekly summary, daily update,
+     * coach reading or balance question on show loses its figures (and the balance question its
+     * Right button).
      */
     private fun notificationsFollowLock() {
         val redact = NotificationPrivacy.redact(this)
@@ -391,6 +393,7 @@ class MainActivity : FragmentActivity() {
             WeeklySummary.redactShown(app, redact)
             codes.godwill.themis.notify.DailyUpdateNotice.redactShown(app, redact)
             codes.godwill.themis.notify.BalanceCheckNotice.redactShown(app, redact)
+            codes.godwill.themis.chat.FlavorChat.redactShown(app, redact)
         }
     }
 

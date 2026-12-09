@@ -74,6 +74,14 @@ class PromptService(
 ) {
     private val mutex = Mutex()
 
+    /** The next check this service booked, so a failed pass never pushes a sooner one back. */
+    @Volatile private var bookedAt: Long? = null
+
+    companion object {
+        /** A pass that failed asks for another this much later, so the reminders and the round-up never stop for good. */
+        const val RETRY_AFTER_FAILURE_MS = 30 * 60 * 1000L
+    }
+
     /**
      * Prompts this service took away whose removal the system may not have reported yet (posting
      * and cancelling reach the notification service asynchronously). Left out of what is on show
@@ -110,6 +118,16 @@ class PromptService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            // The pass books the next check itself; a failed one could not, so it is booked here.
+            // A sooner check booked before is kept (the booking replaces it).
+            try {
+                val now = clock()
+                val retry = now + RETRY_AFTER_FAILURE_MS
+                val at = bookedAt?.takeIf { it > now }?.let { minOf(it, retry) } ?: retry
+                scheduler.checkAt(at, now)
+                bookedAt = at
+            } catch (_: Exception) {
+            }
             PromptPassResult.NONE
         }
     }
@@ -161,7 +179,10 @@ class PromptService(
         }
         val follow = followUp(now, ledger, memory, firstSeen, baseline, quiet, level, offered, postedIds)
         next = listOfNotNull(next, follow.nextAtMs).minOrNull()
-        next?.let { scheduler.checkAt(it, now) }
+        next?.let {
+            scheduler.checkAt(it, now)
+            bookedAt = it
+        }
         return PromptPassResult(posted, held, collected, next, follow.reminded, follow.waiting, follow.roundUp)
     }
 
@@ -195,14 +216,20 @@ class PromptService(
     ): FollowUp {
         val waiting = waiting(ledger, memory, firstSeen, baseline, now)
         if (waiting.isEmpty()) {
+            // Nothing waits: a prompt still on show was answered another way (a rule from the chat,
+            // a transfer, "always this" on another payment), so it goes.
+            cancelPrompts(shownNow() - postedIds)
             poster.cancelRoundUps()
             settings.forgetRemindersExcept(emptyList())
             return FollowUp(0, 0, false, null)
         }
+        val tokens = latestTokens(waiting)
+        // A prompt on show whose payment no longer waits (or an older prompt for one that does) goes.
+        val stale = shownNow() - postedIds - tokens.map { it.second.notificationId }.toSet()
+        if (stale.isNotEmpty()) cancelPrompts(stale)
         if (!poster.canPost()) return FollowUp(0, waiting.size, false, null)
         var next: Long? = null
         var reminded = 0
-        val tokens = latestTokens(waiting)
         for ((entry, token) in tokens) {
             val sent = settings.remindersSent(token.notificationId)
             val step = Reminders.step(level, token.madeAtMs, sent, now, quiet)
@@ -329,10 +356,18 @@ class PromptService(
     /** Takes away the notifications [ids]: a prompt whose token stands for nothing any more. */
     suspend fun cancel(ids: Collection<Int>) = quietly { cancelPrompts(ids) }
 
-    /** Takes away every prompt on show: the message-key secret changed, so no token stands for anything. */
+    /**
+     * Takes away every prompt on show: the message-key secret changed, so no token stands for
+     * anything. Their reminder and "not a ride" records go too: notification ids start again from
+     * 1, and a new prompt must not inherit an old one's.
+     */
     fun cancelAll() {
         try {
             poster.cancelAllPrompts()
+        } catch (_: Exception) {
+        }
+        try {
+            settings.forgetRemindersExcept(emptyList())
         } catch (_: Exception) {
         }
     }

@@ -103,7 +103,8 @@ class DailyAndBalanceNoticeTest {
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
         assertEquals("Your day in money is in.", title(n.publicVersion))
         assertTrue(n.flags and Notification.FLAG_LOCAL_ONLY != 0)
-        assertEquals(IncomingLink.Today, IntentLinks.from(shadowOf(n.contentIntent).savedIntent))
+        // The day it reported, so a tap after midnight on the 1st still opens the month it describes.
+        assertEquals(IncomingLink.Day(LocalDate.of(2026, 2, 1).toEpochDay()), IntentLinks.from(shadowOf(n.contentIntent).savedIntent, today = LocalDate.of(2026, 2, 2)))
         val next = WorkManager.getInstance(h.context).getWorkInfosForUniqueWork(DailyUpdateNotice.WORK_NAME).get()
         assertTrue(next.any { !it.state.isFinished }, "tomorrow's is scheduled")
     }
@@ -143,7 +144,9 @@ class DailyAndBalanceNoticeTest {
         val quiet = QuietHours()
         assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { null }, evening, quiet))
         assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { evening - 6 * 60 * minute }, evening, quiet), "asked earlier today")
-        assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { evening - day }, evening, quiet), "asked yesterday, not answered")
+        assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { evening - day }, evening, quiet), "asked yesterday, not answered: at most weekly")
+        assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { evening - 6 * day }, evening, quiet), "six days ago")
+        assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { evening - 7 * day }, evening, quiet), "a week ago, not answered: asked again")
         val night = LocalDateTime.of(2026, 2, 1, 23, 0).atZone(NAIROBI).toInstant().toEpochMilli()
         assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { null }, night, quiet))
     }
@@ -351,10 +354,113 @@ class DailyAndBalanceNoticeTest {
 
     @Test
     fun `the new links survive the lock's saved state`() {
-        for (link in listOf(IncomingLink.Unlabelled, IncomingLink.Today, IncomingLink.Balance("ABSA"))) {
+        for (link in listOf(IncomingLink.Unlabelled, IncomingLink.Today, IncomingLink.Balance("ABSA"), IncomingLink.Day(LocalDate.of(2026, 2, 1).toEpochDay()))) {
             val b = android.os.Bundle()
             SavedLinks.save(link, b)
             assertEquals(link, SavedLinks.restore(b))
         }
+    }
+
+    // ---- Wave 3 review fixes -----------------------------------------------------------------------
+
+    @Test
+    fun `a run a few minutes early schedules tomorrow's update, not this evening's again`() {
+        val due = LocalDateTime.of(2026, 2, 1, 20, 30).atZone(NAIROBI).toInstant().toEpochMilli()
+        val m = 20 * 60 + 30
+        assertEquals(due + day, DailyUpdateNotice.nextAfterRunAtMs(due - 5 * minute, m), "run five minutes early: the next is tomorrow")
+        assertEquals(due + day, DailyUpdateNotice.nextAfterRunAtMs(due + 2 * minute, m))
+        val late = LocalDateTime.of(2026, 2, 2, 0, 20).atZone(NAIROBI).toInstant().toEpochMilli()
+        assertEquals(due + day, DailyUpdateNotice.nextAfterRunAtMs(late, m), "a run after midnight: this evening's")
+    }
+
+    @Test
+    fun `a daily run that fails still schedules the next one`() {
+        runCatching { runBlocking { DailyUpdateNotice.run(h.context, evening, ledger = { throw IllegalStateException("database gone") }) } }
+        val next = WorkManager.getInstance(h.context).getWorkInfosForUniqueWork(DailyUpdateNotice.WORK_NAME).get()
+        assertTrue(next.any { !it.state.isFinished }, "tomorrow's is scheduled even though this run failed")
+    }
+
+    @Test
+    fun `a balance look that fails does not throw`() {
+        val broken = object : BalanceCheckSource by BalanceCheckSource.DEFAULT {
+            override fun due(ledger: codes.godwill.themis.core.engine.Ledger, anchors: List<codes.godwill.themis.core.balances.BalanceAnchor>, records: List<codes.godwill.themis.core.balances.BalanceCheckRecord>, nowMs: Long): List<BalanceQuestion> =
+                throw IllegalStateException("engine gone")
+        }
+        assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, evening, source = broken) })
+    }
+
+    @Test
+    fun `a usual day of nothing is never called KSh 0`() {
+        val none = DailyUpdateNotice.words(h.context.resources, update(0, 0, null, null, 5_000_00, null))
+        assertEquals(listOf("Your wallet had the day off.", "Month so far: KSh 5,000."), none.lines.map { it.replace('\u00A0', ' ') })
+        val some = DailyUpdateNotice.words(h.context.resources, update(450_00, 0, 450_00, null, 5_000_00, null))
+        assertEquals("Your usual day costs nothing.", some.lines.first())
+        assertFalse(some.lines.any { it.replace('\u00A0', ' ').contains("KSh 0") })
+    }
+
+    @Test
+    fun `an update about yesterday says yesterday`() {
+        val u = update(2_340_00, 2_000_00, 1_250_00, "UBER", 48_000_00, null)
+        val next = LocalDate.of(2026, 2, 2)
+        assertEquals("KSh 2,340 spent yesterday", DailyUpdateNotice.words(h.context.resources, u, today = next).title.replace('\u00A0', ' '))
+        assertEquals("Nothing spent yesterday", DailyUpdateNotice.words(h.context.resources, update(0, null, null, null, 0, null), today = next).title)
+        assertEquals(
+            "No shilling spending yesterday",
+            DailyUpdateNotice.words(h.context.resources, update(0, null, null, null, 0, null).copy(otherCurrencyToday = true), today = next).title,
+        )
+        assertEquals("KSh 2,340 spent today", DailyUpdateNotice.words(h.context.resources, u).title.replace('\u00A0', ' '))
+    }
+
+    @Test
+    fun `a run just after midnight reports yesterday as yesterday, and its tap opens that day`() {
+        h.notificationSettings.setDailyUpdateMinute(23 * 60 + 30)
+        h.provider.add("AirtelMoney", Fixtures.airtelPay(11, "EXAMPLE SHOP", 450, 2000), evening - 60 * minute)
+        scan()
+        val late = LocalDateTime.of(2026, 2, 2, 0, 20).atZone(NAIROBI).toInstant().toEpochMilli()
+        assertTrue(runBlocking { DailyUpdateNotice.run(h.context, late) })
+        val n = assertNotNull(shown(DailyUpdateNotice.NOTIFICATION_ID))
+        assertEquals("KSh 450 spent yesterday", title(n))
+        val day = IncomingLink.Day(LocalDate.of(2026, 2, 1).toEpochDay())
+        assertEquals(day, IntentLinks.from(shadowOf(n.contentIntent).savedIntent, today = LocalDate.of(2026, 2, 2)))
+        // Turning the app lock on keeps the day on the tap.
+        DailyUpdateNotice.redactShown(h.context, redact = true)
+        val redacted = assertNotNull(shown(DailyUpdateNotice.NOTIFICATION_ID))
+        assertEquals("Your day in money is in.", title(redacted))
+        assertEquals(day, IntentLinks.from(shadowOf(redacted.contentIntent).savedIntent, today = LocalDate.of(2026, 2, 2)))
+        assertEquals(day.epochDay, redacted.extras.getLong(DailyUpdateNotice.EXTRA_DAY, -1), "kept for the next repost")
+    }
+
+    @Test
+    fun `quiet hours that cover eleven move the balance look to their end`() {
+        assertEquals(11 * 60, BalanceCheckNotice.lookMinute(QuietHours()))
+        assertEquals(12 * 60, BalanceCheckNotice.lookMinute(QuietHours(enabled = true, startMinute = 22 * 60, endMinute = 12 * 60)))
+        assertEquals(11 * 60, BalanceCheckNotice.lookMinute(QuietHours(enabled = false, startMinute = 22 * 60, endMinute = 12 * 60)))
+    }
+
+    @Test
+    fun `changing quiet hours runs the prompt check again and moves the balance look`() {
+        h.scheduler.requests.clear()
+        h.repository.notifications!!.setQuietHours(QuietHours(enabled = true, startMinute = 22 * 60, endMinute = 12 * 60))
+        assertEquals(listOf(h.clock.now), h.scheduler.requests, "a check now, under the new hours")
+        assertEquals(listOf(true), h.balanceSwitches, "the balance look rescheduled")
+    }
+
+    @Test
+    fun `only a recent day opens from a link, anything else opens today`() {
+        val today = LocalDate.of(2026, 2, 2)
+        fun link(day: Long) = IntentLinks.from(android.content.Intent(AndroidPromptPoster.ACTION_TODAY).putExtra(DailyUpdateNotice.EXTRA_DAY, day), today)
+        assertEquals(IncomingLink.Day(today.minusDays(1).toEpochDay()), link(today.minusDays(1).toEpochDay()))
+        assertEquals(IncomingLink.Today, link(0))
+        assertEquals(IncomingLink.Today, link(today.plusDays(400).toEpochDay()))
+        assertEquals(IncomingLink.Today, IntentLinks.from(android.content.Intent(AndroidPromptPoster.ACTION_TODAY), today))
+    }
+
+    @Test
+    fun `a look scheduled at eleven before quiet hours could move it is replaced at start`() {
+        assertTrue(BalanceCheckNotice.restarts(replace = false, stored = null, minute = 12 * 60), "an upgrade with quiet hours over eleven")
+        assertFalse(BalanceCheckNotice.restarts(replace = false, stored = null, minute = 11 * 60))
+        assertFalse(BalanceCheckNotice.restarts(replace = false, stored = 12 * 60, minute = 12 * 60))
+        assertTrue(BalanceCheckNotice.restarts(replace = false, stored = 12 * 60, minute = 11 * 60))
+        assertTrue(BalanceCheckNotice.restarts(replace = true, stored = 11 * 60, minute = 11 * 60))
     }
 }

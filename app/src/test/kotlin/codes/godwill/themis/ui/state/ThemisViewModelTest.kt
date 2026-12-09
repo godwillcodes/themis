@@ -270,6 +270,11 @@ class ThemisViewModelTest {
         model.await("today's month on the month tab") { s -> s.takeIf { it.openTab == AppTab.MONTH && (it.overview as? LoadState.Ready)?.value?.summary?.month == YearMonth.of(2026, 3) } }
         actions.onTabOpened()
 
+        // A daily update about yesterday, the last day of last month: that month, not this one.
+        h.repository.deepLinks.open(DeepLink.Day(java.time.LocalDate.of(2026, 2, 28)))
+        model.await("the reported day's month on the month tab") { s -> s.takeIf { it.openTab == AppTab.MONTH && (it.overview as? LoadState.Ready)?.value?.summary?.month == YearMonth.of(2026, 2) } }
+        actions.onTabOpened()
+
         h.repository.deepLinks.open(DeepLink.Unlabelled)
         model.await("the unlabelled list asked for") { s -> s.takeIf { it.openUnlabelled } }
         assertNull(h.repository.deepLinks.pending.value)

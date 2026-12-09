@@ -35,7 +35,13 @@ class WorkManagerPromptScheduler(context: Context) : PromptScheduler {
 
 class PromptCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        (applicationContext as GraphOwner).graph.prompts?.check()
+        try {
+            (applicationContext as GraphOwner).graph.prompts?.check()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // check() books a later pass after a failure of its own; nothing else to do here.
+        }
         return Result.success()
     }
 }

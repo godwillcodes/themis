@@ -25,7 +25,10 @@ object ChatStorage {
     /** The daily coach's WorkManager runs and notification channel (connected build; the offline build cancels and deletes them). */
     const val COACH_EVENING_WORK = "themis.coach-evening"
     const val COACH_MORNING_WORK = "themis.coach-morning"
-    const val COACH_CHANNEL = "daily_coach"
+    const val COACH_CHANNEL = "daily_coach_secret"
+
+    /** The coach's first channel, private on the lock screen; Android keeps a channel's visibility, so it is replaced, not changed. */
+    const val LEGACY_COACH_CHANNEL = "daily_coach"
 
     /** Conversations the daily coach wrote start with this; the store caps them apart from the owner's own. */
     const val COACH_ID_PREFIX = "coach-"

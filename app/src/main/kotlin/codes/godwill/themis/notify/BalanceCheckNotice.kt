@@ -77,7 +77,8 @@ object EngineBalanceCheck : BalanceCheckSource {
 /**
  * The balance check: "Is your Absa balance about KSh 12,400?" with Right and Not quite. Asks
  * what the engine says is due ([BalanceCheckSource.DEFAULT], the home card's rule), at most once a
- * day per account, never in quiet hours, and only while the owner has it on. Right stores the figure as the owner's balance (an anchor), after checking the app still
+ * week per account (an unanswered question is not asked again for [ASK_EVERY_DAYS] days; the home
+ * card keeps asking meanwhile), never in quiet hours, and only while the owner has it on. Right stores the figure as the owner's balance (an anchor), after checking the app still
  * holds that figure; Not quite opens the app on the account's balance, ready to type the right
  * one. Nothing shows on the lock screen; with the app lock on it is "Quick balance check?" with no
  * buttons (a Right would confirm a figure unseen). Local only.
@@ -88,47 +89,91 @@ object BalanceCheckNotice {
     /** The time of day the daily look happens, Nairobi time: late morning, after the morning's texts. */
     val AT: LocalTime = LocalTime.of(11, 0)
 
+    /** One account is asked about at most once in this many days, answered or not. */
+    const val ASK_EVERY_DAYS = 7L
+
+    /**
+     * The minute of the day the look happens: [AT], or the end of the owner's quiet hours when
+     * they cover it (a look inside them would ask nothing, every day).
+     */
+    fun lookMinute(quiet: QuietHours): Int {
+        val at = AT.hour * 60 + AT.minute
+        return if (quiet.covers(at)) quiet.endMinute else at
+    }
+
     fun notificationId(account: Provider): Int = Int.MAX_VALUE - 10 - account.ordinal
 
-    /** Schedules (enabled) or cancels the daily look. [replace] starts it again from the next [AT]. */
-    fun schedule(context: Context, enabled: Boolean, replace: Boolean = false, nowMs: Long = System.currentTimeMillis()) {
+    /**
+     * Schedules (enabled) or cancels the daily look, at [lookMinute] for the owner's quiet hours.
+     * [replace] starts it again from that time (the setting or the quiet hours changed).
+     */
+    fun schedule(
+        context: Context,
+        enabled: Boolean,
+        replace: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+        quiet: QuietHours = NotificationSettings.forDevice(context).quietHours(),
+    ) {
         val work = WorkManager.getInstance(context.applicationContext)
         if (!enabled) {
             work.cancelUniqueWork(WORK_NAME)
             return
         }
+        val minute = lookMinute(quiet)
+        val settings = NotificationSettings.forDevice(context)
         val request = PeriodicWorkRequestBuilder<BalanceCheckWorker>(1, TimeUnit.DAYS)
-            .setInitialDelay(DailyUpdateNotice.nextRunAtMs(nowMs, AT.hour * 60 + AT.minute) - nowMs, TimeUnit.MILLISECONDS)
+            .setInitialDelay(DailyUpdateNotice.nextRunAtMs(nowMs, minute) - nowMs, TimeUnit.MILLISECONDS)
             .build()
-        work.enqueueUniquePeriodicWork(WORK_NAME, if (replace) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP, request)
+        val restart = restarts(replace, settings.balanceLookMinute(), minute)
+        work.enqueueUniquePeriodicWork(WORK_NAME, if (restart) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP, request)
+        settings.setBalanceLookMinute(minute)
     }
 
     /**
-     * Which of [due] to ask about at [nowMs]: those not already asked about today (Nairobi). Nothing
-     * in quiet hours. Pure, for the tests.
+     * Whether the look scheduled before must be replaced: asked to, or it is at another minute
+     * than the quiet hours now call for (a look scheduled at 11:00 before quiet hours could move
+     * it, kept by every app start, would ask nothing ever). [stored] null is a look from before the
+     * minute was kept: it is at [AT]. Pure, for the tests.
+     */
+    fun restarts(replace: Boolean, stored: Int?, minute: Int): Boolean = replace || (stored ?: (AT.hour * 60 + AT.minute)) != minute
+
+    /**
+     * Which of [due] to ask about at [nowMs]: those not asked about in the last [ASK_EVERY_DAYS]
+     * days (Nairobi dates, so a week later at any hour counts). Nothing in quiet hours. Pure, for
+     * the tests.
      */
     fun toAsk(due: List<BalanceQuestion>, askedAt: (Provider) -> Long?, nowMs: Long, quiet: QuietHours): List<BalanceQuestion> {
         if (quiet.contains(nowMs)) return emptyList()
-        return due.filter { q -> askedAt(q.account)?.let { !sameDay(it, nowMs) || it > nowMs } ?: true }
+        return due.filter { q -> askedAt(q.account)?.let { it > nowMs || daysBetween(it, nowMs) >= ASK_EVERY_DAYS } ?: true }
     }
 
-    private fun sameDay(a: Long, b: Long): Boolean =
-        Instant.ofEpochMilli(a).atZone(NAIROBI).toLocalDate() == Instant.ofEpochMilli(b).atZone(NAIROBI).toLocalDate()
+    private fun daysBetween(a: Long, b: Long): Long =
+        java.time.temporal.ChronoUnit.DAYS.between(Instant.ofEpochMilli(a).atZone(NAIROBI).toLocalDate(), Instant.ofEpochMilli(b).atZone(NAIROBI).toLocalDate())
 
-    /** One look: asks about every account due, and records when. Returns how many were asked. */
-    suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis(), source: BalanceCheckSource = BalanceCheckSource.DEFAULT): Int {
+    /**
+     * One look: asks about every account due, and records when. Returns how many were asked. A
+     * failure asks nothing and never throws: the periodic look comes again tomorrow.
+     */
+    suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis(), source: BalanceCheckSource = BalanceCheckSource.DEFAULT): Int = try {
         val graph = (context.applicationContext as GraphOwner).graph
-        val settings = graph.notificationSettings ?: return 0
-        if (!settings.balanceCheckEnabled() || !permitted(context.applicationContext)) return 0
-        val ledger = graph.categories.currentLedger()
-        val anchors = graph.repository.balanceAnchors().first()
-        val records = graph.repository.balanceChecks().first()
-        val ask = toAsk(source.due(ledger, anchors, records, nowMs), { settings.balanceAskedAt(it.name) }, nowMs, settings.quietHours())
-        ask.forEach { q ->
-            post(context, q)
-            settings.setBalanceAskedAt(q.account.name, nowMs)
+        val settings = graph.notificationSettings
+        if (settings == null || !settings.balanceCheckEnabled() || !permitted(context.applicationContext)) {
+            0
+        } else {
+            val ledger = graph.categories.currentLedger()
+            val anchors = graph.repository.balanceAnchors().first()
+            val records = graph.repository.balanceChecks().first()
+            val ask = toAsk(source.due(ledger, anchors, records, nowMs), { settings.balanceAskedAt(it.name) }, nowMs, settings.quietHours())
+            ask.forEach { q ->
+                post(context, q)
+                settings.setBalanceAskedAt(q.account.name, nowMs)
+            }
+            ask.size
         }
-        return ask.size
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        0
     }
 
     /**

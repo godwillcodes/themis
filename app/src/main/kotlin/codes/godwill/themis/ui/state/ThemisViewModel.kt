@@ -166,6 +166,9 @@ class ThemisViewModel(
                     DeepLink.Today -> ui.update {
                         it.copy(openTab = AppTab.MONTH, month = YearMonth.from(TimeFormat.date(clock())), pickerKey = null)
                     }
+                    is DeepLink.Day -> ui.update {
+                        it.copy(openTab = AppTab.MONTH, month = YearMonth.from(link.date), pickerKey = null)
+                    }
                     is DeepLink.Balance -> ui.update {
                         it.copy(
                             openBalance = BalancesUiMapper.accountOf(link.account),
