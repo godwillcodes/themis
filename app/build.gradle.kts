@@ -100,8 +100,10 @@ android {
             isDebuggable = false
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
-            // Screenshots and the recent-apps preview are blocked from the first install.
-            buildConfigField("boolean", "SECURE_WINDOW", "true")
+            // Screenshots and the recent-apps preview are allowed: the owner shows the app off.
+            // To block them again: "true" here and "SECURE_WINDOW" to "true" in verify<Variant>BuildConfig.
+            // With the app lock on, the recent-apps preview stays hidden either way (SecureWindow.followLock).
+            buildConfigField("boolean", "SECURE_WINDOW", "false")
             buildConfigField("boolean", "READS_SMS", "true")
             // The app lock is on from the first install; the owner can turn it off in settings.
             buildConfigField("boolean", "APP_LOCK_DEFAULT", "true")
@@ -266,7 +268,7 @@ tasks.matching { it.name.contains("UnitTest") && (it.name.startsWith("compile") 
     .configureEach { dependsOn(copyPrivateCorpusHelper) }
 
 // ---- Design screenshots -----------------------------------------------------------------------
-// The release build blocks screenshots (FLAG_SECURE), so the design is seen through Roborazzi
+// Besides the running app, the design is seen through Roborazzi
 // renders of made-up data under Robolectric's native graphics. The tests live in the package
 // codes.godwill.themis.screenshots and every ordinary unit-test run leaves them out, so they cost
 // nothing in test<Variant>UnitTest, the pre-commit hook or CI. `./gradlew :app:recordScreenshots`
@@ -675,8 +677,8 @@ abstract class VerifyNetworkSecurityConfigTask : DefaultTask() {
 }
 
 // ---- The release BuildConfig ---------------------------------------------------------------------
-// The release build must block screenshots and the recent-apps preview, must read SMS, and must
-// start with the app lock on. Read
+// The release build must allow screenshots (the owner's choice, pinned so a flip is deliberate),
+// must read SMS, and must start with the app lock on. Read
 // from the variant's own BuildConfig fields, so a changed buildConfigField fails every build,
 // debug unit tests included, not only a release build.
 abstract class VerifyBuildConfigTask : DefaultTask() {
@@ -1066,12 +1068,12 @@ androidComponents {
         if (!isDebug) {
             val buildConfig = tasks.register<VerifyBuildConfigTask>("verify${name}BuildConfig") {
                 group = "verification"
-                description = "Checks the ${variant.name} build blocks screenshots, reads SMS and locks by default."
+                description = "Checks the ${variant.name} build allows screenshots, reads SMS and locks by default."
                 fields.set(variant.buildConfigFields.map { all -> all.mapValues { it.value.value.toString() } })
-                required.set(mapOf("SECURE_WINDOW" to "true", "READS_SMS" to "true", "APP_LOCK_DEFAULT" to "true"))
+                required.set(mapOf("SECURE_WINDOW" to "false", "READS_SMS" to "true", "APP_LOCK_DEFAULT" to "true"))
                 report.set(layout.buildDirectory.file("reports/verify${name}BuildConfig.txt"))
             }
-            // On every build, so a debug unit-test run catches a release build that would allow screenshots.
+            // On every build, so a debug unit-test run catches a release build that would not read SMS or lock.
             tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(buildConfig) }
 
             val dex = tasks.register<VerifyReleaseDexTask>("verify${name}Dex") {

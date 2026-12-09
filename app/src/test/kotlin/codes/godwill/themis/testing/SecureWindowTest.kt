@@ -11,8 +11,9 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 /**
- * The window flag that blocks screenshots, screen recording and the recent-apps preview. Which
- * builds set it is checked by verifyReleaseBuildConfig in app/build.gradle.kts, on every build.
+ * The window flag that blocks screenshots, screen recording and the recent-apps preview
+ * (SECURE_WINDOW decides; release is currently false, pinned by verifyReleaseBuildConfig), and the
+ * recent-apps preview that follows the app lock.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = TestApp::class)
@@ -28,9 +29,25 @@ class SecureWindowTest {
     }
 
     @Test
-    fun `the debug build's window allows them`() {
+    fun `an insecure window allows screenshots`() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
         SecureWindow.apply(activity, secure = false)
         assertEquals(0, secureFlag(activity))
+    }
+
+    @Test
+    fun `the recent-apps preview is hidden whenever the lock is on`() {
+        assertEquals(true, SecureWindow.recentsHidden(secure = false, lockOn = true))
+        assertEquals(false, SecureWindow.recentsHidden(secure = false, lockOn = false))
+        assertEquals(true, SecureWindow.recentsHidden(secure = true, lockOn = false))
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun `following the lock applies and updates on a phone that supports it`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        assertEquals(true, SecureWindow.followLock(activity, lockOn = true, secure = false))
+        assertEquals(false, SecureWindow.followLock(activity, lockOn = false, secure = false))
+        assertEquals(true, SecureWindow.followLock(activity, lockOn = true, secure = false))
     }
 }

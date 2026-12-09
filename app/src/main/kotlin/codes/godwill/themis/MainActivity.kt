@@ -161,6 +161,8 @@ class MainActivity : FragmentActivity() {
         appearance = runBlocking { appearanceStore.current() }
         lifecycleScope.launch { appearanceStore.appearance.collect { appearance = it } }
         SecureWindow.apply(this)
+        // With the lock on, Overview never shows the unlocked screen, even though screenshots are allowed.
+        lifecycleScope.launch { lock.settings.collect { SecureWindow.followLock(this@MainActivity, it.enabled) } }
         notificationsRedacted = NotificationPrivacy.redact(this)
         unlockPrompt = BiometricPrompt(
             this,
