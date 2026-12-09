@@ -1,6 +1,7 @@
 package codes.godwill.themis.core.insights
 
 import codes.godwill.themis.core.engine.Figure
+import codes.godwill.themis.core.engine.FigureLine
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -13,6 +14,10 @@ import java.time.YearMonth
  * on an entry of the month, as the pace counts them. Transfers between the owner's own accounts are
  * in none of the three. [fromDay] is the first day the history covers when it began during the
  * month (so the month is only partly known), else 1.
+ *
+ * [moneyOut] is the engine's money out (gross spending, before refunds: the month view's "Money
+ * out") and [refunds] the engine's refunds, positive; [spent] is [moneyOut] less [refunds]. The
+ * chart draws [moneyOut] and [fees] as what went out, so its bar is the figure the month view shows.
  */
 data class MonthFlow(
     val month: YearMonth,
@@ -20,6 +25,8 @@ data class MonthFlow(
     val spent: Figure,
     val fees: Figure,
     val fromDay: Int,
+    val moneyOut: Figure = spent,
+    val refunds: Figure = Figure.of(spent.total.currency, emptyList()),
 ) {
     /** True when the history began after the month's first day, so the month is only partly known. */
     val partial: Boolean get() = fromDay > 1
@@ -60,7 +67,7 @@ data class Series(
 ) : HasFigures {
     override fun figures(): List<Figure> =
         days + previousDays.orEmpty() + listOfNotNull(previousSameDays, fees) +
-            months.flatMap { listOf(it.moneyIn, it.spent, it.fees) } + trends.flatMap { it.byMonth }
+            months.flatMap { listOf(it.moneyIn, it.spent, it.fees, it.moneyOut, it.refunds) } + trends.flatMap { it.byMonth }
 
     override fun toString(): String = "Series(hidden)"
 
@@ -108,7 +115,9 @@ fun series(ctx: InsightContext): Series {
         val spent = if (m == month) ctx.figure(monthLines) else ctx.figure(ctx.netIn(w))
         val income = ctx.monthTotals(m)[ctx.currency]?.moneyIn?.lines.orEmpty().filter { it.amount.currency == ctx.currency }
         val fromDay = if (history != null && YearMonth.from(history) == m) history.dayOfMonth else 1
-        MonthFlow(m, ctx.figureOfLines(income), spent, ctx.figureOfLines(feeLines(ctx, w)), fromDay)
+        val gross = ctx.figure(ctx.grossIn(w))
+        val refunds = ctx.figureOfLines(ctx.refunds.filter { it.atMs in w }.map { FigureLine(it.line.key, -it.line.amount) })
+        MonthFlow(m, ctx.figureOfLines(income), spent, ctx.figureOfLines(feeLines(ctx, w)), fromDay, moneyOut = gross, refunds = refunds)
     }
 
     // The biggest categories over those months, each month by month.

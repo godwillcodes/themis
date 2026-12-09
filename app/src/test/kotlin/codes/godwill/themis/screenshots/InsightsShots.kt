@@ -110,6 +110,23 @@ class InsightsShots {
         shot("thin_${skin.name.lowercase()}_${if (dark) "dark" else "light"}", TALL_OUTER, dark, skin) { Screen(SampleStory.thin) }
     }
 
+    /** The story with a refund in November: the money-in-and-out card says refunds count in what was left. */
+    private val refunded: InsightsUi by lazy {
+        val l = SampleStory.ledger
+        val bought = l.entries.last { it.treatment == codes.godwill.themis.core.engine.Treatment.SPENDING && java.time.YearMonth.from(codes.godwill.themis.ui.format.TimeFormat.date(it.occurredAtMs)) == java.time.YearMonth.of(2026, 11) }
+        val refund = codes.godwill.themis.ui.preview.SampleData.entry(
+            9_000, bought.account, codes.godwill.themis.core.EventKind.MERCHANT_REFUND, codes.godwill.themis.core.engine.Treatment.REFUND,
+            bought.amount.minorUnits / 100, codes.godwill.themis.ui.preview.SampleData.ms(2026, 11, 28, 10, 0), name = bought.counterpartyName, refundOf = bought.key,
+        )
+        SampleStory.ui(l.copy(entries = (l.entries + refund).sortedBy { it.occurredAtMs }))
+    }
+
+    @Test fun refunds() = listOf(Skin.INK to false, Skin.NOIR to true).forEach { (skin, dark) ->
+        shot("refunds_${skin.name.lowercase()}_${if (dark) "dark" else "light"}", TALL_OUTER, dark, skin) { Screen(refunded) }
+    }
+
+    @Test fun refundsLargestFont() = shot("refunds_font_2x_ink_light", TALL_OUTER_2X, fontScale = 2f, density = "-hdpi") { Screen(refunded) }
+
     @Test fun firstScreenful() = shot("first_screen_ink_light", "w411dp-h900dp-port", density = "-xxhdpi") { Screen() }
 
     companion object {

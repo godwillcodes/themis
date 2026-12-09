@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Money in, money out: how its figures meet Home's. -->
+<resources>
+    <string name="charts_flow_refunds_note">Out is Home\'s money out plus fees. Refunds came back too: they count in Left.</string>
+    <string name="charts_flow_tooltip_left_refunds">Left: %1$s, with %2$s refunded</string>
+    <string name="charts_flow_month_spoken_refunds">%1$s: in %2$s, out %3$s, refunded %4$s, left %5$s</string>
+</resources>

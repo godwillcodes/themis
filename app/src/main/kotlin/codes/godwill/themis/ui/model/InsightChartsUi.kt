@@ -170,9 +170,10 @@ data class CalendarUi(
 }
 
 /**
- * One month of money in and out. [spent] and [fees] together are what went out; [net] is what was
- * left. Transfers between the owner's own accounts are in none of them. [partial] marks a month the
- * history only partly covers.
+ * One month of money in and out. [spent] is the month view's "Money out" (spending before refunds)
+ * and [fees] its "Fees": together they are what went out. [refunds] is what came back; [net], what
+ * was left, is money in plus refunds less what went out. Transfers between the owner's own accounts
+ * are in none of them. [partial] marks a month the history only partly covers.
  */
 @Immutable
 data class MonthFlowUi(
@@ -184,9 +185,11 @@ data class MonthFlowUi(
     val current: Boolean,
     /** [spent] and [fees] as one figure: its amount is [out], and it opens the entries behind both. */
     val outAll: ChartItemUi? = null,
+    /** Refunds in the month, positive. */
+    val refunds: ChartItemUi = ChartItemUi("", UiMoney(0, spent.amount.currency), null),
 ) {
     val out: UiMoney get() = UiMoney(Math.addExact(spent.amount.minor, fees.amount.minor), spent.amount.currency)
-    val net: UiMoney get() = UiMoney(Math.subtractExact(moneyIn.amount.minor, out.minor))
+    val net: UiMoney get() = UiMoney(Math.subtractExact(Math.addExact(moneyIn.amount.minor, refunds.amount.minor), out.minor))
 
     override fun toString(): String = "MonthFlowUi($month)"
 }

@@ -44,8 +44,9 @@ class InsightChartsTest {
         assertEquals("calendar has every day", c.month.lengthOfMonth(), c.calendar.cells.size)
         assertEquals("weekdays", spent, c.weekdays.sumOf { it.amount.minor })
         assertEquals(7, c.weekdays.size)
-        c.flows.lastOrNull()?.let { assertEquals("this month's out", spent, it.spent.amount.minor) }
-        c.flows.forEach { f -> assertEquals(f.moneyIn.amount.minor - f.spent.amount.minor - f.fees.amount.minor, f.net.minor) }
+        // This month's out is gross (home's money out); less what came back, it is the month's spending after refunds.
+        c.flows.lastOrNull()?.let { assertEquals("this month's out less refunds", spent, it.spent.amount.minor - it.refunds.amount.minor) }
+        c.flows.forEach { f -> assertEquals(f.moneyIn.amount.minor + f.refunds.amount.minor - f.spent.amount.minor - f.fees.amount.minor, f.net.minor) }
         c.trends.forEach { t ->
             val bar = c.categories?.bars?.firstOrNull { it.id == t.id } ?: return@forEach
             assertEquals("trend's latest month is the bar", bar.item.amount.minor, t.months.last().amount.minor)
@@ -159,6 +160,25 @@ class InsightChartsTest {
         // A scale for it reaches below zero.
         val scale = ChartScale.of(0L, c.pace.running.min())
         assertTrue(scale.min <= c.pace.running.min())
+    }
+
+    @Test fun eachMonthOfMoneyInAndOutShowsHomesMoneyOutFeesAndRefunds() {
+        // November: KSh 5,000 bought and KSh 2,000 of it refunded in the same month; December: spending only.
+        val bought = spend(20, 5_000, "EXAMPLE SHOP", mo = 11)
+        val refund = SampleData.entry(n++, Provider.ABSA, EventKind.MERCHANT_REFUND, Treatment.REFUND, 2_000, SampleData.ms(2026, 11, 25, 10, 0), name = "EXAMPLE SHOP", refundOf = bought.key)
+        val l = ledger(bought, refund, spend(5, 1_000))
+        val c = charts(l)
+        assertAddsUp(c)
+        for (f in c.flows) {
+            val home = LedgerUiMapper.overview(l, f.month, SampleStory.nowMs).summary
+            assertEquals("out in ${f.month} is home's money out", home.total(Figure.MONEY_OUT).minor, f.spent.amount.minor)
+            assertEquals("fees in ${f.month} are home's fees", home.total(Figure.FEES).minor, f.fees.amount.minor)
+            assertEquals("refunds in ${f.month} are home's refunds", home.total(Figure.REFUNDS).minor, f.refunds.amount.minor)
+        }
+        val nov = c.flows.single { it.month == YearMonth.of(2026, 11) }
+        assertEquals(500_000L, nov.spent.amount.minor)
+        assertEquals(200_000L, nov.refunds.amount.minor)
+        assertEquals("left counts the refund back", -300_000L, nov.net.minor)
     }
 
     @Test fun aHugeOutlierStaysHugeAndTheRestStillShowOnTheCalendar() {

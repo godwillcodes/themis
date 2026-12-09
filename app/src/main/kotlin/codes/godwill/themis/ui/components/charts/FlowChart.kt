@@ -35,8 +35,8 @@ import java.util.Locale
 
 /**
  * Money in against money out, month by month: for each month a bar of money in (the money-in
- * colour) beside a bar of what went out (spending in the series colour, with the printed fees
- * stacked on top in the fee colour), and a line through what was left (in minus out), dotted
+ * colour) beside a bar of what went out (the month view's money out in the series colour, with the
+ * fees stacked on top in the fee colour), and a line through what was left (in plus refunds minus out), dotted
  * through a month the history only partly covers. Transfers between the owner's own accounts are in
  * none of them. The latest month's bars and the line are labelled where they end, so there is no
  * legend. A tap on a month shows its exact figures.
@@ -154,7 +154,11 @@ fun FlowChart(
             ChartTooltip(
                 item,
                 (i + 0.5f) / n, onOpenFigure,
-                detail = stringResource(R.string.charts_flow_tooltip_left, MoneyFormat.format(f.net)),
+                detail = if (f.refunds.amount.minor != 0L) {
+                    stringResource(R.string.charts_flow_tooltip_left_refunds, MoneyFormat.format(f.net), MoneyFormat.format(f.refunds.amount))
+                } else {
+                    stringResource(R.string.charts_flow_tooltip_left, MoneyFormat.format(f.net))
+                },
             )
         }
     }

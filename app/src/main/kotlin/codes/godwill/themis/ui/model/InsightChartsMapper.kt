@@ -231,10 +231,12 @@ internal class InsightChartsMapper(
         MonthFlowUi(
             month = m.month,
             moneyIn = item("Money in, $name", m.moneyIn, "in"),
-            spent = item("Spent, $name", m.spent, "out"),
+            // The month view's money out (before refunds) and fees, so the bar is the figure Home shows.
+            spent = item("Money out, $name", m.moneyOut, "out"),
             fees = item("Fees, $name", m.fees, "fee"),
-            // What went out, spending and fees together, so the "out" bar opens entries that add up to it.
-            outAll = item("Out, $name", merge(listOf(m.spent, m.fees)), "outall"),
+            // What went out, money out and fees together, so the "out" bar opens entries that add up to it.
+            outAll = item("Out, $name", merge(listOf(m.moneyOut, m.fees)), "outall"),
+            refunds = item("Refunds, $name", m.refunds, "refund"),
             partial = m.partial,
             current = m.month == series.month,
         )

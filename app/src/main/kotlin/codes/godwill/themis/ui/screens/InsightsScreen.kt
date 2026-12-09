@@ -622,7 +622,11 @@ private fun FlowCard(charts: InsightChartsUi, c: StoryContext, modifier: Modifie
         TableRowUi(
             name + if (f.partial) "*" else "",
             listOf(MoneyFormat.format(f.moneyIn.amount), MoneyFormat.format(f.out), MoneyFormat.format(f.net)),
-            stringResource(R.string.charts_flow_month_spoken, name, SpokenMoney.amount(f.moneyIn.amount), SpokenMoney.amount(f.out), SpokenMoney.amount(f.net)),
+            if (f.refunds.amount.minor != 0L) {
+                stringResource(R.string.charts_flow_month_spoken_refunds, name, SpokenMoney.amount(f.moneyIn.amount), SpokenMoney.amount(f.out), SpokenMoney.amount(f.refunds.amount), SpokenMoney.amount(f.net))
+            } else {
+                stringResource(R.string.charts_flow_month_spoken, name, SpokenMoney.amount(f.moneyIn.amount), SpokenMoney.amount(f.out), SpokenMoney.amount(f.net))
+            },
             (f.outAll ?: f.spent).figureId, (f.outAll ?: f.spent).count,
         )
     }
@@ -637,7 +641,11 @@ private fun FlowCard(charts: InsightChartsUi, c: StoryContext, modifier: Modifie
             rows.asReversed(),
         ),
         tableKey = "flow-${charts.month}",
-        footer = { if (flows.any { it.partial }) ChartNote(stringResource(R.string.charts_flow_partial)) },
+        footer = {
+            if (flows.any { it.partial }) ChartNote(stringResource(R.string.charts_flow_partial))
+            // Out is gross, as on Home; what came back is in Left, said so the figures visibly meet.
+            if (flows.any { it.refunds.amount.minor != 0L }) ChartNote(stringResource(R.string.charts_flow_refunds_note))
+        },
     ) {
         FlowChart(flows, c.onOpenFigure)
     }
