@@ -8,6 +8,7 @@ import codes.godwill.themis.chat.ChatStorage
 import codes.godwill.themis.chat.ChatTurn
 import codes.godwill.themis.chat.TurnResult
 import codes.godwill.themis.chat.net.ChatClient
+import codes.godwill.themis.core.chat.AnswerPart
 import codes.godwill.themis.core.chat.ChatAnswer
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatData
@@ -22,6 +23,7 @@ import codes.godwill.themis.core.digest.DigestScope
 import codes.godwill.themis.core.digest.JsonValue
 import codes.godwill.themis.digest.DigestPreferences
 import codes.godwill.themis.digest.key.AiKeyVault
+import codes.godwill.themis.digest.key.ApiKeyUnavailable
 import kotlinx.coroutines.CancellationException
 import java.security.SecureRandom
 
@@ -44,6 +46,13 @@ interface CoachPreferences {
     /** The newest reading, opened by its notification. */
     var latest: String?
 
+    /**
+     * The run last sent ("evening:2026-12-09"), kept from just before its request until the reply
+     * says the request was not billed. A run cut off with this set (the worker stopped as the
+     * network dropped, say) is not sent again: that request may have reached the model.
+     */
+    var attempted: String?
+
     companion object {
         const val EVENING_DEFAULT = 21 * 60
         const val MORNING_DEFAULT = 7 * 60 + 30
@@ -57,6 +66,7 @@ class InMemoryCoachPreferences(
     override var morningAt: Int = CoachPreferences.MORNING_DEFAULT,
     override var budgetMinor: Long? = null,
     override var latest: String? = null,
+    override var attempted: String? = null,
 ) : CoachPreferences
 
 class SharedCoachPreferences(context: Context) : CoachPreferences {
@@ -80,6 +90,11 @@ class SharedCoachPreferences(context: Context) : CoachPreferences {
     override var latest: String?
         get() = prefs.getString("coach.latest", null)
         set(v) { prefs.edit().putString("coach.latest", v).apply() }
+
+    // Written with commit(): it must be on disk before the request goes, or a killed process would forget it.
+    override var attempted: String?
+        get() = prefs.getString("coach.attempted", null)
+        set(v) { prefs.edit().putString("coach.attempted", v).commit() }
 }
 
 /** How one run went. Carries no text from the request or the reply except the reading itself. */
@@ -109,34 +124,62 @@ class DailyCoachRunner(
     private val source: suspend (Long) -> ChatData?,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** One run. Never throws but for cancellation: a key or data that cannot be read is a [CoachOutcome.Failed]. */
     suspend fun run(kind: CoachKind): CoachOutcome {
         if (!(if (kind == CoachKind.EVENING) coach.evening else coach.morning)) return CoachOutcome.Skipped("off")
         if (!chat.consentedFull) return CoachOutcome.Skipped("no consent")
         // The coach reads everything; in totals only the owner chose to send no entries, so it stays quiet.
         if (ai.scope != DigestScope.FULL_DETAIL) return CoachOutcome.Skipped("totals only")
-        val keyId = keys.list().activeId ?: return CoachOutcome.Skipped("no key")
-        val key = keys.read(keyId) ?: return CoachOutcome.Skipped("no key")
+        val key = try {
+            val keyId = keys.list().activeId ?: return CoachOutcome.Skipped("no key")
+            keys.read(keyId) ?: return CoachOutcome.Skipped("no key")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: ApiKeyUnavailable) {
+            return CoachOutcome.Failed(ChatProblem.KEY_UNREADABLE)
+        } catch (_: Exception) {
+            // ApiKeyBusy, or the key store could not be read just now: worth another go tomorrow.
+            return CoachOutcome.Failed(ChatProblem.KEY_BUSY)
+        }
         val now = clock()
-        val data = source(now) ?: return CoachOutcome.Skipped("no data")
+        val data = try {
+            source(now)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return CoachOutcome.Failed(ChatProblem.NO_DATA)
+        } ?: return CoachOutcome.Skipped("no data")
         val plan = DailyCoach.plan(data, kind, coach.budgetMinor)
         val book = FigureBook()
         val first = CoachPrompt.message(plan, book, now)
         val tools = ChatTools(data, DigestScope.FULL_DETAIL, book)
         val model = ai.model
+        // One request per run and day: a run cut off after its request may have been billed.
+        val attempt = kind.id + ":" + java.time.Instant.ofEpochMilli(now).atZone(codes.godwill.themis.core.NAIROBI).toLocalDate()
+        if (coach.attempted == attempt) return CoachOutcome.Skipped("already sent")
+        coach.attempted = attempt
         val result = try {
             ChatTurn(client, model, DigestScope.FULL_DETAIL, key, writer = null, system = CoachPrompt.SYSTEM, readOnly = true)
                 .ask(arrayListOf<JsonValue>(first), tools)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: Exception) {
+            return CoachOutcome.Failed(ChatProblem.BAD_RESPONSE)
         }
         return when (result) {
-            is TurnResult.Failed -> CoachOutcome.Failed(result.problem)
+            is TurnResult.Failed -> {
+                // Answered without billing: the worker may try this run again.
+                if (CoachWork.retries(result.problem, 0)) coach.attempted = null
+                CoachOutcome.Failed(result.problem)
+            }
             is TurnResult.Answered -> {
                 val exchange = ChatExchange(CoachPrompt.question(plan), now, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls)
                 val conversation = ChatConversation(newId(), now, listOf(exchange), book)
                 try {
                     store.save(conversation)
-                } catch (_: java.io.IOException) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     return CoachOutcome.Failed(ChatProblem.NOT_KEPT)
                 }
                 coach.latest = conversation.id
@@ -146,9 +189,28 @@ class DailyCoachRunner(
     }
 
     companion object {
-        /** The reading's first line, its figures filled from the app's numbers. */
-        fun headline(text: String, book: FigureBook): String =
-            ChatAnswer.parse(text, book).plainText().lineSequence().map { it.removePrefix("• ").trim() }.firstOrNull { it.isNotEmpty() }?.take(120).orEmpty()
+        /**
+         * The notification's headline: the reading's first line, its figures filled from the
+         * app's numbers, only when every number in it is such a figure. A digit in the model's own
+         * words (an amount it typed or added up, or a reference the book does not hold) means the
+         * line is not used: the notification then shows its "ready" line and the target, both from
+         * code. Empty when there is no usable line.
+         */
+        fun headline(text: String, book: FigureBook): String {
+            val first = ChatAnswer.parse(text, book).blocks.firstOrNull() ?: return ""
+            val typed = first.parts.any { it is AnswerPart.Words && TYPED_NUMBER.containsMatchIn(it.text) }
+            if (typed) return ""
+            val line = first.parts.joinToString("") { p ->
+                when (p) {
+                    is AnswerPart.Words -> p.text
+                    is AnswerPart.Figure -> p.figure.display
+                }
+            }
+            return line.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(120).orEmpty()
+        }
+
+        /** Any digit in any script (², ①, ٣ included): a number the model typed. */
+        private val TYPED_NUMBER = Regex("""\p{N}""")
 
         private fun newId(): String = ChatStorage.COACH_ID_PREFIX + ByteArray(9).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }

@@ -42,6 +42,9 @@ object FlavorChat {
         coachPending = true
         coachTaps.value++
     }
+
+    /** The app lock changed: a coach reading on show loses its figures when the lock is now on. */
+    fun redactShown(context: android.content.Context, redact: Boolean) = codes.godwill.themis.coach.CoachNotifier.redactShown(context, redact)
 }
 
 private class ConnectedChatFeature(private val app: Application) : ChatFeature {

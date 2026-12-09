@@ -30,6 +30,10 @@ object FlavorChat {
 
     /** The daily coach's notification: there is none in this build. */
     fun openCoach() = Unit
+
+    /** The app lock changed: there is no coach notification in this build to redact. */
+    @Suppress("UNUSED_PARAMETER")
+    fun redactShown(context: Context, redact: Boolean) = Unit
 }
 
 /** Removes the connected build's chat data. Touches only the phone's own storage. */
@@ -50,6 +54,9 @@ object OfflineChatCleanup {
                 // No WorkManager yet: nothing is scheduled.
             }
         }
-        context.getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel(ChatStorage.COACH_CHANNEL)
+        context.getSystemService(android.app.NotificationManager::class.java)?.let { manager ->
+            manager.deleteNotificationChannel(ChatStorage.COACH_CHANNEL)
+            manager.deleteNotificationChannel(ChatStorage.LEGACY_COACH_CHANNEL)
+        }
     }
 }

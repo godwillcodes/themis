@@ -378,8 +378,9 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Notifications follow the app lock: when it (or the phone's screen lock) changed, the
-     * prompts on show are posted again, redacted or in full, and a weekly summary, daily update or
-     * balance question on show loses its figures (and the balance question its Right button).
+     * prompts on show are posted again, redacted or in full, and a weekly summary, daily update,
+     * coach reading or balance question on show loses its figures (and the balance question its
+     * Right button).
      */
     private fun notificationsFollowLock() {
         val redact = NotificationPrivacy.redact(this)
@@ -391,6 +392,7 @@ class MainActivity : FragmentActivity() {
             WeeklySummary.redactShown(app, redact)
             codes.godwill.themis.notify.DailyUpdateNotice.redactShown(app, redact)
             codes.godwill.themis.notify.BalanceCheckNotice.redactShown(app, redact)
+            codes.godwill.themis.chat.FlavorChat.redactShown(app, redact)
         }
     }
 
