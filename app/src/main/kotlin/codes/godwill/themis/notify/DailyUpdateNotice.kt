@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
  * time. "KSh 2,340 spent today", then how that compares with the usual day, the biggest item and
  * the month so far against the same point last month. Every figure comes from [dailyUpdate] in
  * the core; nothing here adds anything up, and no language model is asked (the connected build
- * sends nothing for it either). Tapping it opens this month on the month tab.
+ * sends nothing for it either). Tapping it opens the reported day's month on the month tab (even
+ * when tapped after midnight); an update run after midnight says "yesterday".
  *
  * On the lock screen it shows nothing (the channel and the notification are secret; the public
  * version says only that it is in). With the app lock on ([NotificationPrivacy]) it is that line
@@ -44,6 +45,9 @@ import java.util.concurrent.TimeUnit
 object DailyUpdateNotice {
     const val WORK_NAME = "themis.daily-update"
     const val NOTIFICATION_ID = Int.MAX_VALUE - 4
+
+    /** On the tap's intent and in the notification's extras: the day reported, as [java.time.LocalDate.toEpochDay]. */
+    const val EXTRA_DAY = "codes.godwill.themis.extra.DAY"
 
     /** 20:30. */
     const val DEFAULT_MINUTE = 20 * 60 + 30
@@ -67,8 +71,9 @@ object DailyUpdateNotice {
             work.cancelUniqueWork(WORK_NAME)
             return
         }
+        val at = if (fromRun) nextAfterRunAtMs(nowMs, minute) else nextRunAtMs(nowMs, minute)
         val request = OneTimeWorkRequestBuilder<DailyUpdateWorker>()
-            .setInitialDelay(nextRunAtMs(nowMs, minute) - nowMs, TimeUnit.MILLISECONDS)
+            .setInitialDelay(at - nowMs, TimeUnit.MILLISECONDS)
             .build()
         val policy = when {
             fromRun -> ExistingWorkPolicy.APPEND_OR_REPLACE
@@ -86,26 +91,47 @@ object DailyUpdateNotice {
         return at.toInstant().toEpochMilli()
     }
 
-    /** The update's words: a title and the lines under it. Amounts as on the screens ("KSh 1,250"). */
-    data class Words(val title: String, val lines: List<String>) {
+    /**
+     * When the run after one at [nowMs] is due: the next [minute] after the time this run was for.
+     * A run a few minutes early ([reportAtMs] counts it as this evening's) schedules tomorrow's,
+     * never this evening's again, which would post the update twice.
+     */
+    fun nextAfterRunAtMs(nowMs: Long, minute: Int): Long = nextRunAtMs(maxOf(nowMs, dueAtMs(nowMs, minute)), minute)
+
+    /**
+     * The update's words: a title and the lines under it. Amounts as on the screens ("KSh 1,250").
+     * [day] is the day reported: its tap opens that day's month, even when tapped after midnight.
+     */
+    data class Words(val title: String, val lines: List<String>, val day: java.time.LocalDate? = null) {
         override fun toString(): String = "Words(hidden)"
     }
 
-    fun words(resources: Resources, update: DailyUpdate): Words {
+    /**
+     * The words for [update]. When its day is before [today] (a run after midnight reports the
+     * evening before), the title says "yesterday" and the words carry the day for the tap. A usual
+     * day of nothing is said in words, never as "KSh 0".
+     */
+    fun words(resources: Resources, update: DailyUpdate, today: java.time.LocalDate = update.date): Words {
         val money = NotificationText::amount
         val lines = mutableListOf<String>()
+        val past = update.date.isBefore(today)
         val title = if (update.spent.minorUnits == 0L && update.otherCurrencyToday) {
-            resources.getString(R.string.notify_daily_title_no_shillings)
+            resources.getString(if (past) R.string.notify_daily_title_no_shillings_yesterday else R.string.notify_daily_title_no_shillings)
         } else if (update.spent.minorUnits == 0L) {
             lines += resources.getString(R.string.notify_daily_nothing_wink)
-            resources.getString(R.string.notify_daily_title_nothing)
+            resources.getString(if (past) R.string.notify_daily_title_nothing_yesterday else R.string.notify_daily_title_nothing)
         } else {
-            resources.getString(R.string.notify_daily_title, money(update.spent))
+            resources.getString(if (past) R.string.notify_daily_title_yesterday else R.string.notify_daily_title, money(update.spent))
         }
-        update.versusUsual?.let { v ->
-            if (update.spent.minorUnits != 0L || v.kind != DailyUpdate.Versus.Kind.LESS) {
+        val usual = update.usual
+        val v = update.versusUsual
+        if (usual != null && v != null) {
+            if (usual.minorUnits == 0L) {
+                // Half the days or more cost nothing: "KSh 0 more than your usual day" says nothing, so it is said plainly.
+                if (update.spent.minorUnits != 0L) lines += resources.getString(R.string.notify_daily_usual_zero)
+            } else if (update.spent.minorUnits != 0L || v.kind != DailyUpdate.Versus.Kind.LESS) {
                 lines += when (v.kind) {
-                    DailyUpdate.Versus.Kind.ABOUT_THE_SAME -> resources.getString(R.string.notify_daily_usual_same, money(update.usual!!))
+                    DailyUpdate.Versus.Kind.ABOUT_THE_SAME -> resources.getString(R.string.notify_daily_usual_same, money(usual))
                     DailyUpdate.Versus.Kind.MORE -> resources.getString(R.string.notify_daily_usual_more, money(v.difference))
                     DailyUpdate.Versus.Kind.LESS -> resources.getString(R.string.notify_daily_usual_less, money(v.difference))
                 }
@@ -126,7 +152,7 @@ object DailyUpdateNotice {
             }
         }
         if (update.otherCurrencyToday) lines += resources.getString(R.string.notify_daily_other_currency)
-        return Words(title, lines)
+        return Words(title, lines, day = update.date)
     }
 
     /**
@@ -140,6 +166,7 @@ object DailyUpdateNotice {
         val open = PendingIntent.getActivity(
             app, NOTIFICATION_ID,
             Intent(app, MainActivity::class.java).setAction(AndroidPromptPoster.ACTION_TODAY)
+                .apply { words.day?.let { putExtra(EXTRA_DAY, it.toEpochDay()) } }
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -158,6 +185,7 @@ object DailyUpdateNotice {
             .setSilent(silent)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(open)
+        words.day?.let { builder.addExtras(android.os.Bundle().apply { putLong(EXTRA_DAY, it.toEpochDay()) }) }
         if (redact) {
             builder.setContentTitle(publicTitle)
         } else {
@@ -176,8 +204,10 @@ object DailyUpdateNotice {
         if (!redact) return
         val app = context.applicationContext
         val system = app.getSystemService(android.app.NotificationManager::class.java) ?: return
-        if (system.activeNotifications.none { it.id == NOTIFICATION_ID && it.tag == null }) return
-        post(app, Words("", emptyList()), redact = true, silent = true)
+        val on = system.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID && it.tag == null } ?: return
+        // The day it reported stays on the tap.
+        val day = on.notification.extras.getLong(EXTRA_DAY, Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }?.let(java.time.LocalDate::ofEpochDay)
+        post(app, Words("", emptyList(), day), redact = true, silent = true)
     }
 
     private fun permitted(app: Context): Boolean = (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -196,37 +226,62 @@ object DailyUpdateNotice {
      * day's few shillings "today", and yesterday's update is old news by then.
      */
     fun reportAtMs(nowMs: Long, minute: Int): Long? {
-        val next = nextRunAtMs(nowMs, minute)
-        // A run a few minutes early (the clock nudged, say) is that evening's run, not yesterday's.
-        val due = if (next - nowMs <= EARLY_SLACK_MS) next else next - 24 * 60 * 60 * 1000L
+        val due = dueAtMs(nowMs, minute)
         if (nowMs - due > LATE_LIMIT_MS) return null
         val endOfDueDay = Instant.ofEpochMilli(due).atZone(NAIROBI).toLocalDate().plusDays(1).atStartOfDay(NAIROBI).toInstant().toEpochMilli()
         return minOf(nowMs, endOfDueDay - 1)
     }
 
+    /** The time a run at [nowMs] is for: the latest due time at or before now, or one a few minutes ahead (the run came early). */
+    private fun dueAtMs(nowMs: Long, minute: Int): Long {
+        val next = nextRunAtMs(nowMs, minute)
+        // A run a few minutes early (the clock nudged, say) is that evening's run, not yesterday's.
+        return if (next - nowMs <= EARLY_SLACK_MS) next else Instant.ofEpochMilli(next).atZone(NAIROBI).minusDays(1).toInstant().toEpochMilli()
+    }
+
     /**
      * One run: posts the update when it is on, on time ([reportAtMs]) and the ledger holds
-     * anything, then schedules the next. Returns true when posted.
+     * anything. Whatever happens, even a failure reading the ledger, the next run is scheduled
+     * ([nextAfterRunAtMs]), so one bad run never ends the chain. Returns true when posted.
      */
-    suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+    suspend fun run(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        ledger: (suspend () -> codes.godwill.themis.core.engine.Ledger)? = null,
+    ): Boolean {
         val graph = (context.applicationContext as GraphOwner).graph
         val settings = graph.notificationSettings ?: return false
         if (!settings.dailyUpdateEnabled()) return false
+        val minute = settings.dailyUpdateMinute()
         var posted = false
-        val reportAt = reportAtMs(nowMs, settings.dailyUpdateMinute())
-        val ledger = if (reportAt == null) null else graph.categories.currentLedger()
-        if (reportAt != null && ledger != null && ledger.entries.isNotEmpty()) {
-            val words = words(context.resources, dailyUpdate(ledger, reportAt))
-            posted = post(context, words, silent = settings.quietHours().contains(nowMs))
+        try {
+            val reportAt = reportAtMs(nowMs, minute)
+            val current = if (reportAt == null) null else (ledger ?: { graph.categories.currentLedger() })()
+            if (reportAt != null && current != null && current.entries.isNotEmpty()) {
+                val today = Instant.ofEpochMilli(nowMs).atZone(NAIROBI).toLocalDate()
+                val words = words(context.resources, dailyUpdate(current, reportAt), today)
+                posted = post(context, words, silent = settings.quietHours().contains(nowMs))
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Nothing is posted today; tomorrow's run is still scheduled below.
+        } finally {
+            runCatching { schedule(context, true, minute, nowMs = nowMs, fromRun = true) }
         }
-        schedule(context, true, settings.dailyUpdateMinute(), nowMs = nowMs, fromRun = true)
         return posted
     }
 }
 
 class DailyUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        DailyUpdateNotice.run(applicationContext)
+        try {
+            DailyUpdateNotice.run(applicationContext)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // run() schedules the next run itself, whatever happened.
+        }
         return Result.success()
     }
 }

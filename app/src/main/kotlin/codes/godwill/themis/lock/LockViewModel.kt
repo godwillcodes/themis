@@ -35,14 +35,19 @@ class LockViewModel(val controller: AppLockController) : ViewModel() {
 
 /** Reads what a notification's intent asks to open. Anything else opens nothing. */
 object IntentLinks {
-    fun from(intent: Intent?): IncomingLink? = when (intent?.action) {
+    /** How far back a daily update's day may be: one left on show for a while still opens its month. Older (or future) opens today. */
+    const val DAY_WINDOW = 35L
+
+    fun from(intent: Intent?, today: java.time.LocalDate = java.time.LocalDate.now(codes.godwill.themis.core.NAIROBI)): IncomingLink? = when (intent?.action) {
         AndroidPromptPoster.ACTION_LABEL -> intent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)?.let { token ->
             val id = intent.getIntExtra(AndroidPromptPoster.EXTRA_NOTIFICATION_ID, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }
             IncomingLink.Label(token, id)
         }
         AndroidPromptPoster.ACTION_INSIGHTS -> IncomingLink.Insights
         AndroidPromptPoster.ACTION_UNLABELLED -> IncomingLink.Unlabelled
-        AndroidPromptPoster.ACTION_TODAY -> IncomingLink.Today
+        // The daily update about a past day (it ran after midnight) carries that day; any other value opens today.
+        AndroidPromptPoster.ACTION_TODAY -> intent.getLongExtra(codes.godwill.themis.notify.DailyUpdateNotice.EXTRA_DAY, Long.MIN_VALUE)
+            .takeIf { it in (today.toEpochDay() - DAY_WINDOW)..today.toEpochDay() }?.let(IncomingLink::Day) ?: IncomingLink.Today
         // Only an account that carries a balance: anything else (the activity is exported) opens nothing.
         AndroidPromptPoster.ACTION_BALANCE -> intent.getStringExtra(AndroidPromptPoster.EXTRA_ACCOUNT)
             ?.takeIf { name -> codes.godwill.themis.core.balances.BALANCE_ACCOUNTS.any { it.name == name } }
@@ -70,6 +75,8 @@ object SavedLinks {
     private const val KIND_BALANCE = "balance"
     private const val KEY_ACCOUNT = "codes.godwill.themis.lock.PENDING_ACCOUNT"
     private const val KIND_COACH = "coach"
+    private const val KIND_DAY = "day"
+    private const val KEY_DAY = "codes.godwill.themis.lock.PENDING_DAY"
 
     fun save(link: IncomingLink?, out: Bundle) {
         when (link) {
@@ -83,6 +90,10 @@ object SavedLinks {
             IncomingLink.Summaries -> out.putString(KEY_KIND, KIND_SUMMARIES)
             IncomingLink.Unlabelled -> out.putString(KEY_KIND, KIND_UNLABELLED)
             IncomingLink.Today -> out.putString(KEY_KIND, KIND_TODAY)
+            is IncomingLink.Day -> {
+                out.putString(KEY_KIND, KIND_DAY)
+                out.putLong(KEY_DAY, link.epochDay)
+            }
             is IncomingLink.Balance -> {
                 out.putString(KEY_KIND, KIND_BALANCE)
                 out.putString(KEY_ACCOUNT, link.account)
@@ -99,6 +110,7 @@ object SavedLinks {
         KIND_SUMMARIES -> IncomingLink.Summaries
         KIND_UNLABELLED -> IncomingLink.Unlabelled
         KIND_TODAY -> IncomingLink.Today
+        KIND_DAY -> if (saved.containsKey(KEY_DAY)) IncomingLink.Day(saved.getLong(KEY_DAY)) else null
         KIND_BALANCE -> saved.getString(KEY_ACCOUNT)?.let(IncomingLink::Balance)
         KIND_COACH -> IncomingLink.Coach
         else -> null

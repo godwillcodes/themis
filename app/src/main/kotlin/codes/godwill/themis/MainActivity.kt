@@ -318,6 +318,7 @@ class MainActivity : FragmentActivity() {
             IncomingLink.Insights -> graph.deepLinks.open(DeepLink.Insights)
             IncomingLink.Unlabelled -> graph.deepLinks.open(DeepLink.Unlabelled)
             IncomingLink.Today -> graph.deepLinks.open(DeepLink.Today)
+            is IncomingLink.Day -> graph.deepLinks.open(DeepLink.Day(java.time.LocalDate.ofEpochDay(link.epochDay)))
             is IncomingLink.Balance -> codes.godwill.themis.core.Provider.entries.firstOrNull { it.name == link.account }
                 ?.let {
                     // "Not quite": the owner gives the figure in the app, so the question is answered.

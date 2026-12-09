@@ -25,6 +25,9 @@ sealed interface IncomingLink {
     /** Today's payments (the daily update). */
     data object Today : IncomingLink
 
+    /** A past day's payments: a daily update that reported yesterday (it ran after midnight). [epochDay] as [java.time.LocalDate.toEpochDay]. */
+    data class Day(val epochDay: Long) : IncomingLink
+
     /** An account's balance, ready to type the right figure ("Not quite" on a balance check). [account] is a provider's name. */
     data class Balance(val account: String) : IncomingLink
 

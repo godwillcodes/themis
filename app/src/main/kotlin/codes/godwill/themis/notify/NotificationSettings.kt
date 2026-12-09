@@ -76,7 +76,7 @@ class NotificationSettings(private val prefs: SharedPreferences) {
 
     val dailyUpdateFlow: Flow<Pair<Boolean, Int>> get() = watch { dailyUpdateEnabled() to dailyUpdateMinute() }
 
-    /** "Is your Absa balance about KSh X?", at most weekly per account. On until the owner turns it off. */
+    /** "Is your Absa balance about KSh X?", at most weekly per account ([BalanceCheckNotice.ASK_EVERY_DAYS]). On until the owner turns it off. */
     fun balanceCheckEnabled(): Boolean = prefs.getBoolean(KEY_BALANCE_CHECK, true)
 
     fun setBalanceCheckEnabled(enabled: Boolean) {
@@ -84,6 +84,13 @@ class NotificationSettings(private val prefs: SharedPreferences) {
     }
 
     val balanceCheckFlow: Flow<Boolean> get() = watch { balanceCheckEnabled() }
+
+    /** The minute of the day the balance look was last scheduled for; null before it was first kept. */
+    fun balanceLookMinute(): Int? = prefs.getInt(KEY_BALANCE_LOOK, -1).takeIf { it in 0 until QuietHours.DAY }
+
+    fun setBalanceLookMinute(minute: Int) {
+        prefs.edit().putInt(KEY_BALANCE_LOOK, minute).apply()
+    }
 
     // ---- The reminders' own record ----------------------------------------------------------------
 
@@ -162,6 +169,7 @@ class NotificationSettings(private val prefs: SharedPreferences) {
         private const val KEY_NOT_RIDE_KEYS = "not_ride_keys"
         private const val KEY_ROUNDUP_DAY = "roundup_day"
         private const val KEY_BALANCE_ASKED = "balance_asked."
+        private const val KEY_BALANCE_LOOK = "balance_look_minute"
 
         fun forDevice(context: Context) = NotificationSettings(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
     }

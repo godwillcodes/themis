@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The daily spending update: a run after midnight reports the evening before, and a usual day of nothing. -->
+<resources>
+    <string name="notify_daily_title_yesterday">%1$s spent yesterday</string>
+    <string name="notify_daily_title_nothing_yesterday">Nothing spent yesterday</string>
+    <string name="notify_daily_title_no_shillings_yesterday">No shilling spending yesterday</string>
+    <string name="notify_daily_usual_zero">Your usual day costs nothing.</string>
+</resources>

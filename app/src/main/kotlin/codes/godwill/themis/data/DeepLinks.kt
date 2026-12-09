@@ -24,6 +24,9 @@ sealed interface DeepLink {
     /** Open today's payments (the daily update). */
     data object Today : DeepLink
 
+    /** Open the month of a past [date] on the month tab (a daily update about yesterday). */
+    data class Day(val date: java.time.LocalDate) : DeepLink
+
     /** Open [account]'s balance, asking for the right figure ("Not quite" on a balance check). */
     data class Balance(val account: codes.godwill.themis.core.Provider) : DeepLink
 

@@ -97,7 +97,7 @@ class AppGraph(
         categories = categories,
         deepLinks = deepLinks,
         onLabelled = { keys -> prompts?.dismiss(keys) },
-        notifications = notify?.let { parts -> Controls(parts) },
+        notifications = notify?.let { parts -> Controls(parts, clock) },
         cancelNotifications = { ids -> prompts?.cancel(ids) },
         cancelAllPrompts = { prompts?.cancelAll() },
     )
@@ -105,9 +105,19 @@ class AppGraph(
     /** The AI chat's changes and their undo, over [repository]. */
     val chatEdits = ChatEdits(database, repository, clock)
 
-    private class Controls(private val parts: NotifyParts) : NotificationControls {
+    private class Controls(private val parts: NotifyParts, private val clock: () -> Long) : NotificationControls {
         override val quietHours: Flow<QuietHours> get() = parts.settings.quietHoursFlow
-        override fun setQuietHours(value: QuietHours) = parts.settings.setQuietHours(value)
+
+        /**
+         * Saves the hours, then asks for a prompt check now (prompts held by the old hours are
+         * posted, or new ones held, under the new) and moves the balance look out of them.
+         */
+        override fun setQuietHours(value: QuietHours) {
+            parts.settings.setQuietHours(value)
+            val now = clock()
+            parts.scheduler.checkAt(now, now)
+            if (parts.settings.balanceCheckEnabled()) parts.scheduleBalanceCheck(true)
+        }
         override val weeklySummary: Flow<Boolean> get() = parts.settings.weeklySummaryFlow
         override fun setWeeklySummary(enabled: Boolean) {
             parts.settings.setWeeklySummaryEnabled(enabled)
