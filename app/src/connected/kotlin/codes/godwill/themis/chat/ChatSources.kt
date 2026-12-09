@@ -53,8 +53,8 @@ object ChatSources {
         }
         return ChatExtras(categories = categories, rules = rules, review = review, aliases = graph.chatEdits.currentAliases(), payers = codes.godwill.themis.core.chat.PayerSource.Engine,
             balanceChecks = graph.repository.balanceChecks().first(),
-            // Only what the owner chose to keep: with places off nothing is stored, so nothing is sent.
-            places = codes.godwill.themis.core.places.PaymentPlaces.byEntry(ledger, graph.places.places().first()),
+            // Only while the owner's "Where you paid" switch is on: turned off, no place is sent, saved or not.
+            places = graph.places.forExport(ledger),
         )
     }
 

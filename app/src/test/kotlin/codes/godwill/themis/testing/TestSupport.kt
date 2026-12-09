@@ -75,6 +75,8 @@ class Harness(
     val identityStore: OwnIdentityStore = identityStore(folder),
     /** Wires the "what was this for?" prompts, with the real poster and a recording scheduler. */
     val notify: Boolean = false,
+    /** The owner's "Where you paid" switch, as the graph sees it. */
+    placesEnabled: () -> Boolean = { true },
 ) {
     val scheduler = RecordingScheduler()
     val notificationSettings = NotificationSettings(context.getSharedPreferences("test-notify-${System.nanoTime()}", Context.MODE_PRIVATE))
@@ -99,6 +101,7 @@ class Harness(
         } else {
             null
         },
+        placesEnabled = placesEnabled,
     )
     val ingestor get() = graph.ingestor
     val repository get() = graph.repository

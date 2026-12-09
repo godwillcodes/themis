@@ -18,6 +18,7 @@ import codes.godwill.themis.ingest.ScanTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,6 +48,14 @@ class PlaceStore(
         combine(ledger, places()) { l, p -> PaymentPlaces.byEntry(l, p) }
 
     fun count(): Flow<Int> = dao.count()
+
+    /**
+     * The places an export may carry (the connected build's Ask Themis and coach, with the owner's
+     * key): every entry's place while the owner's switch is on, none while it is off, even though
+     * what was saved stays on the phone until forgotten.
+     */
+    suspend fun forExport(ledger: Ledger): Map<TransactionKey, PaymentPlace> =
+        if (!enabled()) emptyMap() else PaymentPlaces.byEntry(ledger, places().first())
 
     /** A text arrived at [atMs]. Returns the waiting row's id. */
     suspend fun heard(atMs: Long = clock()): Long? = if (enabled()) dao.insertPending(PendingLocationRow(heardAtMs = atMs)) else null
@@ -89,12 +98,13 @@ class PlaceStore(
     }
 
     private suspend fun linkLocked(insideScan: Boolean) {
+        // A place whose message is gone can never be shown or forgotten one by one: deleted whatever the switch says.
+        dao.deleteOrphans()
         if (!enabled()) {
             // Turned off: nothing waits, nothing more is attached.
             dao.clearPending()
             return
         }
-        dao.deleteOrphans()
         val pending = dao.pending()
         if (pending.isEmpty()) return
         val now = clock()
@@ -109,7 +119,10 @@ class PlaceStore(
             val from = settled.minOf { it.heardAtMs } - PaymentPlaces.MATCH_BEFORE_MS
             val to = settled.maxOf { it.heardAtMs } + PaymentPlaces.MATCH_AFTER_MS
             val candidates = dao.candidates(from, to, PaymentPlaces.OUT_KINDS.map { it.name })
-                .map { PlaceCandidate(MessageKey(it.messageKey), it.receivedAtMs, out = it.out, located = it.located) }
+                .map { PlaceCandidate(
+                    MessageKey(it.messageKey), it.receivedAtMs, out = it.out, located = it.located,
+                    sentAtMs = it.sentAtMs, printedAtMs = it.printedAtMs,
+                ) }
             val byKey = candidates.associateBy { it.messageKey }
             val byId = settled.associateBy { it.id }
             for ((id, key) in PaymentPlaces.pair(settled.map { PendingFix(it.id, it.heardAtMs) }, candidates)) {

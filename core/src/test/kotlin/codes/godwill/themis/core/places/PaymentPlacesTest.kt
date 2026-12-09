@@ -71,4 +71,18 @@ class PaymentPlacesTest {
         assertEquals(-40_000L, p.offsetMs)
         assertEquals("PaymentPlace(hidden)", p.toString())
     }
+
+    @Test
+    fun `a payment text that arrived late is never located, a prompt one is`() {
+        fun c(sent: Long? = null, printed: Long? = null) = PlaceCandidate(MessageKey("a"), t0, sentAtMs = sent, printedAtMs = printed)
+        assertTrue(PaymentPlaces.keeps(c()))
+        assertTrue(PaymentPlaces.keeps(c(sent = t0 - PaymentPlaces.LATE_SENT_MS)))
+        assertFalse(PaymentPlaces.keeps(c(sent = t0 - PaymentPlaces.LATE_SENT_MS - 1)))
+        // A sent time a little after arrival is clock skew, not lateness.
+        assertTrue(PaymentPlaces.keeps(c(sent = t0 + 20_000)))
+        assertTrue(PaymentPlaces.keeps(c(printed = t0 - PaymentPlaces.LATE_PRINTED_MS)))
+        assertFalse(PaymentPlaces.keeps(c(printed = t0 - PaymentPlaces.LATE_PRINTED_MS - 1)))
+        assertFalse(PaymentPlaces.keeps(c(printed = t0 + PaymentPlaces.LATE_PRINTED_MS + 1)))
+        assertFalse(PaymentPlaces.keeps(c(sent = t0 - 1_000, printed = t0 - 3 * 60 * 60_000L)))
+    }
 }

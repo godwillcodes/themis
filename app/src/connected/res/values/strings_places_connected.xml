@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Where you paid" in the connected build, where Ask Themis and the coach can carry a payment's spot. -->
+<resources>
+    <string name="places_kept_where">Stays on this phone and is never backed up. In Full detail, Ask Themis and the daily coach send each payment\'s spot to Claude with your key. Turn this off and no spot is sent.</string>
+    <string name="places_capturing_body">A few seconds. Nothing noted shows here.</string>
+</resources>

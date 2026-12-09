@@ -72,6 +72,10 @@ data class PlaceMessage(
     @ColumnInfo(name = "received_at_ms") val receivedAtMs: Long,
     @ColumnInfo(name = "out_kind") val out: Boolean,
     @ColumnInfo(name = "located") val located: Boolean,
+    /** When the network says the text was sent; null when the phone gave none. */
+    @ColumnInfo(name = "sent_at_ms") val sentAtMs: Long? = null,
+    /** The payment's own printed time, when the text prints an exact one. */
+    @ColumnInfo(name = "printed_at_ms") val printedAtMs: Long? = null,
 ) {
     override fun toString(): String = "PlaceMessage(hidden)"
 }
@@ -112,7 +116,8 @@ interface PlaceDao {
      */
     @Query(
         "SELECT m.message_key, m.received_at_ms, " +
-            "(e.kind IS NOT NULL AND e.kind IN (:kinds)) AS out_kind, (pl.message_key IS NOT NULL) AS located " +
+            "(e.kind IS NOT NULL AND e.kind IN (:kinds)) AS out_kind, (pl.message_key IS NOT NULL) AS located, " +
+            "m.sent_at_ms, CASE WHEN e.time_is_approximate = 0 THEN e.occurred_at_ms END AS printed_at_ms " +
             "FROM messages m " +
             "LEFT JOIN ledger_entry_messages em ON em.message_key = m.message_key " +
             "LEFT JOIN ledger_entries e ON e.tx_key = em.tx_key " +

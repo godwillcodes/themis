@@ -44,7 +44,9 @@
     <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
     <!--
       "Where you paid" (Settings), off until the owner turns it on: one location fix when a text
-      from an allowed sender arrives, kept on the phone with that payment, never sent anywhere.
+      from an allowed sender arrives, kept on the phone with that payment. The offline build sends
+      it nowhere; the connected build sends it to the AI with the owner's key, in Full detail, only
+      while the switch is on.
       FINE gives satellite accuracy (COARSE alone gives about a kilometre); Android asks for both
       together. BACKGROUND ("Allow all the time", granted separately in the system's settings)
       because the text usually arrives with the app closed. FOREGROUND_SERVICE_LOCATION (normal,

@@ -222,6 +222,43 @@ class PlaceStoreTest {
     }
 
     @Test
+    fun `a payment text that arrives hours after it was sent gets no place, and its fix is done`() = runBlocking {
+        // Delivered late (the phone was off, or the network held it): where the text arrived is not where the payment was.
+        h.provider.add("AirtelMoney", airtelSend(1, 100, 900, time = "10:00 AM"), t0, dateSentMs = t0 - 3 * 60 * 60_000L)
+        store.fill(listOf(heard(t0 + 1_000)), fresh())
+        scanAt(t0 + 66_000)
+        assertTrue(places().isEmpty())
+        assertEquals(0, pendingCount())
+    }
+
+    @Test
+    fun `a payment text whose printed time is far from its arrival gets no place, even with no sent time`() = runBlocking {
+        h.provider.add("AirtelMoney", airtelSend(1, 100, 900, time = "11:30 AM"), t0)
+        store.fill(listOf(heard(t0 + 1_000)), fresh())
+        scanAt(t0 + 66_000)
+        assertTrue(places().isEmpty())
+        assertEquals(0, pendingCount())
+    }
+
+    @Test
+    fun `a payment text sent a minute before it arrived is located as usual`() = runBlocking {
+        h.provider.add("AirtelMoney", airtelSend(1, 100, 900), t0 + 60_000, dateSentMs = t0)
+        store.fill(listOf(heard(t0 + 61_000)), fresh(at = t0 + 63_000))
+        scanAt(t0 + 126_000)
+        assertEquals(1, places().size)
+    }
+
+    @Test
+    fun `a place whose message is no longer stored is deleted even while places are off`() = runBlocking {
+        h.database.places().insertPlaces(
+            listOf(PaymentLocationRow("f".repeat(64), -1.0, 36.0, 5f, "gps", t0, t0, PlaceSource.FRESH.name)),
+        )
+        val off = PlaceStore(h.database, h.clock) { false }
+        off.link()
+        assertEquals(0, store.count().first())
+    }
+
+    @Test
     fun `a rescan never moves or duplicates a place`() = runBlocking {
         h.provider.add("AirtelMoney", airtelSend(1, 100, 900), t0)
         store.fill(listOf(heard(t0 + 1_000)), fresh())

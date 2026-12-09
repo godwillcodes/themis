@@ -61,8 +61,17 @@ data class PendingFix(
  * A stored message from an allowed sender that could be the text a fix was taken for: every such
  * message, whatever it became, so a fix taken for money in or a promotion pairs with that text and
  * never with an earlier payment. [out] says it belongs to a money-out entry; [located] that it has a place.
+ * [sentAtMs] is when the network says the text was sent, and [printedAtMs] the payment's own exact
+ * printed time; either shows a text that arrived long after the payment ([late]).
  */
-data class PlaceCandidate(val messageKey: MessageKey, val receivedAtMs: Long, val out: Boolean = true, val located: Boolean = false)
+data class PlaceCandidate(
+    val messageKey: MessageKey,
+    val receivedAtMs: Long,
+    val out: Boolean = true,
+    val located: Boolean = false,
+    val sentAtMs: Long? = null,
+    val printedAtMs: Long? = null,
+)
 
 /** Pure rules for places: which entries can have one, which fix goes to which message, and the place per entry. */
 object PaymentPlaces {
@@ -109,8 +118,30 @@ object PaymentPlaces {
         return result
     }
 
-    /** Whether a pair with [candidate] becomes a place. */
-    fun keeps(candidate: PlaceCandidate): Boolean = candidate.out && !candidate.located
+    /**
+     * The most a payment's text may arrive after it was sent and still be located: the phone was
+     * where it is now only if the text came promptly. A text held up by the network, or delivered
+     * in a batch when the phone came back on, arrives somewhere else. On the owner's phone almost
+     * every alert arrives within a minute of being sent (research probe p9: counts only).
+     */
+    const val LATE_SENT_MS = 5 * 60_000L
+
+    /**
+     * The same for the payment's own printed time, which is to the minute and comes from the
+     * provider's clock: a wider margin.
+     */
+    const val LATE_PRINTED_MS = 10 * 60_000L
+
+    /** Whether [candidate]'s text arrived too long after its payment for the phone's place to be the payment's. */
+    fun late(candidate: PlaceCandidate): Boolean {
+        val sent = candidate.sentAtMs
+        if (sent != null && candidate.receivedAtMs - sent > LATE_SENT_MS) return true
+        val printed = candidate.printedAtMs
+        return printed != null && abs(candidate.receivedAtMs - printed) > LATE_PRINTED_MS
+    }
+
+    /** Whether a pair with [candidate] becomes a place: a payment's text, not yet located, that arrived promptly. */
+    fun keeps(candidate: PlaceCandidate): Boolean = candidate.out && !candidate.located && !late(candidate)
 
     /** The place of [entry]: the most accurate of its messages' places, or null. Money in never has one. */
     fun of(entry: LedgerEntry, places: Map<MessageKey, PaymentPlace>): PaymentPlace? {
