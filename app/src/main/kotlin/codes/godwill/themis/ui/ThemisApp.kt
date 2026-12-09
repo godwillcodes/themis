@@ -165,6 +165,10 @@ data class ThemisAppState(
     val openTab: AppTab? = null,
     /** A morning summary's notification asked for the AI digest page (connected build), until the screen shows it. */
     val openDigest: Boolean = false,
+    /** The round-up asked for the unlabelled list, until the screen shows it. */
+    val openUnlabelled: Boolean = false,
+    /** A balance check's "Not quite" asked for this account's balance, ready to type, until the screen shows it. */
+    val openBalance: AccountUi? = null,
     /** The settings page. */
     val settings: SettingsUi = SettingsUi(),
     /** The balance cards at the top of home: each account now and over the month on screen. */
@@ -225,6 +229,8 @@ data class ThemisActions(
      * entries of any month): the data layer loads its detail, so the selection can resolve.
      */
     val onShowEntry: (String) -> Unit = {},
+    /** "Yes, a ride" for this transaction key: labelled ride-hailing, and the person asked about each time after. */
+    val onRide: (String) -> Unit = {},
 )
 
 enum class AppTab(val label: Int, val icon: ImageVector) {
@@ -383,6 +389,26 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
             actions.onTabOpened()
         }
     }
+    // The round-up asked for the unlabelled list: show it over the month.
+    LaunchedEffect(state.openUnlabelled) {
+        if (state.openUnlabelled) {
+            switchTab(AppTab.MONTH)
+            page = PAGE_UNLABELLED
+            selectedToken = null
+            actions.onTabOpened()
+        }
+    }
+    // A balance check's "Not quite": the account's full card, with the balance dialog open.
+    var balanceAsk by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.openBalance) {
+        state.openBalance?.let { account ->
+            switchTab(AppTab.MONTH)
+            selectedToken = null
+            balanceOpen = account
+            balanceAsk = true
+            actions.onTabOpened()
+        }
+    }
     // Hoisted above the layout switch so a fold or unfold keeps each list's scroll position.
     val monthList = rememberLazyListState()
     val reviewList = rememberLazyListState()
@@ -420,6 +446,8 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
         },
         onShowSkipped = { hiddenGroups = hiddenGroups - skippedGroups.toSet(); skippedGroups = emptyList() },
         onGroupPicker = { groupPickerToken = SelectionToken.of(it) },
+        balanceAsk = balanceAsk,
+        onBalanceAsked = { balanceAsk = false },
     )
 
     AdaptiveShell(panes, tab, selected, state.review.count, onTab = { switchTab(it); select(null) }, onBack = { select(null) })
@@ -633,6 +661,9 @@ private class Panes(
     val onBalance: (AccountUi?) -> Unit,
     /** Opens a transaction by its key, whatever its month (the chat's figures). */
     val onOpenEntry: (String) -> Unit,
+    /** The open balance card should ask for the balance straight away (a balance check's "Not quite"). */
+    val balanceAsk: Boolean = false,
+    val onBalanceAsked: () -> Unit = {},
 ) {
     /**
      * How the detail pane closes on a wide screen. The detail usually stays beside the list, so
@@ -656,6 +687,8 @@ private class Panes(
             onShowPayments = { onBalance(null); onAccount(account) },
             onDismiss = { onBalance(null) },
             onSetBalance = actions.onSetBalance,
+            askFirst = balanceAsk,
+            onAsked = onBalanceAsked,
         )
     }
 
@@ -971,6 +1004,8 @@ private class Panes(
                     onShowPayments = { onBalance(null); onAccount(account) },
                     modifier = Modifier.padding(start = Spacing.x2, end = Spacing.x2, bottom = Spacing.x3),
                     onSetBalance = actions.onSetBalance,
+                    askFirst = balanceAsk,
+                    onAsked = onBalanceAsked,
                 )
             }
             return
@@ -990,6 +1025,7 @@ private class Panes(
                 onOpenTransaction = { onSelect(it) },
                 onBack = onBack,
                 scrollState = rememberScrollState(),
+                onRide = { actions.onRide(detail.row.key) },
             )
         }
     }

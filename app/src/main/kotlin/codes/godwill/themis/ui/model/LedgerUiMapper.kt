@@ -324,7 +324,7 @@ object LedgerUiMapper {
         templateOf: (MessageKey) -> String?,
         category: String? = null,
     ): TransactionDetailUi? =
-        details(ledger, listOf(key), templateOf) { e -> category.takeIf { e.key == key || key in e.aliases } }[key.value]
+        details(ledger, listOf(key), templateOf, categoryOf = { e -> category.takeIf { e.key == key || key in e.aliases } })[key.value]
 
     /**
      * Details for several transactions at once, keyed by the key asked for (current or alias).
@@ -334,6 +334,8 @@ object LedgerUiMapper {
         ledger: Ledger,
         keys: Collection<TransactionKey>,
         templateOf: (MessageKey) -> String?,
+        /** True for an entry whose ride question was already answered "No". */
+        notRide: (TransactionKey) -> Boolean = { false },
         categoryOf: (LedgerEntry) -> String? = { null },
     ): Map<String, TransactionDetailUi> {
         if (keys.isEmpty()) return emptyMap()
@@ -350,13 +352,15 @@ object LedgerUiMapper {
             }
         }
         fun rowOf(k: TransactionKey?) = k?.let { byKey[it] }?.let { row(it, memberships.of(it), categoryOf(it)) }
+        val firstTimers by lazy { codes.godwill.themis.core.categories.newRecipients(ledger.entries) }
 
         val result = LinkedHashMap<String, TransactionDetailUi>()
         for (asked in keys) {
             val entry = byKey[asked] ?: byAlias[asked] ?: continue
             val reviews = reviewsOf[entry.key].orEmpty().distinct()
+            val row = row(entry, memberships.of(entry), categoryOf(entry), reviews.isNotEmpty())
             result[asked.value] = TransactionDetailUi(
-                row = row(entry, memberships.of(entry), categoryOf(entry), reviews.isNotEmpty()),
+                row = row,
                 counterpartyNumber = entry.counterpartyNumber?.takeIf { entry.counterpartyName != null },
                 institution = entry.counterpartyInstitution,
                 reference = entry.accountReference,
@@ -371,6 +375,7 @@ object LedgerUiMapper {
                 reviews = reviews,
                 payer = IncomeSources.payerOf(entry),
                 paidIn = entry.treatment == Treatment.INCOME,
+                askRide = row.unlabelled && row.category == null && !notRide(entry.key) && entry.key in firstTimers,
             )
         }
         return result

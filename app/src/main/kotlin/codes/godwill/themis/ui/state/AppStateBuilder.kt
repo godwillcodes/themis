@@ -74,15 +74,21 @@ class AppData(
     val anchors: List<BalanceAnchor> = emptyList(),
     /** When the owner last answered each account's balance check, and any "Ask me later". */
     val checks: List<BalanceCheckRecord> = emptyList(),
+    /** How firmly to ask, the daily update and the balance check; null where notifications are not wired. */
+    val nudges: codes.godwill.themis.ui.model.NudgesUi? = null,
 ) {
     fun withMeaning(meaning: MeaningData): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks, nudges)
 
-    fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
+    fun withSettings(
+        quietHours: QuietHours?,
+        weeklySummary: Boolean?,
+        nudges: codes.godwill.themis.ui.model.NudgesUi? = this.nudges,
+    ): AppData =
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks, nudges)
 
     fun withAnchors(anchors: List<BalanceAnchor>): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, checks, nudges)
 
     override fun toString(): String = "AppData(hidden)"
 }
@@ -102,6 +108,10 @@ data class AppUi(
     val openTab: AppTab? = null,
     /** A morning summary's notification asked for the AI digest page, until the screen has shown it. */
     val openDigest: Boolean = false,
+    /** A notification asked for the unlabelled list (the round-up), until the screen has shown it. */
+    val openUnlabelled: Boolean = false,
+    /** A balance check's "Not quite" asked for this account's balance, until the screen has shown it. */
+    val openBalance: codes.godwill.themis.ui.model.AccountUi? = null,
     /** Whether a prompt would be shown now, as last checked by the activity. */
     val notificationsAllowed: Boolean = false,
     val backup: BackupStatusUi = BackupStatusUi.Idle,
@@ -197,7 +207,8 @@ object AppStateBuilder {
         // And the entries the chat opened, whatever their month.
         val shownKeys = ui.shownKeys.mapNotNull { runCatching { TransactionKey.restore(it) }.getOrNull() }
         val wanted = (monthKeys + reviewKeys + partners + refunded + insightKeys + unlabelledKeys + pickerKeys + shownKeys).distinct()
-        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, categoryOf)
+        val notRide = data.nudges?.notRide.orEmpty()
+        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, notRide = { it.value in notRide }, categoryOf = categoryOf)
         // An entry's earlier keys, so a selection made before a rebuild (a settlement that has since
         // merged into its hold, say) still opens it.
         val aliases = ledger.entries
@@ -306,6 +317,8 @@ object AppStateBuilder {
             openTab = ui.openTab,
             choices = choices,
             openDigest = ui.openDigest,
+            openUnlabelled = ui.openUnlabelled,
+            openBalance = ui.openBalance,
             balances = BalancesUiMapper.map(balanceOverview, nowMs),
             // The figure is "now", whatever month is on screen; core BalanceCheck decides when to ask.
             balanceCheck = BalanceCheck.dueAll(ledger, balanceOverview, data.anchors, data.checks, nowMs).firstOrNull()?.let(BalanceCheckUi::of),
@@ -313,6 +326,7 @@ object AppStateBuilder {
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },
                 weeklySummary = data.weeklySummary,
+                nudges = data.nudges,
                 backup = ui.backup,
                 restoreAwaitingPassphrase = ui.restoreAwaitingPassphrase,
                 messageReading = MessageReading.map(

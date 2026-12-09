@@ -279,6 +279,8 @@ data class TransactionDetailUi(
     val payer: String? = null,
     /** True for income, where the detail says who it came from (or plainly that no name was printed). */
     val paidIn: Boolean = false,
+    /** Unlabelled money to someone never paid before: the screen asks "Was this a ride?" first. */
+    val askRide: Boolean = false,
 ) {
     override fun toString(): String = "TransactionDetailUi(hidden)"
 }

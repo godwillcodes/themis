@@ -17,6 +17,15 @@ sealed interface DeepLink {
 
     /** Open the AI digest page (a morning summary; the connected build only). */
     data object Digest : DeepLink
+
+    /** Open the payments waiting for a label (the round-up). */
+    data object Unlabelled : DeepLink
+
+    /** Open today's payments (the daily update). */
+    data object Today : DeepLink
+
+    /** Open [account]'s balance, asking for the right figure ("Not quite" on a balance check). */
+    data class Balance(val account: codes.godwill.themis.core.Provider) : DeepLink
 }
 
 /**

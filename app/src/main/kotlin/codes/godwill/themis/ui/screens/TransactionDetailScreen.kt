@@ -82,6 +82,8 @@ fun TransactionDetailScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     scrollState: ScrollState = rememberScrollState(),
+    /** "Yes, a ride" on a first-time send ([TransactionDetailUi.askRide]); "No" opens the picker. */
+    onRide: () -> Unit = {},
 ) {
     val row = detail.row
     val title = row.title?.let(::displayName) ?: stringResource(row.kind.label)
@@ -176,8 +178,8 @@ fun TransactionDetailScreen(
                     }
                 }
 
-                // What it was for: the one action on this screen.
-                ForCard(row.category, row.unlabelled, onCategoryClick)
+                // What it was for: the one action on this screen. A first-time send asks about a ride first.
+                if (detail.askRide) RideCard(onYes = onRide, onNo = onCategoryClick) else ForCard(row.category, row.unlabelled, onCategoryClick)
 
                 // The facts.
                 Card(stringResource(R.string.detail_facts)) {
@@ -288,6 +290,39 @@ private fun ForCard(category: String?, unlabelled: Boolean, onClick: () -> Unit)
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/**
+ * "Was this a ride?" for money to someone never paid before, in place of the usual question: one
+ * tap labels it ride-hailing (and the person is asked about each time after, with ride first);
+ * "No, something else" opens the usual picker. The only action on the screen.
+ */
+@Composable
+private fun RideCard(onYes: () -> Unit, onNo: () -> Unit) {
+    ThemisCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.x2, vertical = Spacing.x1), raised = true) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CategoryGlyph(CategoryStyle.of("transport.ride_hailing"), size = 40.dp)
+            Spacer(Modifier.width(Spacing.x1_5))
+            Text(
+                stringResource(R.string.ride_card_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+        }
+        Spacer(Modifier.height(Spacing.x1))
+        Text(stringResource(R.string.ride_card_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(Spacing.x2))
+        ThemisButton(
+            stringResource(R.string.ride_card_yes),
+            onClick = onYes,
+            icon = ThemisIcons.Transport,
+            emphasis = ButtonEmphasis.PRIMARY,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(Spacing.x1))
+        ThemisButton(stringResource(R.string.ride_card_no), onClick = onNo, emphasis = ButtonEmphasis.TONAL, modifier = Modifier.fillMaxWidth())
     }
 }
 

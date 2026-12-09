@@ -36,6 +36,8 @@ import codes.godwill.themis.ui.model.BackupStatusUi
 import codes.godwill.themis.ui.model.InsightUiMapper
 import codes.godwill.themis.ui.model.BalancesUiMapper
 import codes.godwill.themis.ui.model.BalanceCheckAnswer
+import codes.godwill.themis.ui.model.NudgeLevelUi
+import codes.godwill.themis.ui.model.NudgesUi
 import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.ui.screens.SettingsActions
@@ -96,6 +98,13 @@ class ThemisViewModel(
         combine(c.quietHours, c.weeklySummary) { q, w -> Pair<QuietHours?, Boolean?>(q, w) }.orNull().map { it ?: Pair(null, null) }
     } ?: flowOf(Pair(null, null))
 
+    /** How firmly to ask, the daily update and the balance check, where notifications are wired. */
+    private val nudges: KFlow<NudgesUi?> = repository.notifications?.let { c ->
+        combine(c.nudgeLevel, c.dailyUpdate, c.balanceCheck, c.notRideKeys) { level, (dailyOn, minute), balance, notRide ->
+            NudgesUi(NudgeLevelUi.valueOf(level.name), dailyOn, minute, balance, notRide)
+        }.orNull()
+    } ?: flowOf(null)
+
     /** Each source starts as null, so a slow calculation never holds the rest of the app back. */
     private fun <T> KFlow<T>.orNull(): KFlow<T?> = map<T, T?> { it }.onStart { emit(null) }
 
@@ -132,8 +141,8 @@ class ThemisViewModel(
         }
     }
 
-    val state: StateFlow<ThemisAppState> = combine(data.combine(meaningData) { d, m -> d.withMeaning(m) }, settings, ui) { d, (q, w), u ->
-        AppStateBuilder.build(d.withSettings(q, w), u, allowedSenders, clock(), insightsCache)
+    val state: StateFlow<ThemisAppState> = combine(data.combine(meaningData) { d, m -> d.withMeaning(m) }, settings, nudges, ui) { d, (q, w), n, u ->
+        AppStateBuilder.build(d.withSettings(q, w, n), u, allowedSenders, clock(), insightsCache)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ThemisAppState(today = TimeFormat.date(clock())))
@@ -153,6 +162,18 @@ class ThemisViewModel(
                     is DeepLink.Label -> ui.update { it.copy(pickerKey = link.key.value) }
                     DeepLink.Insights -> ui.update { it.copy(openTab = AppTab.INSIGHTS, pickerKey = null) }
                     DeepLink.Digest -> ui.update { it.copy(openDigest = true, pickerKey = null) }
+                    DeepLink.Unlabelled -> ui.update { it.copy(openUnlabelled = true, pickerKey = null) }
+                    DeepLink.Today -> ui.update {
+                        it.copy(openTab = AppTab.MONTH, month = YearMonth.from(TimeFormat.date(clock())), pickerKey = null)
+                    }
+                    is DeepLink.Balance -> ui.update {
+                        it.copy(
+                            openBalance = BalancesUiMapper.accountOf(link.account),
+                            openTab = AppTab.MONTH,
+                            month = YearMonth.from(TimeFormat.date(clock())),
+                            pickerKey = null,
+                        )
+                    }
                 }
                 repository.deepLinks.consume(link)
             }
@@ -203,6 +224,14 @@ class ThemisViewModel(
         onNotTransfer = { keys -> launch { repository.markNotTransfers(keys.map(TransactionKey::restore)) } },
         onUndoNotTransfer = { keys -> launch { repository.markTransfers(keys.map(TransactionKey::restore), null) } },
         onRequestCategory = { key -> ui.update { it.copy(pickerKey = key) } },
+        onRide = { key ->
+            launch {
+                meaning?.answerCategory(
+                    TransactionKey.restore(key), codes.godwill.themis.core.categories.RIDE_HAILING,
+                    codes.godwill.themis.core.categories.PersonMode.ASK_EACH_TIME, null,
+                )
+            }
+        },
         onCategoryAnswer = { key, answer ->
             ui.update { it.copy(pickerKey = null) }
             launch {
@@ -240,10 +269,15 @@ class ThemisViewModel(
             launch { repository.confirmTransferLink(TransactionKey.restore(out), TransactionKey.restore(into), true) }
         },
         onDismissMessage = { ui.update { it.copy(messagePreview = null) } },
-        onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false) } },
+        onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false, openUnlabelled = false, openBalance = null) } },
         onSetBalance = { account, amount ->
             val provider = BalancesUiMapper.providerOf(account)
-            if (provider in BALANCE_ACCOUNTS) launch { repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency)) }
+            if (provider in BALANCE_ACCOUNTS) {
+                launch {
+                    repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency))
+                    repository.notifications?.balanceGiven(provider)
+                }
+            }
         },
         onBalanceCheck = { check, answer ->
             val provider = BalancesUiMapper.providerOf(check.account)
@@ -267,6 +301,9 @@ class ThemisViewModel(
                 repository.notifications?.setQuietHours(QuietHours(q.enabled, q.startMinute, q.endMinute))
             },
             onWeeklySummary = { on -> repository.notifications?.setWeeklySummary(on) },
+            onNudgeLevel = { level -> repository.notifications?.setNudgeLevel(codes.godwill.themis.notify.NudgeLevel.valueOf(level.name)) },
+            onDailyUpdate = { on, minute -> repository.notifications?.setDailyUpdate(on, minute) },
+            onBalanceCheck = { on -> repository.notifications?.setBalanceCheck(on) },
             onBackup = { passphrase ->
                 clearPending()
                 pendingBackup = passphrase

@@ -24,6 +24,8 @@ data class SettingsUi(
     val ownCategories: OwnCategoriesUi? = null,
     /** Light or dark, the skin and "Match my wallpaper"; null where it is not wired (previews of other parts). */
     val appearance: codes.godwill.themis.ui.theme.Appearance? = null,
+    /** How firmly to ask, the daily update and the balance check; null where notifications are not wired. */
+    val nudges: NudgesUi? = null,
 ) {
     override fun toString(): String = "SettingsUi(hidden)"
 }
@@ -32,6 +34,26 @@ data class SettingsUi(
 @Immutable
 data class LockSettingsUi(val enabled: Boolean, val delay: LockDelay, val phoneHasScreenLock: Boolean) {
     override fun toString(): String = "LockSettingsUi(hidden)"
+}
+
+/** How firmly unlabelled payments are chased. The same three as the data layer's NudgeLevel. */
+enum class NudgeLevelUi(@StringRes val label: Int, @StringRes val body: Int) {
+    GENTLE(R.string.settings_nudge_gentle, R.string.settings_nudge_gentle_body),
+    FIRM(R.string.settings_nudge_firm, R.string.settings_nudge_firm_body),
+    RELENTLESS(R.string.settings_nudge_relentless, R.string.settings_nudge_relentless_body),
+}
+
+/** The firmer-prompts settings: the level, the daily spending update (on, and its minute after midnight) and the balance check. */
+@Immutable
+data class NudgesUi(
+    val level: NudgeLevelUi,
+    val dailyOn: Boolean,
+    val dailyMinute: Int,
+    val balanceCheck: Boolean,
+    /** Entries (opaque keys) whose ride question the owner answered "No" on a notification: never asked again in the app. */
+    val notRide: Set<String> = emptySet(),
+) {
+    override fun toString(): String = "NudgesUi($level, $dailyOn, $dailyMinute, $balanceCheck, ${notRide.size} not rides)"
 }
 
 /** Quiet hours as minutes after midnight, Nairobi time. Equal start and end hold nothing. */

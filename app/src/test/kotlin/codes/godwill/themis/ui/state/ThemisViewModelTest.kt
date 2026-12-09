@@ -259,6 +259,45 @@ class ThemisViewModelTest {
     }
 
     @Test
+    fun `the round-up, the daily update and a balance check open their places, and are consumed`() {
+        h.clock.now = Fixtures.at(2026, 3, 5, 12, 0)
+        val model = model(FakeMeaning())
+        val actions = model.actions(onAllowSms = {}, onOpenSettings = {})
+        model.await("the month") { s -> (s.overview as? LoadState.Ready)?.value }
+        actions.onPreviousMonth()
+
+        h.repository.deepLinks.open(DeepLink.Today)
+        model.await("today's month on the month tab") { s -> s.takeIf { it.openTab == AppTab.MONTH && (it.overview as? LoadState.Ready)?.value?.summary?.month == YearMonth.of(2026, 3) } }
+        actions.onTabOpened()
+
+        h.repository.deepLinks.open(DeepLink.Unlabelled)
+        model.await("the unlabelled list asked for") { s -> s.takeIf { it.openUnlabelled } }
+        assertNull(h.repository.deepLinks.pending.value)
+        actions.onTabOpened()
+        model.await("cleared once shown") { s -> s.takeIf { !it.openUnlabelled } }
+
+        h.repository.deepLinks.open(DeepLink.Balance(codes.godwill.themis.core.Provider.ABSA))
+        model.await("Absa's balance asked for") { s -> s.takeIf { it.openBalance == codes.godwill.themis.ui.model.AccountUi.ABSA } }
+        actions.onTabOpened()
+        model.await("cleared once shown") { s -> s.takeIf { it.openBalance == null } }
+    }
+
+    @Test
+    fun `a first-time send asks about a ride in its detail, and Yes labels it and asks each time after`() {
+        val model = model(RepositoryMeaningSource(h.repository))
+        val actions = model.actions(onAllowSms = {}, onOpenSettings = {})
+        model.await("the month") { s -> (s.overview as? LoadState.Ready)?.value }
+        val jane = entryKey("JANE EXAMPLE")
+        assertTrue(model.await("the detail") { s -> s.detailFor(jane.value) }.askRide)
+        assertFalse(model.state.value.detailFor(entryKey("EXAMPLE TRADERS").value)!!.askRide, "a merchant is never a ride question")
+
+        actions.onRide(jane.value)
+        model.await("labelled ride-hailing") { s -> s.detailFor(jane.value)?.takeIf { !it.askRide && it.row.category != null } }
+        assertEquals(codes.godwill.themis.core.categories.RIDE_HAILING, runBlocking { h.repository.categoryFor(jane).first() }.category)
+        assertEquals(PersonMode.ASK_EACH_TIME, runBlocking { h.repository.personModeFor(jane).first() })
+    }
+
+    @Test
     fun `for a person, ask each time reaches the data layer, and the picker starts from it next time`() {
         val model = model(RepositoryMeaningSource(h.repository))
         val actions = model.actions(onAllowSms = {}, onOpenSettings = {})

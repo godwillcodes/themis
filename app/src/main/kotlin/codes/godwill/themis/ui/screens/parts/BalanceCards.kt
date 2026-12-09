@@ -196,9 +196,18 @@ fun AccountBalanceDetail(
     onShowPayments: () -> Unit,
     modifier: Modifier = Modifier,
     onSetBalance: ((AccountUi, UiMoney) -> Unit)? = null,
+    /** Open the balance dialog straight away (a balance check's "Not quite"); [onAsked] once it is open. */
+    askFirst: Boolean = false,
+    onAsked: () -> Unit = {},
 ) {
     val a = model.of(account) ?: return
     var asking by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(askFirst) {
+        if (askFirst && onSetBalance != null) {
+            asking = true
+            onAsked()
+        }
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.x2)) {
         BalanceCard(a, model.nowMs, onShowPayments, onSetBalance?.let { { _: AccountUi -> asking = true } }, Modifier.fillMaxWidth())
         if (a.entries > 0) {
@@ -224,6 +233,8 @@ fun AccountBalanceSheet(
     onShowPayments: () -> Unit,
     onDismiss: () -> Unit,
     onSetBalance: ((AccountUi, UiMoney) -> Unit)? = null,
+    askFirst: Boolean = false,
+    onAsked: () -> Unit = {},
 ) {
     val look = Themis.look
     androidx.compose.material3.ModalBottomSheet(
@@ -238,6 +249,8 @@ fun AccountBalanceSheet(
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(start = Spacing.x2, end = Spacing.x2, bottom = Spacing.x3),
             onSetBalance = onSetBalance,
+            askFirst = askFirst,
+            onAsked = onAsked,
         )
     }
 }
