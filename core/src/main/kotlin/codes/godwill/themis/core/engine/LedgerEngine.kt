@@ -50,6 +50,9 @@ private val EVIDENCE_KINDS = setOf(EventKind.EVIDENCE_SENT, EventKind.EVIDENCE_R
 /** Evidence templates whose account reference is the recipient's account or number. */
 private val RECIPIENT_REFERENCE_TEMPLATES = setOf("pesalink.sent", "absa.mpesa_payment")
 
+/** The Absa notice of money received through M-PESA; its name is the M-PESA sender. */
+private const val MPESA_RECEIVED_TEMPLATE = "absa.mpesa_received"
+
 /** Whole words of a template name (split on '.' and '_') that say it is a loan movement. */
 private val REPAYMENT_WORDS = setOf("repayment", "repay")
 private val DISBURSEMENT_WORDS = setOf("disbursement")
@@ -100,6 +103,11 @@ private class Draft(
     var refundConfirmed = false
     var treatment: Treatment? = null
     var refunded = false
+    /**
+     * The counterparty name came from an M-PESA received notice: the person who sent the money
+     * through M-PESA. It says who paid, not that the credit cannot be the owner's own transfer.
+     */
+    var nameFromMpesa = false
 
     val inflow get() = isInflow(kind)
 
@@ -502,7 +510,10 @@ private class Run(
         d.messageKeys += e.messageKey
         e.primaryId?.takeIf { it.isNotBlank() }?.let { d.ids += it.trim().uppercase() }
         e.secondaryId?.takeIf { it.isNotBlank() }?.let { d.ids += it.trim().uppercase() }
-        if (d.counterpartyName == null) d.counterpartyName = e.counterpartyName
+        if (d.counterpartyName == null && e.counterpartyName != null) {
+            d.counterpartyName = e.counterpartyName
+            d.nameFromMpesa = e.template.value == MPESA_RECEIVED_TEMPLATE
+        }
         if (d.counterpartyInstitution == null) d.counterpartyInstitution = e.counterpartyInstitution
         // On sent evidence (PesaLink sent, Absa "M-PESA payment accepted") the account reference is
         // the recipient's account or number, so it is the far side. On received evidence it is the
@@ -552,6 +563,16 @@ private class Run(
 
     private fun open(d: Draft) = d.treatment == null && d.status != EventStatus.PENDING
 
+    /**
+     * The bank's charge folded into [out] when it is larger than [into] by no more than
+     * [EngineSettings.transferFeeLimitMinor], in one currency; null otherwise (an exact pair included).
+     */
+    private fun charge(out: Draft, into: Draft): Money? {
+        if (out.amount.currency != into.amount.currency) return null
+        val diff = out.amount.minorUnits - into.amount.minorUnits
+        return if (diff in 1..settings.transferFeeLimitMinor) Money(diff, out.amount.currency) else null
+    }
+
     /** Entries the owner said are not a transfer; filled by [applyOwnerTransfers]. */
     private val notTransfer = HashSet<Draft>()
 
@@ -591,9 +612,13 @@ private class Run(
 
     private fun airtelIn(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.RECEIPT && auto(d)
 
-    /** An Absa credit that may be the incoming side; like [absaOut], evidence naming someone else rules it out. */
+    /**
+     * An Absa credit that may be the incoming side; like [absaOut], evidence naming someone else rules
+     * it out. A name from an M-PESA received notice does not: it names who paid through M-PESA, and
+     * before it was kept (Absa parser version 1) such a credit was a candidate, so it stays one.
+     */
     private fun absaIn(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_CREDIT && auto(d) &&
-        (d.counterpartyName == null || isOwnSender(d))
+        (d.counterpartyName == null || d.nameFromMpesa || isOwnSender(d))
 
     private fun airtelPaybill(d: Draft) = d.account == Provider.AIRTEL_MONEY && d.kind == EventKind.PAYMENT &&
         d.accountReference != null && auto(d)
@@ -700,6 +725,14 @@ private class Run(
         val w = settings.matchWindowMs
 
         fun link(edge: Edge, basis: MatchBasis) {
+            // A debit that printed the amount and the bank's charge as one figure: the part that
+            // arrived is the transfer, and the rest stays a fee, never spending.
+            if (edge.out.fee == null) {
+                charge(edge.out, edge.into)?.let { c ->
+                    edge.out.fee = c
+                    edge.out.amount = edge.into.amount
+                }
+            }
             transfers += Link(edge.out, edge.into, basis)
             edge.out.treatment = Treatment.TRANSFER
             edge.into.treatment = Treatment.TRANSFER
@@ -738,9 +771,10 @@ private class Run(
          * Pairs what the evidence settles and leaves the rest as probable:
          *  1. a confirmed edge whose two entries have no other edge pairs on its own;
          *  2. a group joined only by confirmed edges, with as many money-out entries as money-in
-         *     ones, all of one amount, pairs in time order (the k-th out with the k-th in) when every
-         *     such pair is itself an edge. Which of two same-amount top-ups pairs with which changes
-         *     no figure; that both are transfers is what the evidence says.
+         *     ones, the money-out ones all of one amount and the money-in ones all of one amount,
+         *     pairs in time order (the k-th out with the k-th in) when every such pair is itself an
+         *     edge. Which of two same-amount top-ups pairs with which changes no figure; that both
+         *     are transfers is what the evidence says.
          * Anything else stays a candidate for review.
          */
         fun settle(edges: List<Edge>) {
@@ -756,7 +790,7 @@ private class Run(
                 if (group.any { it.basis == null }) continue
                 val outs = nodes.filter { !it.inflow }.sortedWith(BY_TIME)
                 val ins = nodes.filter { it.inflow }.sortedWith(BY_TIME)
-                if (outs.size != ins.size || nodes.map { it.amount }.toSet().size != 1) continue
+                if (outs.size != ins.size || outs.map { it.amount }.toSet().size != 1 || ins.map { it.amount }.toSet().size != 1) continue
                 val zipped = outs.indices.map { k -> group.firstOrNull { it.out === outs[k] && it.into === ins[k] } }
                 if (zipped.any { it == null }) continue
                 zipped.forEach { link(it!!, it.basis!!) }
@@ -809,13 +843,36 @@ private class Run(
         val near = edgesWithin(w, forwardOuts + mirrorOuts, forwardIns + mirrorIns)
         settle(near)
 
+        // A charge inside the debit: Absa may print the amount sent and its own charge as one debit,
+        // so the debit is larger than the receipt by the charge. Paired only when the receipt's own
+        // sender confirms the move (the owner, or the owner's bank), the debit prints no fee of its
+        // own, the difference is no more than the named limit, inside the match window, and neither
+        // side could pair at the exact amount. The charge then stays a fee (see link).
+        val nearTouched = HashSet<Draft>()
+        (referenceEdges + near).forEach { nearTouched += it.out; nearTouched += it.into }
+        fun free(d: Draft) = d !in nearTouched && d !in resolved
+        val charged = run {
+            val ins = forwardIns.filter(::free).sortedWith(BY_TIME)
+            forwardOuts.filter { free(it) && it.fee == null }.flatMap { o ->
+                val out = ArrayList<Edge>()
+                var i = lowerBound(ins, o.time - w)
+                while (i < ins.size && ins[i].time <= o.time + w) {
+                    val r = ins[i++]
+                    val basis = forwardBasis(r) ?: continue
+                    if (charge(o, r) != null && !rejected(o, r)) out += Edge(o, r, basis)
+                }
+                out
+            }
+        }
+        settle(charged)
+
         // A late alert: an entry that nothing could pair with inside the window may pair farther
         // away, up to the late window. The owner's own name or account still confirms there. The
         // bank's name alone does not: the bank is the sender of every Absa-to-Airtel payment, so a
         // late pair on it goes to review, unless both sides print a balance that moved by exactly
         // the amount (no message missing in between on either side). A stranger never pairs late.
         val touched = HashSet<Draft>()
-        (referenceEdges + near).forEach { touched += it.out; touched += it.into }
+        (referenceEdges + near + charged).forEach { touched += it.out; touched += it.into }
         fun late(d: Draft) = d !in touched && d !in resolved
         val far = edgesWithin(
             settings.lateMatchWindowMs,

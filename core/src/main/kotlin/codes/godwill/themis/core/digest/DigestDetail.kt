@@ -529,6 +529,7 @@ internal class PeriodBuilder(
             o["balance_now"] = Json.str(
                 when (current.confidence) {
                     BalanceConfidence.PRINTED -> "printed by the latest message"
+                    BalanceConfidence.CONFIRMED -> "worked out, and confirmed by you as right, with nothing moved since"
                     BalanceConfidence.DERIVED -> "worked out from the last printed or given balance and the movements since"
                     BalanceConfidence.STALE -> "known, but no message from this account for a week or more"
                     BalanceConfidence.UNKNOWN -> "not known: this account's messages print no balance"

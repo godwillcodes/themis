@@ -264,16 +264,25 @@ class AbsaParserTest {
     // ---------------------------------------------------------------- 8. received from M-PESA
 
     @Test
-    fun `money received from mpesa is evidence and keeps neither the greeting name nor the sender`() {
+    fun `money received from mpesa is evidence that keeps the sender as the payer, never the greeting name`() {
         val e = event("Dear JANE, you have received KES1,000.00, MPESA ref: TEST0000001 to your account XX0000 from JOHN EXAMPLE, 0700000002")
         // Absa sends its own account credit alert for the same money, which is the movement.
         assertCommon(e, "absa.mpesa_received", EventKind.EVIDENCE_RECEIVED)
         assertEquals(kes(1000), e.amount)
         assertEquals("TEST0000001", e.secondaryId)
         assertEquals("XX0000", e.accountReference)
-        assertNull(e.counterpartyName)
-        assertNull(e.counterpartyNumber)
+        // Before parser version 2 the sender was dropped, so the credit could not say who paid.
+        assertEquals("JOHN EXAMPLE", e.counterpartyName)
+        assertEquals("0700000002", e.counterpartyNumber)
         assertNull(e.primaryId)
+    }
+
+    @Test
+    fun `an mpesa sender without a number, or with no letters, is read plainly`() {
+        assertEquals("ACME LIMITED", event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from ACME LIMITED.").counterpartyName)
+        val digitsOnly = event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from 0700000002")
+        assertNull(digitsOnly.counterpartyName)
+        assertNull(digitsOnly.counterpartyNumber)
     }
 
     @Test

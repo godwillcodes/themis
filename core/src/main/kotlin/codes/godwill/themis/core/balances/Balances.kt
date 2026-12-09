@@ -57,8 +57,12 @@ data class BalanceSettings(
 /**
  * A balance the owner gave for one account, true at [atMs]. Treated like a printed balance from
  * then on; a balance printed later replaces it.
+ *
+ * [confirmed] is true when the owner did not type the figure but answered "Right" to the balance
+ * check ([BalanceCheck]): the amount is the worked-out figure at that moment, and the record says it
+ * was confirmed, not typed.
  */
-data class BalanceAnchor(val account: Provider, val amount: Money, val atMs: Long) {
+data class BalanceAnchor(val account: Provider, val amount: Money, val atMs: Long, val confirmed: Boolean = false) {
     override fun toString(): String = "BalanceAnchor($account, hidden)"
 }
 
@@ -67,14 +71,23 @@ enum class BalanceSource {
     /** A balance a message printed. */
     PRINTED,
 
-    /** A balance the owner gave ([BalanceAnchor]). */
+    /** A balance the owner typed ([BalanceAnchor]). */
     OWNER_SET,
+
+    /** A worked-out balance the owner confirmed as right ([BalanceAnchor.confirmed]). */
+    OWNER_CONFIRMED,
 }
 
 /** How far to trust a current balance. Shown in form on the card, not only in words. */
 enum class BalanceConfidence {
     /** The latest message on the account printed it, and nothing has moved since. */
     PRINTED,
+
+    /**
+     * The owner confirmed the worked-out figure ([BalanceSource.OWNER_CONFIRMED]) and nothing has
+     * moved since: as good as printed, for an account whose texts print none.
+     */
+    CONFIRMED,
 
     /** A printed (or owner's) balance, carried forward by later movements that printed none. */
     DERIVED,
@@ -340,7 +353,7 @@ object Balances {
         val pending = ArrayDeque(anchors.filter { it.atMs < untilMs })
         fun applyAnchor() {
             val a = pending.removeFirst()
-            known = Known(a.amount, BalanceSource.OWNER_SET, a.atMs, asOfMs = a.atMs)
+            known = Known(a.amount, if (a.confirmed) BalanceSource.OWNER_CONFIRMED else BalanceSource.OWNER_SET, a.atMs, asOfMs = a.atMs)
         }
         for (e in entries) {
             if (e.occurredAtMs >= untilMs) continue
@@ -377,6 +390,7 @@ object Balances {
         val confidence = when {
             nowMs - heard >= settings.staleAfterDays * DAY_MS -> BalanceConfidence.STALE
             k.source == BalanceSource.PRINTED && k.since == 0 && k.leftOut == 0 -> BalanceConfidence.PRINTED
+            k.source == BalanceSource.OWNER_CONFIRMED && k.since == 0 && k.leftOut == 0 -> BalanceConfidence.CONFIRMED
             else -> BalanceConfidence.DERIVED
         }
         return AccountBalance(account, k.amount, confidence, k.source, k.asOfMs, k.anchoredAtMs, k.since, k.leftOut, lastMessage, entries.size)
