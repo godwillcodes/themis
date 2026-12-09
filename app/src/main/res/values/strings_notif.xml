@@ -8,7 +8,7 @@
     <string name="notify_channel_balance_description">Now and then, a quick check that a worked-out balance is right. Nothing shows on the lock screen.</string>
 
     <!-- Prompts: reminders, rides and the round-up -->
-    <string name="notify_prompt_reminder">Still a mystery. What was this one for?</string>
+    <string name="notify_prompt_reminder">Still without a label. What was this one for?</string>
     <string name="notify_ride_question">Was this a ride? Uber, Bolt and the like.</string>
     <string name="notify_ride_reminder">Still wondering: was this a ride?</string>
     <string name="notify_ride_yes">Yes, a ride</string>
@@ -24,6 +24,8 @@
     <string name="notify_daily_title">%1$s spent today</string>
     <string name="notify_daily_title_nothing">Nothing spent today</string>
     <string name="notify_daily_nothing_wink">Your wallet had the day off.</string>
+    <string name="notify_daily_title_no_shillings">No shilling spending today</string>
+    <string name="notify_daily_other_currency">Plus some spending in other currencies, not counted here.</string>
     <string name="notify_daily_usual_same">About your usual day (%1$s).</string>
     <string name="notify_daily_usual_more">%1$s more than your usual day.</string>
     <string name="notify_daily_usual_less">%1$s less than your usual day.</string>
@@ -40,8 +42,6 @@
     <string name="notify_balance_public">Quick balance check?</string>
     <string name="notify_balance_right">Right</string>
     <string name="notify_balance_not_quite">Not quite</string>
-    <string name="notify_balance_absa">Absa</string>
-    <string name="notify_balance_airtel">Airtel Money</string>
 
     <!-- Settings -->
     <string name="settings_nudge_title">How firmly to ask</string>
@@ -49,7 +49,7 @@
     <string name="settings_nudge_gentle">Gentle</string>
     <string name="settings_nudge_firm">Firm</string>
     <string name="settings_nudge_relentless">Relentless</string>
-    <string name="settings_nudge_gentle_body">One quiet question per payment, and a round-up at 7 pm.</string>
+    <string name="settings_nudge_gentle_body">Questions arrive silently. Only the 7 pm round-up makes a sound.</string>
     <string name="settings_nudge_firm_body">Pops up when you pay, asks again after 30 minutes and 3 hours, and rounds up at 7 pm.</string>
     <string name="settings_nudge_relentless_body">Firm, plus a third ask after 6 hours, and a round-up that stays until everything has a label.</string>
     <string name="settings_nudge_quiet_note">Never during quiet hours.</string>
@@ -60,7 +60,7 @@
     <string name="settings_nudge_stop_7pm">7 pm</string>
     <string name="settings_daily_title">Daily spending update</string>
     <string name="settings_daily_body">Today’s spend, your usual day, the biggest item and the month so far. Worked out on this phone.</string>
-    <string name="settings_daily_at">Arrives at</string>
+    <string name="settings_daily_at">Arrives at (Nairobi time)</string>
     <string name="settings_daily_at_spoken">The daily update arrives at %1$s. Change</string>
     <string name="settings_daily_pick">Daily update at</string>
     <string name="settings_balance_check_title">Balance check</string>

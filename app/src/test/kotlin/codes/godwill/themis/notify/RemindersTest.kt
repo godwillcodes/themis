@@ -97,4 +97,17 @@ class RemindersTest {
         assertEquals(at(3, 19), Reminders.nextRoundUpAt(at(2, 10), Reminders.dayOf(at(2, 10))))
         assertEquals(at(3, 19), Reminders.nextRoundUpAt(at(2, 19, 30), null))
     }
+
+    @Test
+    fun `quiet hours that cover seven bring the round-up to half an hour before them, so it still comes`() {
+        val early = QuietHours(true, 18 * 60, 8 * 60)
+        assertEquals(java.time.LocalTime.of(17, 30), Reminders.roundUpTime(early))
+        assertEquals(Reminders.ROUND_UP_AT, Reminders.roundUpTime(QuietHours()))
+        assertEquals(Reminders.ROUND_UP_AT, Reminders.roundUpTime(QuietHours(enabled = false, startMinute = 18 * 60, endMinute = 8 * 60)))
+        assertTrue(Reminders.roundUpDue(at(2, 17, 30), null, early))
+        assertFalse(Reminders.roundUpDue(at(2, 17, 29), null, early))
+        assertEquals(at(2, 17, 30), Reminders.nextRoundUpAt(at(2, 10), null, early))
+        // Some moment of the day reaches it: never lost.
+        assertTrue((0 until 24 * 60).any { Reminders.roundUpDue(at(2, it / 60, it % 60), null, early) })
+    }
 }

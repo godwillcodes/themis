@@ -202,7 +202,8 @@ object AppStateBuilder {
         // And the entries the chat opened, whatever their month.
         val shownKeys = ui.shownKeys.mapNotNull { runCatching { TransactionKey.restore(it) }.getOrNull() }
         val wanted = (monthKeys + reviewKeys + partners + refunded + insightKeys + unlabelledKeys + pickerKeys + shownKeys).distinct()
-        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, categoryOf)
+        val notRide = data.nudges?.notRide.orEmpty()
+        val details = LedgerUiMapper.details(ledger, wanted, { data.templates[it] }, notRide = { it.value in notRide }, categoryOf = categoryOf)
         // An entry's earlier keys, so a selection made before a rebuild (a settlement that has since
         // merged into its hold, say) still opens it.
         val aliases = ledger.entries

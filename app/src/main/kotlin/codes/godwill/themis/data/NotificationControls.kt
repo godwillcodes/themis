@@ -36,4 +36,10 @@ interface NotificationControls {
 
     /** Saves the setting and schedules or cancels the daily look. */
     fun setBalanceCheck(enabled: Boolean)
+
+    /** Entries (opaque keys) whose ride question was answered "No". */
+    val notRideKeys: Flow<Set<String>> get() = kotlinx.coroutines.flow.flowOf(emptySet())
+
+    /** The owner just gave [account]'s balance: a balance question about it on show is answered. */
+    fun balanceGiven(account: codes.godwill.themis.core.Provider) {}
 }

@@ -149,6 +149,23 @@ object BalanceCheckNotice {
         return false
     }
 
+    /** Takes the question about [account] away, if it is on show. */
+    fun cancel(context: Context, account: Provider) = NotificationManagerCompat.from(context.applicationContext).cancel(notificationId(account))
+
+    /**
+     * With the app lock just turned on, a question on show loses its figure and its Right button:
+     * posted again as the public line alone (a tap still opens the balance, behind the lock).
+     */
+    fun redactShown(context: Context, redact: Boolean = NotificationPrivacy.redact(context)) {
+        if (!redact) return
+        val app = context.applicationContext
+        val system = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        for (account in BALANCE_ACCOUNTS) {
+            if (system.activeNotifications.none { it.id == notificationId(account) && it.tag == null }) continue
+            post(app, BalanceQuestion(account, Money(0)), redact = true, silent = true)
+        }
+    }
+
     fun post(context: Context, q: BalanceQuestion, redact: Boolean = NotificationPrivacy.redact(context), silent: Boolean = false) {
         val app = context.applicationContext
         if (!permitted(app)) return

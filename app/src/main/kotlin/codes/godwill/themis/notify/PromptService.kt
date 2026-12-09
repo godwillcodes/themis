@@ -74,6 +74,34 @@ class PromptService(
 ) {
     private val mutex = Mutex()
 
+    /**
+     * Prompts this service took away whose removal the system may not have reported yet (posting
+     * and cancelling reach the notification service asynchronously). Left out of what is on show
+     * until the system agrees.
+     */
+    private val cancelledLately = HashSet<Int>()
+
+    /** The prompts on show as far as this service knows: the system's list, less what it just took away. */
+    private fun shownNow(): MutableSet<Int> {
+        val shown = poster.shownPromptIds().toMutableSet()
+        synchronized(cancelledLately) {
+            cancelledLately.retainAll(shown)
+            shown.removeAll(cancelledLately)
+        }
+        return shown
+    }
+
+    /** Posts a prompt: one posted again after a cancel is on show once more. */
+    private fun postPrompt(n: PromptNotification) {
+        synchronized(cancelledLately) { cancelledLately.remove(n.id) }
+        poster.post(n)
+    }
+
+    private fun cancelPrompts(ids: Collection<Int>) {
+        synchronized(cancelledLately) { cancelledLately.addAll(ids) }
+        poster.cancel(ids)
+    }
+
     suspend fun afterRebuild(): PromptPassResult = check()
 
     suspend fun check(): PromptPassResult = mutex.withLock {
@@ -105,6 +133,7 @@ class PromptService(
         var posted = 0
         var held = 0
         var collected = 0
+        val postedIds = HashSet<Int>()
         if (plan.prompts.isNotEmpty() && quiet.contains(now)) {
             held = plan.prompts.size
             val end = quiet.endAfter(now)
@@ -116,7 +145,7 @@ class PromptService(
                 val entry = byKey[prompt.entry] ?: continue
                 val token = store.recordPrompt(prompt, posted = canPost)
                 if (canPost) {
-                    poster.post(
+                    postPrompt(
                         PromptNotification(
                             token.notificationId, token.token, entry.counterpartyName, entry.amount, offered.offered(prompt.suggestions), MoneyDirection.of(entry),
                             ride = isNewRecipient(entry, ledger.entries),
@@ -124,12 +153,13 @@ class PromptService(
                         ),
                     )
                     posted++
+                    postedIds += token.notificationId
                 } else {
                     collected++
                 }
             }
         }
-        val follow = followUp(now, ledger, memory, firstSeen, baseline, quiet, level, offered)
+        val follow = followUp(now, ledger, memory, firstSeen, baseline, quiet, level, offered, postedIds)
         next = listOfNotNull(next, follow.nextAtMs).minOrNull()
         next?.let { scheduler.checkAt(it, now) }
         return PromptPassResult(posted, held, collected, next, follow.reminded, follow.waiting, follow.roundUp)
@@ -161,6 +191,7 @@ class PromptService(
         quiet: QuietHours,
         level: NudgeLevel,
         offered: codes.godwill.themis.core.categories.Catalog,
+        postedIds: Set<Int>,
     ): FollowUp {
         val waiting = waiting(ledger, memory, firstSeen, baseline, now)
         if (waiting.isEmpty()) {
@@ -177,16 +208,23 @@ class PromptService(
             val step = Reminders.step(level, token.madeAtMs, sent, now, quiet)
             if (step.sentAfter != sent) settings.setRemindersSent(token.notificationId, step.sentAfter)
             if (step.remindNow) {
-                poster.post(notificationFor(entry, token, memory, offered, ledger, PromptAlert.AGAIN, reminder = true))
+                postPrompt(notificationFor(entry, token, memory, offered, ledger, PromptAlert.AGAIN, reminder = true))
                 reminded++
             }
             step.nextAtMs?.let { at -> next = next?.let { minOf(it, at) } ?: at }
         }
         settings.forgetRemindersExcept(tokens.map { it.second.notificationId })
-        if (poster.shownPromptIds().size >= 2) poster.postGroupSummary(waiting.size) else poster.cancelGroupSummary()
+        val shown = shownNow().apply { addAll(postedIds) }
+        if (shown.size >= 2) poster.postGroupSummary(waiting.size) else poster.cancelGroupSummary()
+        // The round-up is for payments with no prompt on show (swiped away, or never asked): when
+        // every waiting payment has its prompt in view, it would only be a second notification
+        // about the same payment, so there is none.
+        val inView = tokens.count { it.second.notificationId in shown }
         var roundUp = false
         val lastDay = settings.lastRoundUpDay()
-        if (Reminders.roundUpDue(now, lastDay, quiet)) {
+        if (inView >= waiting.size) {
+            poster.cancelRoundUp()
+        } else if (Reminders.roundUpDue(now, lastDay, quiet)) {
             poster.postRoundUp(waiting.size, alert = true, standing = level.standingRoundUp)
             settings.setLastRoundUpDay(Reminders.dayOf(now))
             roundUp = true
@@ -194,7 +232,7 @@ class PromptService(
             // Keeps the count right without a sound: Relentless keeps it on show, the others only update one already there.
             poster.postRoundUp(waiting.size, alert = false, standing = level.standingRoundUp)
         }
-        val nextRoundUp = Reminders.nextRoundUpAt(now, settings.lastRoundUpDay())
+        val nextRoundUp = Reminders.nextRoundUpAt(now, settings.lastRoundUpDay(), quiet)
         next = next?.let { minOf(it, nextRoundUp) } ?: nextRoundUp
         return FollowUp(reminded, waiting.size, roundUp, next)
     }
@@ -221,7 +259,7 @@ class PromptService(
     ) = PromptNotification(
         token.notificationId, token.token, entry.counterpartyName, entry.amount,
         offered.offered(categorise(entry, memory).suggestions), MoneyDirection.of(entry),
-        ride = !settings.notRide(token.notificationId) && isNewRecipient(entry, ledger.entries),
+        ride = !settings.notRide(token.notificationId) && entry.key.value !in settings.notRideKeys() && isNewRecipient(entry, ledger.entries),
         alert = alert,
         reminder = reminder,
     )
@@ -239,12 +277,14 @@ class PromptService(
             val entry = key?.let { k -> ledger.entries.firstOrNull { it.key == k || k in it.aliases } }
             val row = notificationId?.let { store.tokensForNotifications(listOf(it)).firstOrNull() }
             if (entry == null || row == null || row.token != token) {
-                notificationId?.let { poster.cancel(listOf(it)) }
+                notificationId?.let { cancelPrompts(listOf(it)) }
                 return@quietly
             }
+            // The app's own page for the entry stops asking too.
+            settings.markNotRideKey(entry.key.value)
             val memory = store.currentMemory()
             val offered = CategoryCatalog.inEvidence(ledger.entries, memory, store.currentOwn())
-            poster.post(notificationFor(entry, row, memory, offered, ledger, PromptAlert.SILENT))
+            postPrompt(notificationFor(entry, row, memory, offered, ledger, PromptAlert.SILENT))
         }
     }
 
@@ -257,7 +297,7 @@ class PromptService(
     suspend fun repost(): Int = mutex.withLock {
         var count = 0
         quietly {
-            val ids = poster.shownPromptIds()
+            val ids = shownNow()
             if (ids.isEmpty()) return@quietly
             val tokens = store.tokensForNotifications(ids)
             val ledger = store.currentLedger()
@@ -267,11 +307,11 @@ class PromptService(
             val gone = ids.toMutableSet()
             for (token in tokens) {
                 val entry = byKey[token.txKey] ?: continue
-                poster.post(notificationFor(entry, token, memory, offered, ledger, PromptAlert.SILENT))
+                postPrompt(notificationFor(entry, token, memory, offered, ledger, PromptAlert.SILENT))
                 gone -= token.notificationId
                 count++
             }
-            if (gone.isNotEmpty()) poster.cancel(gone)
+            if (gone.isNotEmpty()) cancelPrompts(gone)
         }
         count
     }
@@ -282,12 +322,12 @@ class PromptService(
      * go when nothing is).
      */
     suspend fun dismiss(keys: Collection<TransactionKey>) {
-        quietly { poster.cancel(store.notificationIdsFor(keys)) }
+        quietly { cancelPrompts(store.notificationIdsFor(keys)) }
         check()
     }
 
     /** Takes away the notifications [ids]: a prompt whose token stands for nothing any more. */
-    suspend fun cancel(ids: Collection<Int>) = quietly { poster.cancel(ids) }
+    suspend fun cancel(ids: Collection<Int>) = quietly { cancelPrompts(ids) }
 
     /** Takes away every prompt on show: the message-key secret changed, so no token stands for anything. */
     fun cancelAll() {

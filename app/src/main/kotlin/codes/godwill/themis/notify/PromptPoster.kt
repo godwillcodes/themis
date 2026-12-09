@@ -86,6 +86,9 @@ interface PromptPoster {
     fun postGroupSummary(count: Int) = Unit
 
     /** Takes away the group summary. */
+    /** Takes the round-up alone away; the group summary stays. */
+    fun cancelRoundUp() = Unit
+
     fun cancelGroupSummary() = Unit
 
     /** Takes away the round-up and the group summary: nothing is waiting any more. */
@@ -165,6 +168,8 @@ class AndroidPromptPoster(context: Context, private val redact: () -> Boolean = 
     }
 
     override fun cancelGroupSummary() = manager.cancel(SUMMARY_ID)
+
+    override fun cancelRoundUp() = manager.cancel(ROUND_UP_ID)
 
     override fun cancelRoundUps() {
         manager.cancel(ROUND_UP_ID)
@@ -272,7 +277,8 @@ class AndroidPromptPoster(context: Context, private val redact: () -> Boolean = 
          * The payment questions. A new id (it was "prompts") so the channel is created at high
          * importance, which pops prompts up: Android never raises the importance of a channel that
          * exists, and the owner's old settings for it would hold the firmer prompts back. The old
-         * channel is deleted ([LEGACY_CHANNEL_PROMPTS]).
+         * channel is deleted ([LEGACY_CHANNEL_PROMPTS]); if the owner had switched it off, the new
+         * one starts off too.
          */
         const val CHANNEL_PROMPTS = "payment_questions"
         const val LEGACY_CHANNEL_PROMPTS = "prompts"
@@ -315,9 +321,14 @@ class AndroidPromptPoster(context: Context, private val redact: () -> Boolean = 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (manager.getNotificationChannel(LEGACY_CHANNEL_PROMPTS) != null) manager.deleteNotificationChannel(LEGACY_CHANNEL_PROMPTS)
+            // An owner who had switched the old questions off keeps them off: the move raises how
+            // firmly Themis asks, never overrides a "no".
+            val legacy = manager.getNotificationChannel(LEGACY_CHANNEL_PROMPTS)
+            val blocked = legacy?.importance == NotificationManager.IMPORTANCE_NONE && manager.getNotificationChannel(CHANNEL_PROMPTS) == null
+            if (legacy != null) manager.deleteNotificationChannel(LEGACY_CHANNEL_PROMPTS)
+            val importance = if (blocked) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_HIGH
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_PROMPTS, context.getString(R.string.notify_channel_prompts), NotificationManager.IMPORTANCE_HIGH).apply {
+                NotificationChannel(CHANNEL_PROMPTS, context.getString(R.string.notify_channel_prompts), importance).apply {
                     description = context.getString(R.string.notify_channel_prompts_description)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
                     setShowBadge(true)

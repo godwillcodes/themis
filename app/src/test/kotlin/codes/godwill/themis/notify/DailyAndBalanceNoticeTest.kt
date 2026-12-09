@@ -207,6 +207,71 @@ class DailyAndBalanceNoticeTest {
     }
 
     @Test
+    fun `a run long after its time posts nothing, and one just after midnight reports the evening's day`() {
+        val due = LocalDateTime.of(2026, 2, 1, 20, 30).atZone(NAIROBI).toInstant().toEpochMilli()
+        val m = 20 * 60 + 30
+        assertEquals(due, DailyUpdateNotice.reportAtMs(due, m))
+        assertEquals(due + 2 * 60 * minute, DailyUpdateNotice.reportAtMs(due + 2 * 60 * minute, m))
+        val morning = LocalDateTime.of(2026, 2, 2, 8, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        assertNull(DailyUpdateNotice.reportAtMs(morning, m), "the phone was off all evening: no update about the new day")
+        // Due at 23:30, run at 00:20: it reports the 1st up to its last moment, not the 2nd.
+        val late = LocalDateTime.of(2026, 2, 2, 0, 20).atZone(NAIROBI).toInstant().toEpochMilli()
+        val endOfFirst = LocalDateTime.of(2026, 2, 2, 0, 0).atZone(NAIROBI).toInstant().toEpochMilli() - 1
+        assertEquals(endOfFirst, DailyUpdateNotice.reportAtMs(late, 23 * 60 + 30))
+        assertEquals(due - 5 * minute, DailyUpdateNotice.reportAtMs(due - 5 * minute, m), "a few minutes early is still this evening's, up to now")
+    }
+
+    @Test
+    fun `a daily run the morning after posts nothing about the new day`() {
+        h.provider.add("AirtelMoney", Fixtures.airtelPay(11, "EXAMPLE SHOP", 450, 2000), evening - 60 * minute)
+        scan()
+        val morning = LocalDateTime.of(2026, 2, 2, 8, 1).atZone(NAIROBI).toInstant().toEpochMilli()
+        assertFalse(runBlocking { DailyUpdateNotice.run(h.context, morning) })
+        assertNull(shown(DailyUpdateNotice.NOTIFICATION_ID))
+    }
+
+    @Test
+    fun `a day with spending only in another currency is not called empty`() {
+        val u = update(0, 1_000_00, null, null, 5_000_00, null).copy(otherCurrencyToday = true)
+        val w = DailyUpdateNotice.words(h.context.resources, u)
+        assertEquals("No shilling spending today", w.title)
+        assertFalse(w.lines.any { it.contains("day off") })
+        assertTrue(w.lines.last().contains("other currencies"))
+    }
+
+    @Test
+    fun `turning the app lock on strips the daily update and the balance question on show`() {
+        DailyUpdateNotice.post(h.context, DailyUpdateNotice.Words("KSh 450 spent today", listOf("Biggest: KSh 450 to Example Shop.")), redact = false)
+        BalanceCheckNotice.post(h.context, BalanceQuestion(Provider.ABSA, Money(18_750_00)), redact = false)
+        DailyUpdateNotice.redactShown(h.context, redact = true)
+        BalanceCheckNotice.redactShown(h.context, redact = true)
+        val daily = shown(DailyUpdateNotice.NOTIFICATION_ID)!!
+        assertEquals("Your day in money is in.", title(daily))
+        assertNull(text(daily))
+        val balance = shown(BalanceCheckNotice.notificationId(Provider.ABSA))!!
+        assertEquals("Quick balance check?", title(balance))
+        assertTrue(balance.actions.isNullOrEmpty(), "no Right while the app is locked")
+        // Nothing on show: nothing posted.
+        manager.cancelAll()
+        DailyUpdateNotice.redactShown(h.context, redact = true)
+        BalanceCheckNotice.redactShown(h.context, redact = true)
+        assertTrue(shadowOf(manager).activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun `giving a balance in the app takes its question away, and only balance accounts open from a link`() {
+        h.repository.notifications!!.balanceGiven(Provider.ABSA)
+        assertEquals(listOf(Provider.ABSA), h.balanceCancels)
+        BalanceCheckNotice.post(h.context, BalanceQuestion(Provider.ABSA, Money(18_750_00)), redact = false)
+        BalanceCheckNotice.cancel(h.context, Provider.ABSA)
+        assertNull(shown(BalanceCheckNotice.notificationId(Provider.ABSA)))
+        val forged = android.content.Intent(h.context, codes.godwill.themis.MainActivity::class.java)
+            .setAction(AndroidPromptPoster.ACTION_BALANCE).putExtra(AndroidPromptPoster.EXTRA_ACCOUNT, "PESALINK")
+        assertNull(IntentLinks.from(forged))
+        assertEquals(IncomingLink.Balance("AIRTEL_MONEY"), IntentLinks.from(forged.putExtra(AndroidPromptPoster.EXTRA_ACCOUNT, "AIRTEL_MONEY")))
+    }
+
+    @Test
     fun `the new links survive the lock's saved state`() {
         for (link in listOf(IncomingLink.Unlabelled, IncomingLink.Today, IncomingLink.Balance("ABSA"))) {
             val b = android.os.Bundle()

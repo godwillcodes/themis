@@ -82,14 +82,19 @@ class Harness(
     val dailySwitches = mutableListOf<Pair<Boolean, Int>>()
     val balanceSwitches = mutableListOf<Boolean>()
     val poster = AndroidPromptPoster(context)
+
+    /** The poster the app is given: [poster], with cancels that can lag (see [LaggingPoster]). */
+    val lagging = LaggingPoster(poster)
+    val balanceCancels = mutableListOf<codes.godwill.themis.core.Provider>()
     val graph = AppGraph(
         database, TelephonyInbox(context), secrets, identityStore, parsers, clock,
         notify = if (notify) {
             NotifyParts(
-                poster, scheduler, notificationSettings,
+                lagging, scheduler, notificationSettings,
                 scheduleWeekly = { weeklySwitches += it },
                 scheduleDaily = { on, minute -> dailySwitches += on to minute },
                 scheduleBalanceCheck = { balanceSwitches += it },
+                cancelBalanceCheck = { balanceCancels += it },
             )
         } else {
             null
@@ -147,5 +152,36 @@ fun ThemisDatabase.dump(): Map<String, List<String>> {
                 }
             }.sorted()
         }
+    }
+}
+
+
+/**
+ * The real poster, but with [lag] on a cancel reaches the system only at [flush]: Android's
+ * notification service applies posts and cancels asynchronously, so the list of what is on show
+ * can trail what the app just did.
+ */
+class LaggingPoster(private val real: codes.godwill.themis.notify.AndroidPromptPoster) : codes.godwill.themis.notify.PromptPoster by real {
+    var lag = false
+    private val pending = mutableListOf<Int>()
+    val summaryCalls = mutableListOf<Boolean>()
+
+    override fun cancel(ids: Collection<Int>) {
+        if (lag) pending += ids else real.cancel(ids)
+    }
+
+    fun flush() {
+        real.cancel(pending.toList())
+        pending.clear()
+    }
+
+    override fun postGroupSummary(count: Int) {
+        summaryCalls += true
+        real.postGroupSummary(count)
+    }
+
+    override fun cancelGroupSummary() {
+        summaryCalls += false
+        real.cancelGroupSummary()
     }
 }

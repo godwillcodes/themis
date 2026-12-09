@@ -99,8 +99,8 @@ class ThemisViewModel(
 
     /** How firmly to ask, the daily update and the balance check, where notifications are wired. */
     private val nudges: KFlow<NudgesUi?> = repository.notifications?.let { c ->
-        combine(c.nudgeLevel, c.dailyUpdate, c.balanceCheck) { level, (dailyOn, minute), balance ->
-            NudgesUi(NudgeLevelUi.valueOf(level.name), dailyOn, minute, balance)
+        combine(c.nudgeLevel, c.dailyUpdate, c.balanceCheck, c.notRideKeys) { level, (dailyOn, minute), balance, notRide ->
+            NudgesUi(NudgeLevelUi.valueOf(level.name), dailyOn, minute, balance, notRide)
         }.orNull()
     } ?: flowOf(null)
 
@@ -271,7 +271,12 @@ class ThemisViewModel(
         onTabOpened = { ui.update { it.copy(openTab = null, openDigest = false, openUnlabelled = false, openBalance = null) } },
         onSetBalance = { account, amount ->
             val provider = BalancesUiMapper.providerOf(account)
-            if (provider in BALANCE_ACCOUNTS) launch { repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency)) }
+            if (provider in BALANCE_ACCOUNTS) {
+                launch {
+                    repository.setBalanceAnchor(provider, Money(amount.minor, amount.currency))
+                    repository.notifications?.balanceGiven(provider)
+                }
+            }
         },
         settings = SettingsActions(
             onAllowNotifications = onAllowNotifications,

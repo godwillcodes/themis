@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * time. "KSh 2,340 spent today", then how that compares with the usual day, the biggest item and
  * the month so far against the same point last month. Every figure comes from [dailyUpdate] in
  * the core; nothing here adds anything up, and no language model is asked (the connected build
- * sends nothing for it either). Tapping it opens today's payments.
+ * sends nothing for it either). Tapping it opens this month on the month tab.
  *
  * On the lock screen it shows nothing (the channel and the notification are secret; the public
  * version says only that it is in). With the app lock on ([NotificationPrivacy]) it is that line
@@ -94,7 +94,9 @@ object DailyUpdateNotice {
     fun words(resources: Resources, update: DailyUpdate): Words {
         val money = NotificationText::amount
         val lines = mutableListOf<String>()
-        val title = if (update.spent.minorUnits == 0L) {
+        val title = if (update.spent.minorUnits == 0L && update.otherCurrencyToday) {
+            resources.getString(R.string.notify_daily_title_no_shillings)
+        } else if (update.spent.minorUnits == 0L) {
             lines += resources.getString(R.string.notify_daily_nothing_wink)
             resources.getString(R.string.notify_daily_title_nothing)
         } else {
@@ -123,6 +125,7 @@ object DailyUpdateNotice {
                 DailyUpdate.Versus.Kind.LESS -> resources.getString(R.string.notify_daily_month_less, month, money(v.difference))
             }
         }
+        if (update.otherCurrencyToday) lines += resources.getString(R.string.notify_daily_other_currency)
         return Words(title, lines)
     }
 
@@ -165,22 +168,55 @@ object DailyUpdateNotice {
         return true
     }
 
+    /**
+     * With the app lock just turned on, an update on show loses its figures: it is posted again as
+     * its public line alone. Nothing to do when it is not on show or the lock is off.
+     */
+    fun redactShown(context: Context, redact: Boolean = NotificationPrivacy.redact(context)) {
+        if (!redact) return
+        val app = context.applicationContext
+        val system = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (system.activeNotifications.none { it.id == NOTIFICATION_ID && it.tag == null }) return
+        post(app, Words("", emptyList()), redact = true, silent = true)
+    }
+
     private fun permitted(app: Context): Boolean = (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
         NotificationManagerCompat.from(app).areNotificationsEnabled()
 
+    /** A run this long after its time is not posted: the day it would describe is over. */
+    const val LATE_LIMIT_MS = 3 * 60 * 60 * 1000L
+    private const val EARLY_SLACK_MS = 10 * 60 * 1000L
+
     /**
-     * One run: posts today's update when it is on and the ledger holds anything, then schedules
-     * tomorrow's. Returns true when posted.
+     * The moment a run at [nowMs] reports up to, for an update due at [minute] past midnight: the
+     * latest due time at or before now, and the report covers that time's day up to now, or to the
+     * day's end when the run came after midnight. Null when the run is more than [LATE_LIMIT_MS]
+     * after its time (the phone was off all evening, say): a morning run must never call the new
+     * day's few shillings "today", and yesterday's update is old news by then.
+     */
+    fun reportAtMs(nowMs: Long, minute: Int): Long? {
+        val next = nextRunAtMs(nowMs, minute)
+        // A run a few minutes early (the clock nudged, say) is that evening's run, not yesterday's.
+        val due = if (next - nowMs <= EARLY_SLACK_MS) next else next - 24 * 60 * 60 * 1000L
+        if (nowMs - due > LATE_LIMIT_MS) return null
+        val endOfDueDay = Instant.ofEpochMilli(due).atZone(NAIROBI).toLocalDate().plusDays(1).atStartOfDay(NAIROBI).toInstant().toEpochMilli()
+        return minOf(nowMs, endOfDueDay - 1)
+    }
+
+    /**
+     * One run: posts the update when it is on, on time ([reportAtMs]) and the ledger holds
+     * anything, then schedules the next. Returns true when posted.
      */
     suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val graph = (context.applicationContext as GraphOwner).graph
         val settings = graph.notificationSettings ?: return false
         if (!settings.dailyUpdateEnabled()) return false
         var posted = false
-        val ledger = graph.categories.currentLedger()
-        if (ledger.entries.isNotEmpty()) {
-            val words = words(context.resources, dailyUpdate(ledger, nowMs))
+        val reportAt = reportAtMs(nowMs, settings.dailyUpdateMinute())
+        val ledger = if (reportAt == null) null else graph.categories.currentLedger()
+        if (reportAt != null && ledger != null && ledger.entries.isNotEmpty()) {
+            val words = words(context.resources, dailyUpdate(ledger, reportAt))
             posted = post(context, words, silent = settings.quietHours().contains(nowMs))
         }
         schedule(context, true, settings.dailyUpdateMinute(), nowMs = nowMs, fromRun = true)

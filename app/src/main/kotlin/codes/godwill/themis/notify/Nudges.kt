@@ -69,18 +69,33 @@ object Reminders {
         return Step(fresh, after, next)
     }
 
-    /** True when the evening round-up is due at [nowMs]: past [ROUND_UP_AT] today, not yet sent today, and outside quiet hours. */
-    fun roundUpDue(nowMs: Long, lastDay: Long?, quiet: QuietHours): Boolean {
-        val now = Instant.ofEpochMilli(nowMs).atZone(NAIROBI)
-        return !now.toLocalTime().isBefore(ROUND_UP_AT) && now.toLocalDate().toEpochDay() != lastDay && !quiet.contains(nowMs)
+    /** Comes this long before quiet hours when they cover [ROUND_UP_AT]. */
+    private const val BEFORE_QUIET_MINUTES = 30
+
+    /**
+     * When the round-up comes with these quiet hours: [ROUND_UP_AT], or, when quiet hours cover it
+     * (an owner who goes quiet at 18:00), half an hour before they begin, so it is never lost.
+     */
+    fun roundUpTime(quiet: QuietHours): LocalTime {
+        val at = ROUND_UP_AT.hour * 60 + ROUND_UP_AT.minute
+        if (!quiet.covers(at)) return ROUND_UP_AT
+        val before = Math.floorMod(quiet.startMinute - BEFORE_QUIET_MINUTES, QuietHours.DAY)
+        return LocalTime.of(before / 60, before % 60)
     }
 
-    /** The next moment the round-up could be due: today at [ROUND_UP_AT] if that is ahead and today's has not been sent, else tomorrow's. */
-    fun nextRoundUpAt(nowMs: Long, lastDay: Long?): Long {
+    /** True when the evening round-up is due at [nowMs]: past [roundUpTime] today, not yet sent today, and outside quiet hours. */
+    fun roundUpDue(nowMs: Long, lastDay: Long?, quiet: QuietHours): Boolean {
+        val now = Instant.ofEpochMilli(nowMs).atZone(NAIROBI)
+        return !now.toLocalTime().isBefore(roundUpTime(quiet)) && now.toLocalDate().toEpochDay() != lastDay && !quiet.contains(nowMs)
+    }
+
+    /** The next moment the round-up could be due: today at [roundUpTime] if that is ahead and today's has not been sent, else tomorrow's. */
+    fun nextRoundUpAt(nowMs: Long, lastDay: Long?, quiet: QuietHours = QuietHours()): Long {
         val now = Instant.ofEpochMilli(nowMs).atZone(NAIROBI)
         val today = now.toLocalDate()
-        val todayAt = today.atTime(ROUND_UP_AT).atZone(NAIROBI)
-        val at = if (todayAt.isAfter(now) && today.toEpochDay() != lastDay) todayAt else today.plusDays(1).atTime(ROUND_UP_AT).atZone(NAIROBI)
+        val time = roundUpTime(quiet)
+        val todayAt = today.atTime(time).atZone(NAIROBI)
+        val at = if (todayAt.isAfter(now) && today.toEpochDay() != lastDay) todayAt else today.plusDays(1).atTime(time).atZone(NAIROBI)
         return at.toInstant().toEpochMilli()
     }
 

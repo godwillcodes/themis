@@ -116,7 +116,7 @@ class NudgeNotificationTest {
         assertEquals(1, first.reminded)
         val n = prompts().single()
         assertEquals(id, shadowOf(manager).activeNotifications.single { it.notification === n }.id, "a reminder is the same notification")
-        assertEquals("Still a mystery. What was this one for?", text(n))
+        assertEquals("Still without a label. What was this one for?", text(n))
         assertEquals(0, n.flags and Notification.FLAG_ONLY_ALERT_ONCE, "a reminder alerts again")
         assertEquals(0, at(posted + 31 * minute).reminded)
         assertEquals(1, at(posted + 3 * 60 * minute).reminded)
@@ -144,35 +144,56 @@ class NudgeNotificationTest {
         assertEquals(1, at(posted + 6 * 60 * minute).reminded)
     }
 
+    /** The owner swipes the prompt [n] away. */
+    private fun swipe(n: Notification) {
+        val id = shadowOf(manager).activeNotifications
+            .single { it.id != AndroidPromptPoster.ROUND_UP_ID && it.id != AndroidPromptPoster.SUMMARY_ID && tokenOf(it.notification) == tokenOf(n) }.id
+        manager.cancel(id)
+    }
+
+    private fun tokenOf(n: Notification) = shadowOf(n.contentIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)!!
+
     @Test
     fun `answering takes the prompt, the summary and the round-up away, and forgets its reminders`() {
         newShopPrompt(11, "EXAMPLE SHOP")
         newShopPrompt(12, "EXAMPLE TRADERS")
         assertEquals(2, prompts().size)
         assertNotNull(shown(AndroidPromptPoster.SUMMARY_ID), "two prompts are grouped under a summary")
+        val traders = prompts().single { title(it)!!.contains("Traders") }
+        val tradersToken = tokenOf(traders)
+        swipe(traders)
         val evening = LocalDateTime.of(2026, 2, 1, 19, 0).atZone(NAIROBI).toInstant().toEpochMilli()
         val pass = at(evening)
-        assertTrue(pass.roundUp)
+        assertTrue(pass.roundUp, "one payment has no prompt in view: the round-up counts both")
         val roundUp = assertNotNull(shown(AndroidPromptPoster.ROUND_UP_ID))
         assertEquals("2 payments still need a label", title(roundUp))
         assertEquals(2, roundUp.number)
 
-        val first = prompts().first()
-        val token = shadowOf(first.contentIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)!!
-        assertTrue(runBlocking { PromptActionReceiver.answer(h.repository, token, "shopping.online") })
-        assertEquals(1, prompts().size, "the answered prompt is gone")
-        assertNull(shown(AndroidPromptPoster.SUMMARY_ID), "one prompt needs no summary")
+        assertTrue(runBlocking { PromptActionReceiver.answer(h.repository, tokenOf(prompts().single()), "shopping.online") })
+        assertTrue(prompts().isEmpty(), "the answered prompt is gone")
+        assertNull(shown(AndroidPromptPoster.SUMMARY_ID), "no prompt, no summary")
         assertEquals("1 payment still needs a label", title(shown(AndroidPromptPoster.ROUND_UP_ID)!!), "the round-up counts what is left, silently")
 
-        val second = prompts().single()
-        val token2 = shadowOf(second.contentIntent).savedIntent.getStringExtra(AndroidPromptPoster.EXTRA_LABEL_TOKEN)!!
-        assertTrue(runBlocking { PromptActionReceiver.answer(h.repository, token2, "shopping.online") })
+        assertTrue(runBlocking { PromptActionReceiver.answer(h.repository, tradersToken, "shopping.online") })
         assertTrue(shadowOf(manager).activeNotifications.isEmpty(), "nothing left: no prompt, no summary, no round-up")
+    }
+
+    @Test
+    fun `with every waiting payment's prompt in view there is no round-up, on firm at seven or on relentless`() {
+        newShopPrompt()
+        val evening = LocalDateTime.of(2026, 2, 1, 19, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        assertFalse(at(evening).roundUp)
+        assertNull(shown(AndroidPromptPoster.ROUND_UP_ID), "the prompt itself is the reminder: never a second notification for one payment")
+        h.notificationSettings.setNudgeLevel(NudgeLevel.RELENTLESS)
+        later(minute)
+        assertNull(shown(AndroidPromptPoster.ROUND_UP_ID))
+        assertEquals(1, shadowOf(manager).activeNotifications.size)
     }
 
     @Test
     fun `the evening round-up comes once a day and never in quiet hours`() {
         newShopPrompt()
+        swipe(prompts().single())
         val evening = LocalDateTime.of(2026, 2, 1, 19, 5).atZone(NAIROBI).toInstant().toEpochMilli()
         assertTrue(at(evening).roundUp)
         assertFalse(at(evening + 30 * minute).roundUp, "once a day")
@@ -181,15 +202,70 @@ class NudgeNotificationTest {
         assertFalse(at(night).roundUp, "quiet hours")
         val nextEvening = LocalDateTime.of(2026, 2, 2, 19, 0).atZone(NAIROBI).toInstant().toEpochMilli()
         assertFalse(at(nextEvening - minute).roundUp)
+        assertTrue(at(nextEvening).roundUp)
+    }
+
+    @Test
+    fun `quiet hours that cover seven move the round-up to before they begin`() {
+        h.notificationSettings.setQuietHours(QuietHours(true, 18 * 60, 8 * 60))
+        newShopPrompt()
+        val before = LocalDateTime.of(2026, 2, 1, 17, 30).atZone(NAIROBI).toInstant().toEpochMilli()
+        at(before - 2 * minute) // the 3-hour reminder brings the prompt back; then it is swiped away
+        swipe(prompts().single())
+        assertFalse(at(before - minute).roundUp)
+        assertTrue(at(before).roundUp)
     }
 
     @Test
     fun `relentless keeps a standing round-up until everything is labelled`() {
         h.notificationSettings.setNudgeLevel(NudgeLevel.RELENTLESS)
         newShopPrompt()
+        swipe(prompts().single())
+        later(minute)
         val r = assertNotNull(shown(AndroidPromptPoster.ROUND_UP_ID))
         assertTrue(r.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals("1 payment still needs a label", title(r))
+    }
+
+    @Test
+    fun `answering one of two prompts drops the summary even before the system reports the cancel`() {
+        newShopPrompt(11, "EXAMPLE SHOP")
+        newShopPrompt(12, "EXAMPLE TRADERS")
+        h.lagging.lag = true
+        h.lagging.summaryCalls.clear()
+        assertTrue(runBlocking { PromptActionReceiver.answer(h.repository, tokenOf(prompts().first()), "shopping.online") })
+        assertEquals(false, h.lagging.summaryCalls.last(), "one prompt left: no summary")
+        // And a repost (the app lock turned on) never brings the answered prompt back.
+        runBlocking { h.graph.prompts!!.repost() }
+        h.lagging.flush()
+        assertEquals(1, prompts().size)
+    }
+
+    @Test
+    fun `an owner who had switched the old questions off keeps them off`() {
+        manager.createNotificationChannel(NotificationChannel(AndroidPromptPoster.LEGACY_CHANNEL_PROMPTS, "old", NotificationManager.IMPORTANCE_NONE))
+        AndroidPromptPoster.ensureChannels(h.context)
+        assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(AndroidPromptPoster.CHANNEL_PROMPTS)!!.importance)
+        assertNull(manager.getNotificationChannel(AndroidPromptPoster.LEGACY_CHANNEL_PROMPTS))
+    }
+
+    @Test
+    fun `No on the notification stops the app's own page asking about a ride`() {
+        h.clock.now += minute
+        sms(airtelSend(2, 500, 1500))
+        scan()
+        later(settle)
+        val n = prompts().single()
+        val id = shadowOf(manager).activeNotifications.single().id
+        val no = shadowOf(n.actions[1].actionIntent).savedIntent
+        runBlocking { h.graph.prompts!!.notRide(no.getStringExtra(PromptActionReceiver.EXTRA_TOKEN)!!, id) }
+        val key = runBlocking { h.database.ledger().load() }.entries.single().key
+        assertEquals(setOf(key.value), h.notificationSettings.notRideKeys())
+        val ledger = runBlocking { h.graph.categories.currentLedger() }
+        val asked = codes.godwill.themis.ui.model.LedgerUiMapper.details(ledger, listOf(key), { null })
+        assertTrue(asked.getValue(key.value).askRide, "before: the page would ask")
+        val after = codes.godwill.themis.ui.model.LedgerUiMapper.details(ledger, listOf(key), { null }, notRide = { it.value in h.notificationSettings.notRideKeys() })
+        assertFalse(after.getValue(key.value).askRide)
     }
 
     @Test
@@ -254,7 +330,7 @@ class NudgeNotificationTest {
         assertEquals("Something else", usual.actions.last().title.toString())
         // A reminder keeps the usual question.
         assertEquals(1, later(30 * minute).reminded)
-        assertEquals("Still a mystery. What was this one for?", text(prompts().single()))
+        assertEquals("Still without a label. What was this one for?", text(prompts().single()))
     }
 
     @Test

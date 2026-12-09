@@ -322,7 +322,7 @@ object LedgerUiMapper {
         templateOf: (MessageKey) -> String?,
         category: String? = null,
     ): TransactionDetailUi? =
-        details(ledger, listOf(key), templateOf) { e -> category.takeIf { e.key == key || key in e.aliases } }[key.value]
+        details(ledger, listOf(key), templateOf, categoryOf = { e -> category.takeIf { e.key == key || key in e.aliases } })[key.value]
 
     /**
      * Details for several transactions at once, keyed by the key asked for (current or alias).
@@ -332,6 +332,8 @@ object LedgerUiMapper {
         ledger: Ledger,
         keys: Collection<TransactionKey>,
         templateOf: (MessageKey) -> String?,
+        /** True for an entry whose ride question was already answered "No". */
+        notRide: (TransactionKey) -> Boolean = { false },
         categoryOf: (LedgerEntry) -> String? = { null },
     ): Map<String, TransactionDetailUi> {
         if (keys.isEmpty()) return emptyMap()
@@ -369,7 +371,7 @@ object LedgerUiMapper {
                 transferPartner = rowOf(partnerOf[entry.key]),
                 refundOf = rowOf(entry.refundOf),
                 reviews = reviews,
-                askRide = row.unlabelled && row.category == null && entry.key in firstTimers,
+                askRide = row.unlabelled && row.category == null && !notRide(entry.key) && entry.key in firstTimers,
             )
         }
         return result

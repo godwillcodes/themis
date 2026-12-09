@@ -45,7 +45,16 @@ enum class NudgeLevelUi(@StringRes val label: Int, @StringRes val body: Int) {
 
 /** The firmer-prompts settings: the level, the daily spending update (on, and its minute after midnight) and the balance check. */
 @Immutable
-data class NudgesUi(val level: NudgeLevelUi, val dailyOn: Boolean, val dailyMinute: Int, val balanceCheck: Boolean)
+data class NudgesUi(
+    val level: NudgeLevelUi,
+    val dailyOn: Boolean,
+    val dailyMinute: Int,
+    val balanceCheck: Boolean,
+    /** Entries (opaque keys) whose ride question the owner answered "No" on a notification: never asked again in the app. */
+    val notRide: Set<String> = emptySet(),
+) {
+    override fun toString(): String = "NudgesUi($level, $dailyOn, $dailyMinute, $balanceCheck, ${notRide.size} not rides)"
+}
 
 /** Quiet hours as minutes after midnight, Nairobi time. Equal start and end hold nothing. */
 @Immutable

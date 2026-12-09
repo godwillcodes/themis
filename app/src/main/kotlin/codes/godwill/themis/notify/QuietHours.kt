@@ -21,8 +21,7 @@ data class QuietHours(
     /** True when [ms] falls inside the quiet window. */
     fun contains(ms: Long): Boolean {
         if (!enabled || startMinute == endMinute) return false
-        val m = minuteOf(ms)
-        return if (startMinute < endMinute) m in startMinute until endMinute else m >= startMinute || m < endMinute
+        return covers(minuteOf(ms))
     }
 
     /** The first moment at or after [ms] that is outside the window; [ms] itself when it is outside. */
@@ -32,6 +31,12 @@ data class QuietHours(
         var end = zoned.toLocalDate().atTime(LocalTime.of(endMinute / 60, endMinute % 60)).atZone(NAIROBI)
         if (!end.isAfter(zoned)) end = end.plusDays(1)
         return end.toInstant().toEpochMilli()
+    }
+
+    /** True when the minute of the day [minute] falls inside the quiet window. */
+    fun covers(minute: Int): Boolean {
+        if (!enabled || startMinute == endMinute) return false
+        return if (startMinute < endMinute) minute in startMinute until endMinute else minute >= startMinute || minute < endMinute
     }
 
     private fun minuteOf(ms: Long): Int = Instant.ofEpochMilli(ms).atZone(NAIROBI).toLocalTime().let { it.hour * 60 + it.minute }

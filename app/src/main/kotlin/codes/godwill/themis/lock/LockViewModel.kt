@@ -43,7 +43,10 @@ object IntentLinks {
         AndroidPromptPoster.ACTION_INSIGHTS -> IncomingLink.Insights
         AndroidPromptPoster.ACTION_UNLABELLED -> IncomingLink.Unlabelled
         AndroidPromptPoster.ACTION_TODAY -> IncomingLink.Today
-        AndroidPromptPoster.ACTION_BALANCE -> intent.getStringExtra(AndroidPromptPoster.EXTRA_ACCOUNT)?.let(IncomingLink::Balance)
+        // Only an account that carries a balance: anything else (the activity is exported) opens nothing.
+        AndroidPromptPoster.ACTION_BALANCE -> intent.getStringExtra(AndroidPromptPoster.EXTRA_ACCOUNT)
+            ?.takeIf { name -> codes.godwill.themis.core.balances.BALANCE_ACCOUNTS.any { it.name == name } }
+            ?.let(IncomingLink::Balance)
         codes.godwill.themis.digest.DigestLinks.ACTION_SUMMARIES -> IncomingLink.Summaries
         else -> null
     }

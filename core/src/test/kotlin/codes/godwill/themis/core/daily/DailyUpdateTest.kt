@@ -83,9 +83,31 @@ class DailyUpdateTest {
         val d = dailyUpdate(ledger(out(at(2026, 3, 15), 500), out(at(2026, 3, 20, 9), 700)), now)
         assertNull(d.usual)
         assertNull(d.versusUsual)
-        // From the 14th: six whole days before today. Still under a week.
+        // The first day is only partly covered (the first entry is at noon), so it does not count:
+        // from noon on the 13th, the whole days are the 14th to the 19th, six. Still under a week.
         assertNull(dailyUpdate(ledger(out(at(2026, 3, 14), 500)), now).usual)
-        assertEquals(Money(0), dailyUpdate(ledger(out(at(2026, 3, 13), 500)), now).usual)
+        assertNull(dailyUpdate(ledger(out(at(2026, 3, 13), 500)), now).usual)
+        assertEquals(Money(0), dailyUpdate(ledger(out(at(2026, 3, 12), 500)), now).usual)
+        // A ledger that begins at midnight covers that day whole.
+        assertEquals(Money(0), dailyUpdate(ledger(out(at(2026, 3, 13, 0, 0), 500)), now).usual)
+    }
+
+    @Test
+    fun `a first day that is only partly covered does not drag the usual day down`() {
+        // The ledger begins at 23:00 on 9 March with one small item; 1,000 a day from the 10th to the
+        // 14th, nothing from the 15th to the 19th. Ten whole days: the median is halfway, 500. Counting
+        // the hour of the 9th as a day would make it 10.
+        val days = (10..14).map { out(at(2026, 3, it), 1_000) }
+        val l = ledger(out(at(2026, 3, 9, 23, 0), 10), *days.toTypedArray())
+        assertEquals(Money(50_000), dailyUpdate(l, now).usual)
+    }
+
+    @Test
+    fun `spending in another currency today is flagged, so the day is never called empty`() {
+        val d = dailyUpdate(ledger(out(at(2026, 3, 1), 100), out(at(2026, 3, 20, 9), 13, "EXAMPLE STREAMING", currency = "USD")), now)
+        assertEquals(Money(0), d.spent)
+        kotlin.test.assertTrue(d.otherCurrencyToday)
+        kotlin.test.assertFalse(dailyUpdate(ledger(out(at(2026, 3, 20, 9), 13)), now).otherCurrencyToday)
     }
 
     @Test

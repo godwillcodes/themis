@@ -11,6 +11,7 @@ import codes.godwill.themis.ingest.Inbox
 import codes.godwill.themis.ingest.Ingestor
 import codes.godwill.themis.ingest.TelephonyInbox
 import codes.godwill.themis.notify.AndroidPromptPoster
+import codes.godwill.themis.core.Provider
 import codes.godwill.themis.notify.BalanceCheckNotice
 import codes.godwill.themis.notify.DailyUpdateNotice
 import codes.godwill.themis.notify.NudgeLevel
@@ -39,6 +40,8 @@ class NotifyParts(
     val scheduleDaily: (Boolean, Int) -> Unit = { _, _ -> },
     /** Schedules (true) or cancels (false) the balance check's daily look. */
     val scheduleBalanceCheck: (Boolean) -> Unit = {},
+    /** Takes a balance question about the account away (the owner gave the balance in the app). */
+    val cancelBalanceCheck: (Provider) -> Unit = {},
 )
 
 /**
@@ -111,6 +114,8 @@ class AppGraph(
             parts.settings.setBalanceCheckEnabled(enabled)
             parts.scheduleBalanceCheck(enabled)
         }
+        override fun balanceGiven(account: Provider) = parts.cancelBalanceCheck(account)
+        override val notRideKeys: Flow<Set<String>> get() = parts.settings.notRideKeysFlow
     }
 
     companion object {
@@ -129,6 +134,7 @@ class AppGraph(
                     scheduleWeekly = { enabled -> WeeklySummary.schedule(app, enabled, replace = true) },
                     scheduleDaily = { enabled, minute -> DailyUpdateNotice.schedule(app, enabled, minute, replace = true) },
                     scheduleBalanceCheck = { enabled -> BalanceCheckNotice.schedule(app, enabled, replace = true) },
+                    cancelBalanceCheck = { account -> BalanceCheckNotice.cancel(app, account) },
                 ),
             )
         }

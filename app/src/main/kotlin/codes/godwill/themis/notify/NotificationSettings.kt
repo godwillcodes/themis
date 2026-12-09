@@ -115,6 +115,15 @@ class NotificationSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_NOT_RIDE + notificationId, true).apply()
     }
 
+    /** The entries (opaque keys) whose ride question the owner answered "No", from a notification. */
+    fun notRideKeys(): Set<String> = prefs.getStringSet(KEY_NOT_RIDE_KEYS, null).orEmpty().toSet()
+
+    fun markNotRideKey(key: String) {
+        prefs.edit().putStringSet(KEY_NOT_RIDE_KEYS, notRideKeys() + key).apply()
+    }
+
+    val notRideKeysFlow: Flow<Set<String>> get() = watch { notRideKeys() }
+
     /** When the balance of [account] (a provider's name) was last asked about; null if never. */
     fun balanceAskedAt(account: String): Long? = prefs.getLong(KEY_BALANCE_ASKED + account, Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }
 
@@ -150,6 +159,7 @@ class NotificationSettings(private val prefs: SharedPreferences) {
         private const val KEY_BALANCE_CHECK = "balance_check"
         private const val KEY_REMINDED = "reminded."
         private const val KEY_NOT_RIDE = "not_ride."
+        private const val KEY_NOT_RIDE_KEYS = "not_ride_keys"
         private const val KEY_ROUNDUP_DAY = "roundup_day"
         private const val KEY_BALANCE_ASKED = "balance_asked."
 

@@ -310,7 +310,11 @@ class MainActivity : FragmentActivity() {
             IncomingLink.Unlabelled -> graph.deepLinks.open(DeepLink.Unlabelled)
             IncomingLink.Today -> graph.deepLinks.open(DeepLink.Today)
             is IncomingLink.Balance -> codes.godwill.themis.core.Provider.entries.firstOrNull { it.name == link.account }
-                ?.let { graph.deepLinks.open(DeepLink.Balance(it)) }
+                ?.let {
+                    // "Not quite": the owner gives the figure in the app, so the question is answered.
+                    codes.godwill.themis.notify.BalanceCheckNotice.cancel(this, it)
+                    graph.deepLinks.open(DeepLink.Balance(it))
+                }
             IncomingLink.Summaries -> {
                 FlavorDigest.openSummaries()
                 graph.deepLinks.open(DeepLink.Digest)
@@ -361,8 +365,8 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Notifications follow the app lock: when it (or the phone's screen lock) changed, the
-     * prompts on show are posted again, redacted or in full, and a weekly summary on show loses
-     * its lines.
+     * prompts on show are posted again, redacted or in full, and a weekly summary, daily update or
+     * balance question on show loses its figures (and the balance question its Right button).
      */
     private fun notificationsFollowLock() {
         val redact = NotificationPrivacy.redact(this)
@@ -372,6 +376,8 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             graph.prompts?.repost()
             WeeklySummary.redactShown(app, redact)
+            codes.godwill.themis.notify.DailyUpdateNotice.redactShown(app, redact)
+            codes.godwill.themis.notify.BalanceCheckNotice.redactShown(app, redact)
         }
     }
 

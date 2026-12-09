@@ -23,8 +23,9 @@ data class DailyUpdate(
     val spent: Money,
     /**
      * The usual day: the median of the daily money out over the last [USUAL_DAYS] whole days
-     * before today, days with nothing spent included. Only days the ledger covers count (from the
-     * day of its first entry), and with fewer than [MIN_USUAL_DAYS] of them there is no usual day.
+     * before today, days with nothing spent included. Only whole days the ledger covers count (from
+     * the day after its first entry: the first day is usually only partly covered), and with fewer
+     * than [MIN_USUAL_DAYS] of them there is no usual day.
      */
     val usual: Money?,
     /** The biggest single item of money out today, or null when nothing went out. */
@@ -38,6 +39,11 @@ data class DailyUpdate(
      * halfway through last month would undercount it, and the comparison would be wrong.
      */
     val lastMonthSoFar: Money?,
+    /**
+     * Money went out today in another currency (a card charged in dollars, say). Those are not in
+     * [spent], so the update must not say nothing was spent.
+     */
+    val otherCurrencyToday: Boolean = false,
 ) {
     /** Today against the usual day, in words a notification can use. Null without a usual day. */
     val versusUsual: Versus?
@@ -95,14 +101,19 @@ fun dailyUpdate(ledger: Ledger, nowMs: Long): DailyUpdate {
 
     fun out(from: Long, to: Long): Money = totalsBetween(ledger, from, to)[currency]?.moneyOut?.total ?: Money(0, currency)
 
-    val todayLines = totalsBetween(ledger, startOfToday, until)[currency]?.moneyOut?.lines.orEmpty()
+    val todayTotals = totalsBetween(ledger, startOfToday, until)
+    val todayLines = todayTotals[currency]?.moneyOut?.lines.orEmpty()
+    val otherCurrency = todayTotals.any { (c, t) -> c != currency && t.moneyOut.total.minorUnits > 0 }
     val spent = todayLines.fold(Money(0, currency)) { a, l -> a + l.amount }
     val byKey = ledger.entries.associateBy { it.key }
     val biggest = todayLines.maxWithOrNull(compareBy<codes.godwill.themis.core.engine.FigureLine> { it.amount.minorUnits }.thenByDescending { it.key.value })
         ?.let { line -> DailyUpdate.Biggest(line.key, line.amount, byKey[line.key]?.counterpartyName?.trim()?.takeIf { it.isNotEmpty() }) }
 
     // The usual day: whole days before today that the ledger covers, at most the last 28.
-    val firstDay = ledger.entries.minOfOrNull { it.occurredAtMs }?.let { Instant.ofEpochMilli(it).atZone(NAIROBI).toLocalDate() }
+    val firstDay = ledger.entries.minOfOrNull { it.occurredAtMs }?.let { first ->
+        val day = Instant.ofEpochMilli(first).atZone(NAIROBI).toLocalDate()
+        if (first == start(day)) day else day.plusDays(1)
+    }
     val usual = firstDay?.let { first ->
         val days = (1..DailyUpdate.USUAL_DAYS).map { today.minusDays(it.toLong()) }.filter { !it.isBefore(first) }
         if (days.size < DailyUpdate.MIN_USUAL_DAYS) null else median(days.map { d -> out(start(d), start(d.plusDays(1))).minorUnits }, currency)
@@ -116,7 +127,7 @@ fun dailyUpdate(ledger: Ledger, nowMs: Long): DailyUpdate {
         val samePoint: ZonedDateTime = now.minusMonths(1)
         out(lastStart, samePoint.toInstant().toEpochMilli() + 1)
     }
-    return DailyUpdate(today, spent, usual, biggest, monthSoFar, lastMonthSoFar)
+    return DailyUpdate(today, spent, usual, biggest, monthSoFar, lastMonthSoFar, otherCurrency)
 }
 
 private fun start(day: LocalDate): Long = day.atStartOfDay(NAIROBI).toInstant().toEpochMilli()
