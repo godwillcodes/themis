@@ -35,8 +35,12 @@ object FlavorChat {
     /** The coach's notification was tapped: the chat page opens on the newest reading. */
     @Volatile internal var coachPending = false
 
+    /** Counts the taps, so a page already showing opens the newest reading too. */
+    internal val coachTaps = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     fun openCoach() {
         coachPending = true
+        coachTaps.value++
     }
 }
 
@@ -62,7 +66,8 @@ private class ConnectedChatFeature(private val app: Application) : ChatFeature {
     @Composable
     override fun Page(onBack: (() -> Unit)?, onOpenEntry: (TransactionKey) -> Unit, onOpenKeys: () -> Unit) {
         val state by controller.state.collectAsStateWithLifecycle()
-        LaunchedEffect(Unit) {
+        val taps by FlavorChat.coachTaps.collectAsStateWithLifecycle()
+        LaunchedEffect(taps) {
             if (FlavorChat.coachPending) {
                 FlavorChat.coachPending = false
                 codes.godwill.themis.coach.SharedCoachPreferences(app).latest?.let(controller::openConversation)

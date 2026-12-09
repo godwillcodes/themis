@@ -104,7 +104,7 @@ class RepositoryChatWriterTest {
     @Test
     fun `a rule for everyone at a merchant labels past and future payments, and Undo takes the rule away`() {
         val shop = keysOf("EXAMPLE SHOP")
-        val a = apply(WriteRequest.SetCategoryForAll(shop.first().value, null, shop, "food.groceries", includeFuture = true))
+        val a = apply(WriteRequest.SetCategoryForAll(CounterpartyId.merchant("example shop").value, null, shop, "food.groceries", includeFuture = true))
         assertEquals(ActionKind.RULE, a.kind)
         shop.forEach { assertEquals(CategoryId("food.groceries"), category(it)) }
         h.provider.add("AirtelMoney", airtelPay(14, "EXAMPLE SHOP", 100, 1600, day = 5), t0 + 4 * 86_400_000)
@@ -163,9 +163,39 @@ class RepositoryChatWriterTest {
         val a = apply(WriteRequest.CreateCategory("Pet food", "home"))
         val own = runBlocking { h.repository.categories.currentOwn() }.active.single()
         assertEquals("Pet food", own.name)
-        apply(WriteRequest.SetCategory(keysOf("EXAMPLE TRADERS"), own.id.value))
+        val label = apply(WriteRequest.SetCategory(keysOf("EXAMPLE TRADERS"), own.id.value))
+        // While a payment has it, taking the category away would unlabel the payment: refused, nothing changes.
+        assertFalse(runBlocking { writer.undo(a) })
+        assertEquals(own.id, category(keysOf("EXAMPLE TRADERS").single()))
+        assertEquals(1, runBlocking { h.repository.categories.currentOwn() }.active.size)
+        undo(label)
         undo(a)
         assertTrue(runBlocking { h.repository.categories.currentOwn() }.active.isEmpty())
+    }
+
+    @Test
+    fun `Undo leaves alone what the owner changed since`() {
+        val k = keysOf("EXAMPLE TRADERS").single()
+        val label = apply(WriteRequest.SetCategory(listOf(k), "food.groceries"))
+        runBlocking { h.repository.setCategory(k, "food.eating_out") }
+        undo(label)
+        assertEquals(CategoryId("food.eating_out"), category(k), "Undo wrote over the owner's own label")
+
+        val note = apply(WriteRequest.AddNote(k, "Lunch"))
+        runBlocking { h.repository.setNote(k, "Dinner with JANE EXAMPLE") }
+        undo(note)
+        assertEquals("Dinner with JANE EXAMPLE", edits(k).note)
+
+        val cp = CounterpartyId.merchant("example shop").value
+        val rename = apply(WriteRequest.RenameCounterparty(cp, "Corner shop"))
+        runBlocking { h.graph.chatEdits.setAlias(cp, "My shop") }
+        undo(rename)
+        assertEquals("My shop", runBlocking { h.graph.chatEdits.alias(cp) })
+
+        val rule = apply(WriteRequest.SetCategoryForAll(cp, null, keysOf("EXAMPLE SHOP"), "food.groceries", includeFuture = true))
+        runBlocking { h.graph.chatEdits.setMerchantRule(cp, "home.household") }
+        undo(rule)
+        assertEquals("home.household", runBlocking { h.graph.chatEdits.merchantRule(cp) })
     }
 
     @Test

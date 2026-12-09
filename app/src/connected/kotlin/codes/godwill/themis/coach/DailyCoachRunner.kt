@@ -4,6 +4,7 @@ import android.content.Context
 import codes.godwill.themis.chat.ChatPreferences
 import codes.godwill.themis.chat.ChatProblem
 import codes.godwill.themis.chat.ChatStore
+import codes.godwill.themis.chat.ChatStorage
 import codes.godwill.themis.chat.ChatTurn
 import codes.godwill.themis.chat.TurnResult
 import codes.godwill.themis.chat.net.ChatClient
@@ -110,7 +111,7 @@ class DailyCoachRunner(
 ) {
     suspend fun run(kind: CoachKind): CoachOutcome {
         if (!(if (kind == CoachKind.EVENING) coach.evening else coach.morning)) return CoachOutcome.Skipped("off")
-        if (!chat.consented) return CoachOutcome.Skipped("no consent")
+        if (!chat.consentedFull) return CoachOutcome.Skipped("no consent")
         // The coach reads everything; in totals only the owner chose to send no entries, so it stays quiet.
         if (ai.scope != DigestScope.FULL_DETAIL) return CoachOutcome.Skipped("totals only")
         val keyId = keys.list().activeId ?: return CoachOutcome.Skipped("no key")
@@ -149,6 +150,6 @@ class DailyCoachRunner(
         fun headline(text: String, book: FigureBook): String =
             ChatAnswer.parse(text, book).plainText().lineSequence().map { it.removePrefix("• ").trim() }.firstOrNull { it.isNotEmpty() }?.take(120).orEmpty()
 
-        private fun newId(): String = ByteArray(9).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        private fun newId(): String = ChatStorage.COACH_ID_PREFIX + ByteArray(9).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }
 }

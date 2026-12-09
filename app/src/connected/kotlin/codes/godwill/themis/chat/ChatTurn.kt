@@ -26,6 +26,9 @@ enum class ChatProblem {
     NO_KEY, KEY_UNREADABLE, KEY_BUSY, NO_DATA, TOO_MANY_STEPS,
     KEY_REJECTED, NOT_PERMITTED, BILLING, SPEND_LIMIT, RATE_LIMITED, OVERLOADED, SERVER, MODEL_UNAVAILABLE,
     REQUEST_REFUSED, NO_CONNECTION, TIMED_OUT, CUT_SHORT, DECLINED, BAD_RESPONSE, NOT_KEPT,
+
+    /** Stop was pressed after the chat had already changed something: the changes are kept, with their Undo. */
+    STOPPED,
     ;
 
     companion object {
@@ -121,11 +124,13 @@ class ChatTurn(
         var output = 0L
         var cacheWrite = 0L
         var cacheRead = 0L
+        /** Priced request by request: the long-prompt line is per request. */
+        var micro = 0L
         var usageKnown = true
         var calls = 0
         var writes = 0
         val actions = ArrayList<ChatAction>()
-        fun cost(): Long? = if (usageKnown) CostEstimate.actual(input, output, cacheWrite, cacheRead, model) else null
+        fun cost(): Long? = if (usageKnown) micro else null
     }
 
     private suspend fun loop(
@@ -146,6 +151,7 @@ class ChatTurn(
             t.output += reply.outputTokens ?: 0
             t.cacheWrite += reply.cacheWriteTokens
             t.cacheRead += reply.cacheReadTokens
+            t.micro += CostEstimate.actual(reply.inputTokens ?: 0, reply.outputTokens ?: 0, reply.cacheWriteTokens, reply.cacheReadTokens, model)
             if (reply.stopReason != "tool_use") {
                 val text = if (scope == DigestScope.FULL_DETAIL) tools.resolveEntryRefs(reply.text) else reply.text
                 return TurnResult.Answered(text, t.cost(), t.calls, t.actions.toList())

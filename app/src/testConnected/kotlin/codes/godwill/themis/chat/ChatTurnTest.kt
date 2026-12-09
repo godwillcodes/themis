@@ -252,10 +252,24 @@ class ChatTurnTest {
     @Test fun `cache reads and writes are priced at their own rates`() = runBlocking {
         val reply = codes.godwill.themis.chat.net.AnthropicChatClient.parse(
             """{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"Hi."}],"stop_reason":"end_turn",""" +
-                """"usage":{"input_tokens":1000,"output_tokens":100,"cache_creation_input_tokens":40000,"cache_read_input_tokens":80000}}""",
+                """"usage":{"input_tokens":1000,"output_tokens":100,"cache_creation_input_tokens":40000,"cache_read_input_tokens":50000}}""",
         )
         val result = assertIs<TurnResult.Answered>(ChatTurn(ScriptedClient(reply), DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Hi", ChatTestData.data()))
-        // Haiku 5.5: $0.10/M in, $0.50/M out, $0.125/M cache write, $0.01/M cache read.
-        assertEquals(100L + 50L + 5_000L + 800L, result.costMicroUsd)
+        // Haiku 5.5 up to 100,000 prompt tokens: $0.10/M in, $0.50/M out, $0.125/M cache write, $0.01/M cache read.
+        assertEquals(100L + 50L + 5_000L + 500L, result.costMicroUsd)
+    }
+
+    @Test fun `a request past Haiku's long-prompt line is priced at the long rates, request by request`() = runBlocking {
+        fun reply(stop: String, read: Int) = codes.godwill.themis.chat.net.AnthropicChatClient.parse(
+            """{"id":"m","type":"message","role":"assistant","content":[""" +
+                (if (stop == "tool_use") """{"type":"tool_use","id":"toolu_1","name":"overview","input":{}}""" else """{"type":"text","text":"Hi."}""") +
+                """],"stop_reason":"$stop","usage":{"input_tokens":1000,"output_tokens":100,"cache_creation_input_tokens":40000,"cache_read_input_tokens":$read}}""",
+        )
+        val long = assertIs<TurnResult.Answered>(ChatTurn(ScriptedClient(reply("end_turn", 80_000)), DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Hi", ChatTestData.data()))
+        // 121,000 prompt tokens: $0.50/M in, $2.50/M out, $0.625/M cache write, $0.05/M cache read.
+        assertEquals(500L + 250L + 25_000L + 4_000L, long.costMicroUsd)
+        // Two requests of 91,000 each: each under the line, so both at the short rates, though together they pass it.
+        val two = assertIs<TurnResult.Answered>(ChatTurn(ScriptedClient(reply("tool_use", 50_000), reply("end_turn", 50_000)), DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Hi", ChatTestData.data()))
+        assertEquals(2 * (100L + 50L + 5_000L + 500L), two.costMicroUsd)
     }
 }

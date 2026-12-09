@@ -98,13 +98,15 @@ object DailyCoach {
         fun between(from: LocalDate, to: LocalDate) = out.filter { DigestPeriod.dateOf(it.occurredAtMs).let { d -> !d.isBefore(from) && !d.isAfter(to) } }
         fun sum(l: List<LedgerEntry>) = l.sumOf { it.amount.minorUnits }
 
+        // The first day the history covers: a month that began before it is not a complete month.
+        val historyStart = entries.minOfOrNull { DigestPeriod.dateOf(it.occurredAtMs) }
         val month = YearMonth.from(day)
         val beforeDay = between(month.atDay(1), day.minusDays(1))
         val throughDay = between(month.atDay(1), day)
 
         val (basis, allowance) = when {
             budgetMinor != null && budgetMinor > 0 -> AllowanceBasis.BUDGET to budgetMinor
-            else -> typical(out, month)?.let { AllowanceBasis.TYPICAL to it } ?: (AllowanceBasis.NONE to null)
+            else -> typical(out, month, historyStart)?.let { AllowanceBasis.TYPICAL to it } ?: (AllowanceBasis.NONE to null)
         }
 
         val upcomingFromDay = upcoming(data, day, month)
@@ -114,14 +116,19 @@ object DailyCoach {
         fun target(allow: Long?, spent: Long, upcoming: Long, days: Int): Long? =
             if (allow == null || days <= 0) null else maxOf(0L, Math.floorDiv(allow - spent - upcoming, days.toLong()))
 
-        val targetForDay = target(allowance, sum(beforeDay), upcomingFromDay.first, daysLeftFromDay)
+        // A repeat payment made on the day (the rent) was due that day: it is planned for like one still
+        // to come, and the day is judged on what else went.
+        val repeatKeys = data.recurring?.charges.orEmpty().filter { it.status != RecurringStatus.STOPPED }.flatMap { c -> c.occurrences.lines.map { it.key } }.toSet()
+        val dayList = on(day)
+        val repeatOnDay = sum(dayList.filter { it.key in repeatKeys })
+        val targetForDay = target(allowance, sum(beforeDay), upcomingFromDay.first + repeatOnDay, daysLeftFromDay)
         // The day after: the same month while days are left, else a fresh month with its full allowance.
         val next = day.plusDays(1)
         val targetNext = if (YearMonth.from(next) == month) {
             target(allowance, sum(throughDay), upcomingAfterDay.first, daysLeftFromDay - 1)
         } else {
             val nm = YearMonth.from(next)
-            val nextAllowance = if (basis == AllowanceBasis.BUDGET) allowance else typical(out, nm)
+            val nextAllowance = if (basis == AllowanceBasis.BUDGET) allowance else typical(out, nm, historyStart)
             target(nextAllowance, 0L, upcoming(data, next, nm).first, nm.lengthOfMonth())
         }
         val remainingAfter = allowance?.let { it - sum(throughDay) - upcomingAfterDay.first }
@@ -136,13 +143,12 @@ object DailyCoach {
 
         val unlabelled = between(month.atDay(1), day).filter { data.detail.categoryOf(it) == null }
 
-        val dayList = on(day)
         return CoachPlan(
             kind = kind, day = day, currency = currency, basis = basis, allowance = allowance,
             spentOnDay = sum(dayList), dayKeys = dayList.map { it.key },
             monthToDate = sum(throughDay), monthKeys = throughDay.map { it.key },
             targetForDay = targetForDay, targetNext = targetNext,
-            dayVsTarget = targetForDay?.let { sum(dayList) - it },
+            dayVsTarget = targetForDay?.let { sum(dayList) - repeatOnDay - it },
             overBy = overBy,
             upcoming = upcomingAfterDay.first, upcomingKeys = upcomingAfterDay.second,
             daysLeft = daysLeftFromDay - 1,
@@ -154,12 +160,18 @@ object DailyCoach {
 
     private fun isOut(e: LedgerEntry) = e.treatment == Treatment.SPENDING || (e.treatment == Treatment.PENDING_HOLD && e.kind !in INFLOW_KINDS)
 
-    /** The median money out of the last complete months before [month] that have any entry, at most [TYPICAL_MONTHS]. */
-    internal fun typical(out: List<LedgerEntry>, month: YearMonth): Long? {
+    /**
+     * The median money out of the last complete months before [month], at most [TYPICAL_MONTHS]. A
+     * month is complete when the history ([historyStart] on) covers all of it: the month the
+     * messages begin in, part way through, is not one. A covered month with nothing out counts as zero.
+     */
+    internal fun typical(out: List<LedgerEntry>, month: YearMonth, historyStart: LocalDate?): Long? {
+        if (historyStart == null) return null
         val byMonth = out.groupBy { YearMonth.from(DigestPeriod.dateOf(it.occurredAtMs)) }
-        val months = byMonth.keys.filter { it.isBefore(month) }.sortedDescending().take(TYPICAL_MONTHS)
+        val first = YearMonth.from(historyStart).let { if (historyStart.dayOfMonth == 1) it else it.plusMonths(1) }
+        val months = generateSequence(month.minusMonths(1)) { it.minusMonths(1) }.takeWhile { !it.isBefore(first) }.take(TYPICAL_MONTHS).toList()
         if (months.isEmpty()) return null
-        val totals = months.map { m -> byMonth.getValue(m).sumOf { it.amount.minorUnits } }.sorted()
+        val totals = months.map { m -> byMonth[m].orEmpty().sumOf { it.amount.minorUnits } }.sorted()
         val n = totals.size
         return if (n % 2 == 1) totals[n / 2] else (totals[n / 2 - 1] + totals[n / 2] + 1) / 2
     }
@@ -176,6 +188,12 @@ object DailyCoach {
             if (c.status == RecurringStatus.STOPPED || c.typical.total.currency != data.currency) continue
             var d = c.nextExpected
             val step = if (c.cadence == Cadence.WEEKLY) 7L else 0L
+            // A monthly one that is late (due before [from], this month or last, not paid since) is still owed: once.
+            if (step == 0L && d.isBefore(from) && !YearMonth.from(d).isBefore(month.minusMonths(1))) {
+                total += c.typical.total.minorUnits
+                keys += c.typical.lines.map { it.key }
+                continue
+            }
             while (!d.isAfter(month.atEndOfMonth())) {
                 if (!d.isBefore(from) && YearMonth.from(d) == month) {
                     total += c.typical.total.minorUnits

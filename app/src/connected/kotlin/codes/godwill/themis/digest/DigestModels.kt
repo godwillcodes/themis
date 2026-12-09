@@ -17,8 +17,16 @@ enum class DigestModel(
      * five-minute cache). From Anthropic's prompt-caching pricing, checked December 2026.
      */
     val cacheReadMicroUsdPerMillion: Long,
+    /**
+     * A request whose prompt (input, cache writes and cache reads together) is longer than this
+     * many tokens is priced at the long-prompt rates below, every part of it; null when the model
+     * has one rate card. Haiku 5.5: $0.50 in and $2.50 out above 100,000 tokens.
+     */
+    val longPromptTokens: Long? = null,
+    val longInputMicroUsdPerMillion: Long = inputMicroUsdPerMillion,
+    val longOutputMicroUsdPerMillion: Long = outputMicroUsdPerMillion,
 ) {
-    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 100_000, 500_000, 10_000),
+    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 100_000, 500_000, 10_000, longPromptTokens = 100_000, longInputMicroUsdPerMillion = 500_000, longOutputMicroUsdPerMillion = 2_500_000),
     SONNET("claude-sonnet-5-5", "Claude Sonnet 5.5", 2_000_000, 10_000_000, 100_000),
     OPUS("claude-opus-5-5", "Claude Opus 5.5", 4_000_000, 20_000_000, 200_000),
     ;
@@ -79,10 +87,22 @@ class CostEstimate(
         fun actual(inputTokens: Long, outputTokens: Long, model: DigestModel): Long =
             microUsd(inputTokens, model.inputMicroUsdPerMillion) + microUsd(outputTokens, model.outputMicroUsdPerMillion)
 
-        /** As [actual], with the tokens written to and read from the prompt cache priced at their own rates. */
-        fun actual(inputTokens: Long, outputTokens: Long, cacheWriteTokens: Long, cacheReadTokens: Long, model: DigestModel): Long =
-            actual(inputTokens, outputTokens, model) + microUsd(cacheWriteTokens, model.cacheWriteMicroUsdPerMillion) +
-                microUsd(cacheReadTokens, model.cacheReadMicroUsdPerMillion)
+        /**
+         * One request, with the tokens written to and read from the prompt cache priced at their
+         * own rates; a prompt past the model's long-prompt line is priced at its long rates (cache
+         * reads a tenth of that input rate, writes 1.25 times). Price each request on its own: the
+         * line is per request, not per answer.
+         */
+        fun actual(inputTokens: Long, outputTokens: Long, cacheWriteTokens: Long, cacheReadTokens: Long, model: DigestModel): Long {
+            val line = model.longPromptTokens
+            if (line == null || inputTokens + cacheWriteTokens + cacheReadTokens <= line) {
+                return actual(inputTokens, outputTokens, model) + microUsd(cacheWriteTokens, model.cacheWriteMicroUsdPerMillion) +
+                    microUsd(cacheReadTokens, model.cacheReadMicroUsdPerMillion)
+            }
+            val input = model.longInputMicroUsdPerMillion
+            return microUsd(inputTokens, input) + microUsd(outputTokens, model.longOutputMicroUsdPerMillion) +
+                microUsd(cacheWriteTokens, (input * 5 + 3) / 4) + microUsd(cacheReadTokens, input / 10)
+        }
 
         /** [tokens] at [perMillion] micro-dollars per million tokens, rounded up. */
         internal fun microUsd(tokens: Long, perMillion: Long): Long {

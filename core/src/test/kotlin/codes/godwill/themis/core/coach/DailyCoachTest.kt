@@ -34,9 +34,9 @@ class DailyCoachTest {
 
     private fun spend(k: String, y: Int, m: Int, d: Int, shillings: Long, h: Int = 12) = Fx.entry(k, Fx.ms(y, m, d, h), shillings)
 
-    /** Three complete months of 30,000, 36,000 and 33,000: the typical month is 33,000. */
+    /** Three complete months (the history starts on 1 August) of 30,000, 36,000 and 33,000: the typical month is 33,000. */
     private val history = listOf(
-        spend("a8", 2026, 8, 10, 30_000),
+        spend("a8", 2026, 8, 1, 30_000),
         spend("a9", 2026, 9, 10, 36_000),
         spend("a10", 2026, 10, 10, 33_000),
     )
@@ -135,9 +135,49 @@ class DailyCoachTest {
         val p = DailyCoach.plan(data(history, Fx.ms(2026, 12, 10, 21), Recurring(listOf(charge, stopped))), CoachKind.EVENING, budgetMinor = 3_100_000)
         assertEquals(1_000_000L, p.upcoming)
         assertEquals((3_100_000L - 1_000_000L) / 22, p.targetForDay)
-        // After the 20th it is no longer expected this month.
-        val later = DailyCoach.plan(data(history, Fx.ms(2026, 12, 21, 21), Recurring(listOf(charge))), CoachKind.EVENING, budgetMinor = 3_100_000)
-        assertEquals(0L, later.upcoming)
+        // Due on the 20th and not paid by the 21st: still owed, once.
+        val late = DailyCoach.plan(data(history, Fx.ms(2026, 12, 21, 21), Recurring(listOf(charge))), CoachKind.EVENING, budgetMinor = 3_100_000)
+        assertEquals(1_000_000L, late.upcoming)
+        // Paid: the next one is in January, so nothing more is expected in December.
+        val paid = charge.copy(lastDate = LocalDate.of(2026, 12, 20), nextExpected = LocalDate.of(2027, 1, 20))
+        val after = DailyCoach.plan(data(history, Fx.ms(2026, 12, 21, 21), Recurring(listOf(paid))), CoachKind.EVENING, budgetMinor = 3_100_000)
+        assertEquals(0L, after.upcoming)
+    }
+
+    @Test
+    fun `a repeat payment made on the day is planned for, not counted against the day`() {
+        // Rent of 10,000 paid on 10 December; 500 of other spending that day. Budget 31,000, nothing before.
+        val rentEntry = spend("rent", 2026, 12, 10, 10_000)
+        val other = spend("d2", 2026, 12, 10, 500)
+        val line = Figure.of("KES", listOf(FigureLine(rentEntry.key, Money(1_000_000))))
+        val charge = RecurringCharge(
+            "ACME LIMITED", false, Cadence.MONTHLY, line, line, line, line, RecurringStatus.ACTIVE,
+            LocalDate.of(2026, 12, 10), LocalDate.of(2027, 1, 10), Basis(Comparison.NONE, 100, 3, Confidence.HIGH),
+        )
+        val p = DailyCoach.plan(data(history + rentEntry + other, Fx.ms(2026, 12, 10, 21), Recurring(listOf(charge))), CoachKind.EVENING, budgetMinor = 3_100_000)
+        val target = (3_100_000L - 1_000_000L) / 22
+        assertEquals(target, p.targetForDay)
+        assertEquals(50_000L - target, p.dayVsTarget, "the day reads as over by the rent")
+        assertEquals(1_050_000L, p.spentOnDay)
+    }
+
+    @Test
+    fun `the month the history starts in, part way through, is not a complete month`() {
+        // Messages begin on 28 October; three days of 1,000 and one in November. Now: 10 November.
+        val e = (28..30).map { spend("p$it", 2026, 10, it, 1_000) } + spend("n1", 2026, 11, 2, 1_000)
+        val p = DailyCoach.plan(data(e, Fx.ms(2026, 11, 10, 21)), CoachKind.EVENING, budgetMinor = null)
+        assertEquals(AllowanceBasis.NONE, p.basis)
+        assertNull(p.targetNext)
+    }
+
+    @Test
+    fun `a complete month with nothing out counts as zero`() {
+        // History from 1 September; nothing out in October.
+        val e = listOf(spend("s1", 2026, 9, 1, 30_000), spend("n1", 2026, 11, 2, 1_000))
+        val p = DailyCoach.plan(data(e, Fx.ms(2026, 12, 10, 21)), CoachKind.EVENING, budgetMinor = null)
+        assertEquals(AllowanceBasis.TYPICAL, p.basis)
+        // September 30,000, October 0, November 1,000: the median is 1,000.
+        assertEquals(100_000L, p.allowance)
     }
 
     @Test

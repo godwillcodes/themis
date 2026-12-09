@@ -142,12 +142,13 @@ class ChatController(
         scope.launch {
             val loaded = try {
                 withContext(io) {
-                    Loaded(keys.list(), preferences.consented, ai.model, ai.scope, store.all())
+                    val scope = ai.scope
+                    Loaded(keys.list(), preferences.consented(scope), ai.model, scope, store.all())
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Loaded(AiKeyList.EMPTY, preferences.consented, DigestModel.DEFAULT, DigestScope.DEFAULT, emptyList())
+                Loaded(AiKeyList.EMPTY, false, DigestModel.DEFAULT, DigestScope.DEFAULT, emptyList())
             }
             mutable.update { s ->
                 s.copy(
@@ -191,8 +192,16 @@ class ChatController(
     /** The owner agreed to what the chat sends: kept, and the held question is sent. */
     override fun agree() {
         val q = mutable.value.consentFor ?: return
+        val full = mutable.value.scope == DigestScope.FULL_DETAIL
         mutable.update { it.copy(consented = true, consentFor = null) }
-        scope.launch { runCatching { withContext(io) { preferences.consented = true } } }
+        scope.launch {
+            runCatching {
+                withContext(io) {
+                    preferences.consented = true
+                    if (full) preferences.consentedFull = true
+                }
+            }
+        }
         answer(q, replacingFailed = false)
     }
 
@@ -219,23 +228,38 @@ class ChatController(
         val q = if (s.scope == DigestScope.TOTALS_ONLY) ChatHistory.sendable(typed) else typed.trim()
         val base = s.open ?: ChatConversation(newId(), clock(), emptyList(), FigureBook())
         val conversation = if (replacingFailed) ChatConversation(base.id, base.createdAtMs, base.exchanges.dropLast(1), base.book) else base
-        mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList())) }
+        // Changes a failed attempt already made stay applied: their record (and Undo) moves to the retry.
+        val carried = if (replacingFailed) base.exchanges.lastOrNull()?.actions.orEmpty() else emptyList()
+        mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList(), carried)) }
         val started = generation
+        val made = java.util.Collections.synchronizedList(ArrayList<ChatAction>())
         work = scope.launch {
             val askedAt = clock()
             val asked = try {
-                run(conversation, q, Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), s.model, s.scope), s.keys.activeId)
+                run(conversation, q, Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), s.model, s.scope), s.keys.activeId) { made += it }
             } catch (cancelled: CancellationException) {
-                // Stopped: nothing is kept, and the question goes back to the composer.
-                mutable.update { it.copy(pending = null, returnedDraft = typed, draftVersion = it.draftVersion + 1) }
+                val applied = carried + synchronized(made) { made.toList() }
+                if (applied.isEmpty()) {
+                    // Stopped before anything changed: nothing is kept, and the question goes back to the composer.
+                    mutable.update { it.copy(pending = null, returnedDraft = typed, draftVersion = it.draftVersion + 1) }
+                } else {
+                    // Stopped after the chat changed things: those stay, so their record and Undo are kept.
+                    val stopped = ChatExchange(q, askedAt, problem = ChatProblem.STOPPED.name, modelId = s.model.id, totalsOnly = s.scope == DigestScope.TOTALS_ONLY, actions = applied)
+                    withContext(NonCancellable) { finish(ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + stopped, conversation.book), started) }
+                }
                 throw cancelled
+            }
+            if (asked.needsConsent) {
+                // Nothing was sent: the consent for this detail is shown, holding the question.
+                mutable.update { it.copy(pending = null, consented = false, consentFor = typed, open = base.takeIf { b -> b.exchanges.isNotEmpty() }) }
+                return@launch
             }
             val result = asked.result
             val model = asked.model
             val totalsOnly = asked.scope == DigestScope.TOTALS_ONLY
             val exchange = when (result) {
-                is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = result.actions)
-                is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = result.actions)
+                is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = carried + result.actions)
+                is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = carried + result.actions)
             }
             val updated = ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + exchange, conversation.book)
             // The answer has come (and been paid for): it is kept and shown even if Stop is pressed now.
@@ -249,8 +273,17 @@ class ChatController(
             mutable.update { it.copy(pending = null) }
             return
         }
+        var updated = updated
         val kept = try {
-            storeLock.withLock { if (started == generation) withContext(io) { store.save(updated) } }
+            storeLock.withLock {
+                if (started == generation) {
+                    withContext(io) {
+                        // An Undo pressed while this was being answered is kept: the stored copy says which.
+                        updated = keepUndone(updated, runCatching { store.all().firstOrNull { it.id == updated.id } }.getOrNull())
+                        store.save(updated)
+                    }
+                }
+            }
             true
         } catch (_: Exception) {
             false
@@ -274,15 +307,26 @@ class ChatController(
         }
     }
 
+    /** [updated] with every action that [stored] has marked undone marked undone too. */
+    private fun keepUndone(updated: ChatConversation, stored: ChatConversation?): ChatConversation {
+        val undone = stored?.exchanges.orEmpty().flatMap { it.actions }.filter { it.undone }.map { it.id }.toSet()
+        if (undone.isEmpty()) return updated
+        return ChatConversation(
+            updated.id, updated.createdAtMs,
+            updated.exchanges.map { x -> if (x.actions.none { it.id in undone && !it.undone }) x else x.withActions(x.actions.map { if (it.id in undone) it.undone() else it }) },
+            updated.book,
+        )
+    }
+
     /** How a question went, and the model and detail it was asked with. */
-    private class Asked(val result: TurnResult, val model: DigestModel, val scope: DigestScope)
+    private class Asked(val result: TurnResult, val model: DigestModel, val scope: DigestScope, val needsConsent: Boolean = false)
 
     /**
      * Reads the key and the data, then the model and the detail as they are set now (they can
      * change in Settings after the page was opened), then asks. Every failure is a
      * [TurnResult.Failed] with [before]'s model and detail; only cancellation escapes.
      */
-    private suspend fun run(conversation: ChatConversation, q: String, before: Asked, keyId: String?): Asked {
+    private suspend fun run(conversation: ChatConversation, q: String, before: Asked, keyId: String?, applied: (ChatAction) -> Unit): Asked {
         fun failed(p: ChatProblem) = Asked(TurnResult.Failed(p, null, 0), before.model, before.scope)
         if (keyId == null) return failed(ChatProblem.NO_KEY)
         val key: ApiKey = try {
@@ -314,13 +358,25 @@ class ChatController(
             before.model to DigestScope.TOTALS_ONLY
         }
         mutable.update { it.copy(model = model, scope = detail) }
+        // Switched to full detail since agreeing in totals only: nothing goes until the owner has
+        // seen and agreed to what full detail sends.
+        val agreed = try {
+            withContext(io) { preferences.consented(detail) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        if (!agreed) return Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), model, detail, needsConsent = true)
         val result = try {
             // A question asked in totals only is scrubbed even if it was typed in full detail.
             val sent = if (detail == DigestScope.TOTALS_ONLY) ChatHistory.sendable(q) else q
             ChatTurn(client, model, detail, key, writer).ask(
                 conversation, sent, fresh,
                 onTool = { tool -> mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(steps = p.steps + tool)) } ?: s } },
-                onAction = { action -> mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(actions = p.actions + action)) } ?: s } },
+                onAction = { action ->
+                    applied(action)
+                    mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(actions = p.actions + action)) } ?: s } },
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -457,7 +513,10 @@ class ChatController(
         /** About what one answer costs with [model] in [scope], for the consent and the model choice. */
         fun typicalAnswerMicroUsd(model: DigestModel, scope: DigestScope = DigestScope.FULL_DETAIL): Long =
             if (scope == DigestScope.FULL_DETAIL) {
-                CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, TYPICAL_LEDGER_TOKENS, TYPICAL_LEDGER_TOKENS * 2, model)
+                // Three requests, priced one by one: the first writes the ledger to the cache, the others read it.
+                val input = TYPICAL_INPUT_TOKENS / 3
+                val output = TYPICAL_OUTPUT_TOKENS / 3
+                CostEstimate.actual(input, output, TYPICAL_LEDGER_TOKENS, 0, model) + 2 * CostEstimate.actual(input, output, 0, TYPICAL_LEDGER_TOKENS, model)
             } else {
                 CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, model)
             }

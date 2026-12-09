@@ -36,6 +36,34 @@ class ChatEdits(
 
     // ---- What is there now ----------------------------------------------------------------------
 
+    /**
+     * The ledger and the category memory, read once: a change to two hundred entries looks each up
+     * here instead of loading the whole ledger again for every one.
+     */
+    class Now(ledger: codes.godwill.themis.core.engine.Ledger, val memory: codes.godwill.themis.core.categories.CategoryMemory) {
+        private val byKey = HashMap<TransactionKey, LedgerEntry>().also { m ->
+            ledger.entries.forEach { m[it.key] = it }
+            ledger.entries.forEach { e -> e.aliases.forEach { m.putIfAbsent(it, e) } }
+        }
+
+        fun entry(key: TransactionKey): LedgerEntry? = byKey[key]
+
+        /** The category set on this entry alone, or null when none. */
+        fun override(entry: LedgerEntry): String? =
+            (memory.entries[entry.key] ?: entry.aliases.sortedBy { it.value }.firstNotNullOfOrNull { memory.entries[it] })?.value
+
+        fun merchantRule(counterparty: String): String? = memory.merchants[CounterpartyId(counterparty)]?.value
+
+        fun personRule(person: String, direction: String): Pair<String, String?>? =
+            memory.people[PersonKey(CounterpartyId(person), MoneyDirection.valueOf(direction))]?.let { it.mode.name to it.category?.value }
+
+        /** True when any entry or rule has [category] now. */
+        fun uses(category: String): Boolean = memory.entries.values.any { it.value == category } ||
+            memory.merchants.values.any { it.value == category } || memory.people.values.any { it.category?.value == category }
+    }
+
+    suspend fun now(): Now = Now(categories.currentLedger(), categories.currentMemory())
+
     suspend fun entryNow(key: TransactionKey): LedgerEntry? = categories.currentLedger().entries.firstOrNull { it.key == key || key in it.aliases }
 
     /** The category the owner (or the chat) set on this entry alone, or null when none. */

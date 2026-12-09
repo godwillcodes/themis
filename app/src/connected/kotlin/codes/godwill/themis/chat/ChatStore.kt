@@ -6,6 +6,7 @@ import codes.godwill.themis.core.chat.ChatAnswer
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatExchange
 import codes.godwill.themis.core.chat.FigureBook
+import codes.godwill.themis.core.digest.DigestScope
 import codes.godwill.themis.core.digest.Json
 import codes.godwill.themis.core.digest.JsonError
 import codes.godwill.themis.core.digest.JsonValue
@@ -39,7 +40,7 @@ class InMemoryChatStore(initial: List<ChatConversation> = emptyList()) : ChatSto
 /**
  * One JSON file in no-backup storage ([Context.getNoBackupFilesDir], which backup and device
  * transfer never copy), written through a temporary file renamed into place, like the digests.
- * At most [MAX_CONVERSATIONS] conversations, the oldest dropped first. A file that cannot be read
+ * At most [MAX_CONVERSATIONS] of the owner's conversations and [MAX_COACH_READINGS] coach readings, the oldest dropped first. A file that cannot be read
  * is treated as empty and removed. Holds the questions, the answers as the model wrote them and
  * the figures behind them (amounts and entry keys): never a key, never a request or a reply.
  */
@@ -49,8 +50,10 @@ class FileChatStore(private val file: File) : ChatStore {
 
     @Synchronized
     override fun save(conversation: ChatConversation) {
-        val rest = read(strict = true).filter { it.id != conversation.id }
-        write((rest + conversation).sortedByDescending { it.updatedAtMs }.take(MAX_CONVERSATIONS))
+        val all = (read(strict = true).filter { it.id != conversation.id } + conversation).sortedByDescending { it.updatedAtMs }
+        // The daily coach's readings are capped on their own, so two a day never push the owner's chats out.
+        val (coach, own) = all.partition { it.id.startsWith(ChatStorage.COACH_ID_PREFIX) }
+        write((own.take(MAX_CONVERSATIONS) + coach.take(MAX_COACH_READINGS)).sortedByDescending { it.updatedAtMs })
     }
 
     @Synchronized
@@ -114,6 +117,9 @@ class FileChatStore(private val file: File) : ChatStore {
     companion object {
         const val SCHEMA = "themis.chat.v1"
         const val MAX_CONVERSATIONS = 50
+
+        /** The daily coach's readings kept, apart from [MAX_CONVERSATIONS]: a week of evenings and mornings. */
+        const val MAX_COACH_READINGS = 14
 
         /** The most exchanges kept in one conversation; the oldest go first. */
         const val MAX_EXCHANGES = 200
@@ -185,12 +191,20 @@ class FileChatStore(private val file: File) : ChatStore {
     }
 }
 
-/** Whether the owner agreed to what the chat sends. Tests use [InMemoryChatPreferences]. */
+/**
+ * Whether the owner agreed to what the chat sends. [consented] is the agreement shown in totals
+ * only; [consentedFull] the one shown in full detail, which names the whole ledger, the changes the
+ * chat can make and the daily coach. Agreeing in totals only does not cover full detail: switching
+ * to it asks again. Tests use [InMemoryChatPreferences].
+ */
 interface ChatPreferences {
     var consented: Boolean
+    var consentedFull: Boolean
+
+    fun consented(scope: DigestScope): Boolean = if (scope == DigestScope.FULL_DETAIL) consentedFull else consented
 }
 
-class InMemoryChatPreferences(override var consented: Boolean = false) : ChatPreferences
+class InMemoryChatPreferences(override var consented: Boolean = false, override var consentedFull: Boolean = consented) : ChatPreferences
 
 class SharedChatPreferences(context: Context) : ChatPreferences {
     private val prefs = context.getSharedPreferences(ChatStorage.PREFERENCES, Context.MODE_PRIVATE)
@@ -199,7 +213,12 @@ class SharedChatPreferences(context: Context) : ChatPreferences {
         get() = prefs.getBoolean(KEY_CONSENT, false)
         set(value) { prefs.edit().putBoolean(KEY_CONSENT, value).commit() }
 
+    override var consentedFull: Boolean
+        get() = prefs.getBoolean(KEY_CONSENT_FULL, false)
+        set(value) { prefs.edit().putBoolean(KEY_CONSENT_FULL, value).commit() }
+
     private companion object {
         const val KEY_CONSENT = "consented.v2"
+        const val KEY_CONSENT_FULL = "consented.full.v2"
     }
 }

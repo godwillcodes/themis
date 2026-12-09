@@ -5,6 +5,7 @@ import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.categories.CounterpartyId
 import codes.godwill.themis.core.categories.CounterpartyKind
+import codes.godwill.themis.core.categories.MoneyDirection
 import codes.godwill.themis.core.categories.CategoryTree
 import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.core.digest.DigestDetail
@@ -877,12 +878,16 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                         if (account !in BALANCE_ACCOUNTS) throw BadInput("Only Absa and Airtel Money hold a balance.")
                         val minor = moneyArg(args, "amount") ?: throw BadInput("amount is needed, in shillings.")
                         val at = str(args, "at")?.let { a ->
+                            val dateOnly = a.length == 10
                             val d = try {
-                                if (a.length == 10) LocalDate.parse(a).atTime(23, 59) else java.time.LocalDateTime.parse(a)
+                                if (dateOnly) LocalDate.parse(a).atTime(23, 59) else java.time.LocalDateTime.parse(a)
                             } catch (_: RuntimeException) {
                                 throw BadInput("at must be YYYY-MM-DD or YYYY-MM-DDTHH:MM.")
                             }
-                            d.atZone(codes.godwill.themis.core.NAIROBI).toInstant().toEpochMilli()
+                            val ms = d.atZone(codes.godwill.themis.core.NAIROBI).toInstant().toEpochMilli()
+                            // A date alone means the end of that day; for today, that is now. A later day stays in the future.
+                            val today = java.time.Instant.ofEpochMilli(data.asOfMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalDate()
+                            if (dateOnly && d.toLocalDate() == today) minOf(ms, data.asOfMs) else ms
                         } ?: data.asOfMs
                         if (at > data.asOfMs) throw BadInput("at cannot be in the future.")
                         WriteRequest.SetBalance(account, Money(minor, currency), at)
@@ -923,15 +928,16 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         val example = entryArg(args, "entry")
         val id = CounterpartyId.of(example) ?: throw BadInput("That entry names nobody, so there is no one to make a rule for. Use set_category.")
         val person = id.kind == CounterpartyKind.PERSON
-        val inflow = example.kind in INFLOW_KINDS
-        val all = entries.filter { CounterpartyId.of(it) == id && (!person || (it.kind in INFLOW_KINDS) == inflow) }
+        // The direction as the categoriser reads it, so the rule covers exactly these entries.
+        val direction = MoneyDirection.of(example)
+        val all = entries.filter { CounterpartyId.of(it) == id && (!person || MoneyDirection.of(it) == direction) }
         if (all.size > MAX_WRITES_PER_CALL) throw BadInput("That is more than $MAX_WRITES_PER_CALL entries in one change.")
         val future = when (val v = args["include_future"]) {
             null, JsonValue.Null -> true
             is JsonValue.Bool -> v.value
             else -> throw BadInput("include_future must be true or false.")
         }
-        return WriteRequest.SetCategoryForAll(id.value, if (person) (if (inflow) "IN" else "OUT") else null, all.map { it.key }, categoryArg(args), future)
+        return WriteRequest.SetCategoryForAll(id.value, if (person) direction.name else null, all.map { it.key }, categoryArg(args), future)
     }
 
     /** What a write tool's result says to the model once the app applied it. */

@@ -43,6 +43,9 @@ data class StarterSeed(val kind: Kind, val arg: String? = null) {
 
         /** "Where did my money go in {month}?" (full detail; last month had spending). */
         WHERE_LAST_MONTH,
+
+        /** "Label my payments that have no category" (full detail; this month has some). */
+        LABEL_UNLABELLED,
     }
 
     override fun toString(): String = "StarterSeed($kind, hidden)"
@@ -76,6 +79,9 @@ object ChatStarters {
             val rides = entries.filter { out(it) && data.detail.categoryOf(it) != ChatTools.RIDE_HAILING }
                 .mapNotNull { e -> e.counterpartyName?.let { n -> RIDE_BRANDS.firstOrNull { n.contains(it, ignoreCase = true) } } }
             rides.groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { seeds += StarterSeed(StarterSeed.Kind.LABEL_RIDES, it.key) }
+            if (rides.isEmpty() && entries.any { inMonth(it, month) && out(it) && data.detail.categoryOf(it) == null }) {
+                seeds += StarterSeed(StarterSeed.Kind.LABEL_UNLABELLED)
+            }
             val yearStart = DigestPeriod.startMs(today.withDayOfYear(1))
             if (entries.any { it.occurredAtMs >= yearStart && it.treatment == Treatment.INCOME }) seeds += StarterSeed(StarterSeed.Kind.WHO_PAID_ME)
             if (outIn(last) > 0) seeds += StarterSeed(StarterSeed.Kind.WHERE_LAST_MONTH, ChatTools.monthText(last).substringBefore(' '))

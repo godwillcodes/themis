@@ -58,7 +58,7 @@ import codes.godwill.themis.ui.theme.Spacing
 internal fun CoachSection(scope: DigestScope, model: DigestModel, keySaved: Boolean) {
     val context = LocalContext.current
     val prefs = remember { SharedCoachPreferences(context) }
-    val consented = remember { SharedChatPreferences(context).consented }
+    val consented = remember { SharedChatPreferences(context).consentedFull }
     CoachSectionContent(
         prefs = prefs,
         scope = scope,

@@ -44,7 +44,10 @@
 
     <!-- Starters that show what the chat can do. -->
     <string name="ai_starter_rides">Label all my %1$s rides</string>
+    <string name="ai_error_stopped_title">Stopped</string>
+    <string name="ai_error_stopped_body">You stopped this before Claude finished. The changes it had already made are below, each with Undo.</string>
     <string name="ai_starter_payers">Who paid me this year?</string>
+    <string name="ai_starter_unlabelled">Label my payments that have no category</string>
     <string name="ai_starter_where_month">Where did my money go in %1$s?</string>
 
     <!-- Consent, full detail: everything, plainly. -->

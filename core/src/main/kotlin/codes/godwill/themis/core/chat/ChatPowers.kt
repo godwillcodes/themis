@@ -109,6 +109,7 @@ sealed interface WriteRequest {
 
     data class SetCategory(val entries: List<TransactionKey>, val category: String, val ride: Boolean = false) : WriteRequest {
         override val size get() = entries.size
+        override fun toString(): String = "SetCategory(size=$size, hidden)"
     }
 
     /** A standing rule: every payment with [counterparty] gets [category]; [includeFuture] false labels only the ones there now. */
@@ -120,48 +121,75 @@ sealed interface WriteRequest {
         val includeFuture: Boolean,
     ) : WriteRequest {
         override val size get() = entries.size + (if (includeFuture) 1 else 0)
+        override fun toString(): String = "SetCategoryForAll(size=$size, hidden)"
     }
 
     data class CreateCategory(val name: String, val parent: String?) : WriteRequest {
         override val size get() = 1
+        override fun toString(): String = "CreateCategory(size=$size, hidden)"
     }
 
     data class AddNote(val entry: TransactionKey, val note: String) : WriteRequest {
         override val size get() = 1
+        override fun toString(): String = "AddNote(size=$size, hidden)"
     }
 
     /** [isTransfer] true: a move between the owner's own accounts; false: not one, whatever the engine thought. */
     data class MarkTransfer(val entries: List<TransactionKey>, val isTransfer: Boolean) : WriteRequest {
         override val size get() = entries.size
+        override fun toString(): String = "MarkTransfer(size=$size, hidden)"
     }
 
     data class SetBalance(val account: Provider, val amount: Money, val atMs: Long) : WriteRequest {
         override val size get() = 1
+        override fun toString(): String = "SetBalance(size=$size, hidden)"
     }
 
     data class RenameCounterparty(val counterparty: String, val alias: String?) : WriteRequest {
         override val size get() = 1
+        override fun toString(): String = "RenameCounterparty(size=$size, hidden)"
     }
 
     data class DismissReview(val reviewId: String) : WriteRequest {
         override val size get() = 1
+        override fun toString(): String = "DismissReview(size=$size, hidden)"
     }
 }
 
 /**
- * How to put one change back. The app records the state before the change; undoing writes it
- * back through the same repositories (every edit is a new row, so nothing is erased).
+ * How to put one change back. The app records the state before the change, and what the change
+ * set ([applied]); undoing writes the earlier state back through the same repositories (every edit
+ * is a new row, so nothing is erased), but only where the value is still what the chat set: what
+ * the owner (or a later question) changed since is left as it is.
  */
 sealed interface UndoStep {
-    data class EntryCategory(val key: TransactionKey, val previous: String?) : UndoStep
-    data class MerchantRule(val counterparty: String, val previous: String?) : UndoStep
-    data class PersonRule(val person: String, val direction: String, val previousMode: String?, val previousCategory: String?) : UndoStep
-    data class Note(val key: TransactionKey, val previous: String?) : UndoStep
-    data class TransferMark(val key: TransactionKey, val previous: Boolean?) : UndoStep
-    data class BalanceAnchor(val rowId: Long) : UndoStep
-    data class Alias(val counterparty: String, val previous: String?) : UndoStep
-    data class Review(val reviewId: String, val previouslyDismissed: Boolean) : UndoStep
-    data class OwnCategory(val id: String) : UndoStep
+    data class EntryCategory(val key: TransactionKey, val previous: String?, val applied: String?) : UndoStep {
+        override fun toString(): String = "UndoStep.EntryCategory(hidden)"
+    }
+    data class MerchantRule(val counterparty: String, val previous: String?, val applied: String?) : UndoStep {
+        override fun toString(): String = "UndoStep.MerchantRule(hidden)"
+    }
+    data class PersonRule(val person: String, val direction: String, val previousMode: String?, val previousCategory: String?, val applied: String?) : UndoStep {
+        override fun toString(): String = "UndoStep.PersonRule(hidden)"
+    }
+    data class Note(val key: TransactionKey, val previous: String?, val applied: String?) : UndoStep {
+        override fun toString(): String = "UndoStep.Note(hidden)"
+    }
+    data class TransferMark(val key: TransactionKey, val previous: Boolean?, val applied: Boolean?) : UndoStep {
+        override fun toString(): String = "UndoStep.TransferMark(hidden)"
+    }
+    data class BalanceAnchor(val rowId: Long) : UndoStep {
+        override fun toString(): String = "UndoStep.BalanceAnchor(hidden)"
+    }
+    data class Alias(val counterparty: String, val previous: String?, val applied: String?) : UndoStep {
+        override fun toString(): String = "UndoStep.Alias(hidden)"
+    }
+    data class Review(val reviewId: String, val previouslyDismissed: Boolean) : UndoStep {
+        override fun toString(): String = "UndoStep.Review(hidden)"
+    }
+    data class OwnCategory(val id: String) : UndoStep {
+        override fun toString(): String = "UndoStep.OwnCategory(hidden)"
+    }
 }
 
 /** What one change was, in words the chat shows ("Labelled 12 payments as Ride-hailing"). */
@@ -218,16 +246,16 @@ class ChatAction(
         private fun opt(s: String?): JsonValue = s?.let { Json.str(it) } ?: JsonValue.Null
 
         private fun encodeStep(u: UndoStep): JsonValue = when (u) {
-            is UndoStep.EntryCategory -> Json.obj("t" to Json.str("entry_category"), "key" to Json.str(u.key.value), "prev" to opt(u.previous))
-            is UndoStep.MerchantRule -> Json.obj("t" to Json.str("merchant_rule"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous))
+            is UndoStep.EntryCategory -> Json.obj("t" to Json.str("entry_category"), "key" to Json.str(u.key.value), "prev" to opt(u.previous), "set" to opt(u.applied))
+            is UndoStep.MerchantRule -> Json.obj("t" to Json.str("merchant_rule"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.PersonRule -> Json.obj(
                 "t" to Json.str("person_rule"), "cp" to Json.str(u.person), "dir" to Json.str(u.direction),
-                "mode" to opt(u.previousMode), "prev" to opt(u.previousCategory),
+                "mode" to opt(u.previousMode), "prev" to opt(u.previousCategory), "set" to opt(u.applied),
             )
-            is UndoStep.Note -> Json.obj("t" to Json.str("note"), "key" to Json.str(u.key.value), "prev" to opt(u.previous))
-            is UndoStep.TransferMark -> Json.obj("t" to Json.str("transfer"), "key" to Json.str(u.key.value), "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null))
+            is UndoStep.Note -> Json.obj("t" to Json.str("note"), "key" to Json.str(u.key.value), "prev" to opt(u.previous), "set" to opt(u.applied))
+            is UndoStep.TransferMark -> Json.obj("t" to Json.str("transfer"), "key" to Json.str(u.key.value), "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null), "set" to (u.applied?.let { JsonValue.Bool(it) } ?: JsonValue.Null))
             is UndoStep.BalanceAnchor -> Json.obj("t" to Json.str("anchor"), "row" to Json.str(u.rowId.toString()))
-            is UndoStep.Alias -> Json.obj("t" to Json.str("alias"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous))
+            is UndoStep.Alias -> Json.obj("t" to Json.str("alias"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.Review -> Json.obj("t" to Json.str("review"), "id" to Json.str(u.reviewId), "prev" to JsonValue.Bool(u.previouslyDismissed))
             is UndoStep.OwnCategory -> Json.obj("t" to Json.str("own_category"), "id" to Json.str(u.id))
         }
@@ -237,13 +265,13 @@ class ChatAction(
             fun s(k: String) = (o[k] as? JsonValue.Str)?.value
             fun key() = TransactionKey.restore(s("key")!!)
             return when (s("t")) {
-                "entry_category" -> UndoStep.EntryCategory(key(), s("prev"))
-                "merchant_rule" -> UndoStep.MerchantRule(s("cp")!!, s("prev"))
-                "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"))
-                "note" -> UndoStep.Note(key(), s("prev"))
-                "transfer" -> UndoStep.TransferMark(key(), (o["prev"] as? JsonValue.Bool)?.value)
+                "entry_category" -> UndoStep.EntryCategory(key(), s("prev"), s("set"))
+                "merchant_rule" -> UndoStep.MerchantRule(s("cp")!!, s("prev"), s("set"))
+                "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"), s("set"))
+                "note" -> UndoStep.Note(key(), s("prev"), s("set"))
+                "transfer" -> UndoStep.TransferMark(key(), (o["prev"] as? JsonValue.Bool)?.value, (o["set"] as? JsonValue.Bool)?.value)
                 "anchor" -> UndoStep.BalanceAnchor(s("row")!!.toLong())
-                "alias" -> UndoStep.Alias(s("cp")!!, s("prev"))
+                "alias" -> UndoStep.Alias(s("cp")!!, s("prev"), s("set"))
                 "review" -> UndoStep.Review(s("id")!!, (o["prev"] as JsonValue.Bool).value)
                 "own_category" -> UndoStep.OwnCategory(s("id")!!)
                 else -> throw IllegalArgumentException("unknown step")

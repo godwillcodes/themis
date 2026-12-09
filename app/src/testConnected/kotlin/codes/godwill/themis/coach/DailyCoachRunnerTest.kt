@@ -3,6 +3,7 @@ package codes.godwill.themis.coach
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import codes.godwill.themis.chat.ChatPreferences
 import codes.godwill.themis.chat.ChatProblem
 import codes.godwill.themis.chat.ChatTestData
 import codes.godwill.themis.chat.InMemoryChatPreferences
@@ -36,8 +37,9 @@ class DailyCoachRunnerTest {
         scope: DigestScope = DigestScope.FULL_DETAIL,
         coach: CoachPreferences = InMemoryCoachPreferences(budgetMinor = 3_000_000),
         key: Boolean = true,
+        chat: ChatPreferences = InMemoryChatPreferences(consented),
     ) = DailyCoachRunner(
-        keys = OneKeyVault(key), client = client, store = store, chat = InMemoryChatPreferences(consented),
+        keys = OneKeyVault(key), client = client, store = store, chat = chat,
         ai = InMemoryDigestPreferences(scope = scope), coach = coach,
         source = { now -> ChatTestData.data(now) }, clock = { DigestTestData.asOf },
     )
@@ -46,6 +48,8 @@ class DailyCoachRunnerTest {
         val client = ScriptedClient(ChatTestData.text("x"))
         assertIs<CoachOutcome.Skipped>(runner(client, coach = InMemoryCoachPreferences(evening = false)).run(CoachKind.EVENING))
         assertIs<CoachOutcome.Skipped>(runner(client, consented = false).run(CoachKind.EVENING))
+        // Agreed in totals only, then switched to full detail: that agreement never named the coach.
+        assertIs<CoachOutcome.Skipped>(runner(client, chat = InMemoryChatPreferences(consented = true, consentedFull = false)).run(CoachKind.EVENING))
         assertIs<CoachOutcome.Skipped>(runner(client, scope = DigestScope.TOTALS_ONLY).run(CoachKind.MORNING))
         assertIs<CoachOutcome.Skipped>(runner(client, key = false).run(CoachKind.EVENING))
         assertTrue(client.bodies.isEmpty())

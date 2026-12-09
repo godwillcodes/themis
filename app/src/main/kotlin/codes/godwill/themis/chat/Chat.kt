@@ -26,6 +26,9 @@ object ChatStorage {
     const val COACH_EVENING_WORK = "themis.coach-evening"
     const val COACH_MORNING_WORK = "themis.coach-morning"
     const val COACH_CHANNEL = "daily_coach"
+
+    /** Conversations the daily coach wrote start with this; the store caps them apart from the owner's own. */
+    const val COACH_ID_PREFIX = "coach-"
 }
 
 /** The intent action of the daily coach's notification (connected build): opens Ask Themis on the newest reading. */
