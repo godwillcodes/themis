@@ -87,4 +87,17 @@ class ChatEngineWiringTest {
         assertNull(dailyUpdate(short, asOf).usual)
         assertTrue(Json.render(DailyCoach.facts(DailyCoach.plan(d, CoachKind.EVENING, null), FigureBook())).contains("under a week"))
     }
+
+    @Test
+    fun `a payment's place is one more column, only when the owner keeps places`() {
+        val without = tools().ledgerBlock()
+        assertFalse(without.contains("place ("), "no places kept: the block is as before")
+        val place = codes.godwill.themis.core.places.PaymentPlace(-1.2921, 36.8219, 7.4f, "gps", Fx.ms(2026, 12, 3, 13), Fx.ms(2026, 12, 3, 13), codes.godwill.themis.core.places.PlaceSource.FRESH)
+        val d = ChatData(DigestDetail(ledger, categoryOf = { null }), asOf, extras = ChatExtras(places = mapOf(Fx.key("s3") to place)))
+        val block = ChatTools(d, DigestScope.FULL_DETAIL, FigureBook()).ledgerBlock()
+        assertTrue(block.contains("|place (latitude,longitude"))
+        val line = block.lines().single { it.contains("-1.29210,36.82190") }
+        assertTrue(line.endsWith("|-1.29210,36.82190 within 8 m"), line)
+        assertTrue(line.contains("2026-12-03"), line)
+    }
 }

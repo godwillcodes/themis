@@ -61,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import codes.godwill.themis.R
 import codes.godwill.themis.chat.LocalChat
 import codes.godwill.themis.digest.LocalDigest
+import codes.godwill.themis.places.LocalPlaces
 import codes.godwill.themis.ui.components.EmptyState
 import codes.godwill.themis.ui.components.ErrorState
 import codes.godwill.themis.ui.components.LoadingSkeleton
@@ -835,6 +836,17 @@ private class Panes(
             ) { Page() }
             return true
         }
+        // "Where you paid" is one readable column: the whole width, centred, back to settings.
+        if (page == PAGE_PLACES) {
+            BackHandler { onPage(PAGE_SETTINGS) }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { LocalPlaces.current.Page(onBack = { onPage(PAGE_SETTINGS) }) }
+            return true
+        }
         val digest = LocalDigest.current
         val chat = LocalChat.current
         // The chat (connected build) lays out its conversations and the chat side by side, so it
@@ -895,7 +907,10 @@ private class Panes(
                 state.settings,
                 actions.settings,
                 onBack = { onPage(null) },
-                digestEntry = { if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) }) },
+                digestEntry = {
+                    LocalPlaces.current.SettingsEntry(onOpen = { onPage(PAGE_PLACES) })
+                    if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) })
+                },
                 wide = true,
                 today = state.today,
                 onOpenReview = { onTab(AppTab.REVIEW) },
@@ -924,7 +939,7 @@ private class Panes(
         BackHandler {
             onPage(
                 when (p) {
-                    PAGE_MESSAGE_READING -> PAGE_SETTINGS
+                    PAGE_MESSAGE_READING, PAGE_PLACES -> PAGE_SETTINGS
                     PAGE_CHAT_KEYS -> PAGE_CHAT
                     else -> null
                 },
@@ -957,7 +972,10 @@ private class Panes(
                     actions.settings,
                     onBack = { onPage(null) },
                     onOpenMessageReading = { onPage(PAGE_MESSAGE_READING) },
-                    digestEntry = { if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) }) },
+                    digestEntry = {
+                        LocalPlaces.current.SettingsEntry(onOpen = { onPage(PAGE_PLACES) })
+                        if (digest.available) digest.SettingsEntry(onOpen = { onPage(PAGE_DIGEST) })
+                    },
                 )
             }
             p == PAGE_MESSAGE_READING -> {
@@ -987,6 +1005,7 @@ private class Panes(
                 if (!digest.available) return false
                 digest.KeysPage(onBack = { onPage(PAGE_CHAT) })
             }
+            p == PAGE_PLACES -> LocalPlaces.current.Page(onBack = { onPage(PAGE_SETTINGS) })
             p == PAGE_UNLABELLED -> UnlabelledScreen(state.unlabelled, onBack = { onPage(null) }, onLabel = actions.onRequestCategory)
             p.startsWith(PAGE_FIGURE) -> {
                 val insights = (state.insights as? LoadState.Ready)?.value ?: return false
@@ -1063,6 +1082,7 @@ private const val PAGE_DIGEST = "digest"
 private const val PAGE_CHAT = "chat"
 private const val PAGE_CHAT_KEYS = "chat_keys"
 private const val PAGE_FIGURE = "figure:"
+private const val PAGE_PLACES = "places"
 
 /** True when Insights lays itself across both panes: its own page, nothing opened, no fold between the panes. */
 internal fun insightsTakesBothPanes(tab: AppTab, page: String?, somethingSelected: Boolean, split: Boolean): Boolean =

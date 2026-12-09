@@ -55,6 +55,8 @@ class ChatExtras(
     val payers: PayerSource = PayerSource.Engine,
     /** The balance check's answers per account (core BalanceCheck): when last answered, and any "Ask me later". */
     val balanceChecks: List<codes.godwill.themis.core.balances.BalanceCheckRecord> = emptyList(),
+    /** Where each payment happened, when the owner turned places on (core PaymentPlaces.byEntry). Empty otherwise. */
+    val places: Map<TransactionKey, codes.godwill.themis.core.places.PaymentPlace> = emptyMap(),
 ) {
     override fun toString(): String = "ChatExtras(hidden)"
 

@@ -219,6 +219,47 @@ class DigestShots {
         }
     }
 
+    /** Settings with "Where you paid" and the AI rows side by side in the one slot they share. */
+    @Test fun settingsWithPlaces() {
+        val looks = listOf(
+            Triple("settings_places_outer_light", "w411dp-h1500dp-port", false),
+            Triple("settings_places_outer_dark", "w411dp-h1500dp-port", true),
+            Triple("settings_places_inner_light", "w791dp-h1100dp-land", false),
+        )
+        for ((name, qualifiers, dark) in looks) {
+            val c = controller(history = sampleHistory(), twoKeys = true, morning = MorningChoice(daily = true, weekly = true))
+            RuntimeEnvironment.setQualifiers(qualifiers + (if (dark) "-night" else "-notnight") + "-xxhdpi")
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            activity.get().setContent {
+                val appearance = Appearance(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+                CompositionLocalProvider(LocalAppearance provides appearance, LocalReducedMotion provides true) {
+                    ThemisTheme {
+                        Surface(color = MaterialTheme.colorScheme.surface) {
+                            val state by c.state.collectAsStateWithLifecycle()
+                            codes.godwill.themis.ui.screens.SettingsScreen(
+                                codes.godwill.themis.ui.preview.SampleFlows.settings(appearance),
+                                codes.godwill.themis.ui.screens.SettingsActions(),
+                                onBack = {},
+                                wide = qualifiers.contains("land"),
+                                today = codes.godwill.themis.ui.preview.SampleFlows.today,
+                                digestEntry = {
+                                    codes.godwill.themis.places.PlacesEntry(
+                                        codes.godwill.themis.places.PlacesUi(enabled = true, foreground = true, precise = true, background = true, saved = 42),
+                                        onOpen = {},
+                                    )
+                                    codes.godwill.themis.digest.ui.DigestSettingsRows(state, onOpen = {})
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/digest/settings/$name.png")
+            activity.pause().stop().destroy()
+        }
+    }
+
     // ---- Made-up data ----
 
     private fun controller(

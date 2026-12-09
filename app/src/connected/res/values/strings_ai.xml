@@ -52,7 +52,7 @@
 
     <!-- Consent, full detail: everything, plainly. -->
     <string name="ai_consent_goes_question">Your question as you typed it, and the earlier ones in this chat.</string>
-    <string name="ai_consent_goes_full">Your whole history, every time: each payment with its date, account, amount, the name and phone or account number as printed, category, notes and labels, plus your balances, repeat payments and categories. It goes to Anthropic with your key.</string>
+    <string name="ai_consent_goes_full">Your whole history, every time: each payment with its date, account, amount, the name and phone or account number as printed, category, notes and labels, and where you paid if you keep places, plus your balances, repeat payments and categories. It goes to Anthropic with your key.</string>
     <string name="ai_consent_changes">Claude can change things for you when you ask: labels, notes, transfers, rules, balances and display names. Each change shows under the answer with Undo. It can’t delete payments, see your key, send anything elsewhere or touch the lock.</string>
     <string name="ai_consent_stays_full">Your messages’ text and your key. The key goes only to Anthropic, to sign in.</string>
     <string name="ai_consent_question_totals">Your question and the recent ones in this chat. Paste in a message? Its phone numbers, account endings, codes, links and long numbers come out first.</string>

@@ -45,6 +45,8 @@ import codes.godwill.themis.digest.FlavorDigest
 import codes.godwill.themis.digest.LocalDigest
 import codes.godwill.themis.chat.FlavorChat
 import codes.godwill.themis.chat.LocalChat
+import codes.godwill.themis.places.DevicePlaces
+import codes.godwill.themis.places.LocalPlaces
 import codes.godwill.themis.ingest.ScanScheduler
 import codes.godwill.themis.ingest.ScanTrigger
 import codes.godwill.themis.lock.IncomingLink
@@ -151,6 +153,9 @@ class MainActivity : FragmentActivity() {
     private val nightMode by lazy { NightModeSink.of(applicationContext) }
     private var appearance by mutableStateOf(Appearance())
 
+    /** "Where you paid": its permission requests and the app-open catch-up. Made in onCreate, before the activity starts. */
+    private lateinit var places: DevicePlaces
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The animated splash (the scales settling), then the app's own theme (core-splashscreen).
         installSplashScreen()
@@ -163,6 +168,7 @@ class MainActivity : FragmentActivity() {
         SecureWindow.apply(this)
         // With the lock on, Overview never shows the unlocked screen, even though screenshots are allowed.
         lifecycleScope.launch { lock.settings.collect { SecureWindow.followLock(this@MainActivity, it.enabled) } }
+        places = DevicePlaces(this, graph)
         notificationsRedacted = NotificationPrivacy.redact(this)
         unlockPrompt = BiometricPrompt(
             this,
@@ -238,6 +244,7 @@ class MainActivity : FragmentActivity() {
                     CompositionLocalProvider(
                         LocalDigest provides FlavorDigest.feature(application),
                         LocalChat provides FlavorChat.feature(application),
+                        LocalPlaces provides places,
                     ) {
                         ThemisApp(state.copy(settings = state.settings.copy(lock = lockSettings, appearance = appearance)), actions)
                     }

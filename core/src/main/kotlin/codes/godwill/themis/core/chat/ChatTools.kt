@@ -993,7 +993,9 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         recurringTable(tail)
         reviewTable(tail)
         sb.append("\n## Entries, newest first\n")
-        sb.append("id|date time|account|in/out|kind|counts as|amount|fee|name|number|category|note|labels|balance after\n")
+        // The place column is there only when the owner keeps places, so a ledger without them sends the same bytes as before.
+        sb.append("id|date time|account|in/out|kind|counts as|amount|fee|name|number|category|note|labels|balance after")
+            .append(if (data.extras.places.isEmpty()) "\n" else "|place (latitude,longitude, within metres; where the phone was when the payment's text arrived)\n")
         val budget = maxChars - sb.length - tail.length - 200
         var used = 0
         var listed = 0
@@ -1034,7 +1036,12 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             cell(noteOf(e)),
             labelsOf(e).joinToString(",") { cell(it) },
             e.balanceAfter?.let(::plainAmount),
-        ).joinToString("|") { it ?: "" } + "\n"
+        ).let { cells -> if (data.extras.places.isEmpty()) cells else cells + placeText(e) }.joinToString("|") { it ?: "" } + "\n"
+    }
+
+    /** A payment's place as stored on the phone: coordinates to 5 places (about a metre) and the fix's accuracy. */
+    private fun placeText(e: LedgerEntry): String? = (data.extras.places[e.key] ?: e.aliases.firstNotNullOfOrNull { data.extras.places[it] })?.let { p ->
+        String.format(Locale.ROOT, "%.5f,%.5f", p.latitude, p.longitude) + (p.accuracyM?.let { " within " + kotlin.math.ceil(it.toDouble()).toLong() + " m" } ?: "")
     }
 
     private fun balanceTable(sb: StringBuilder) {

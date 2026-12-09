@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import codes.godwill.themis.data.GraphOwner
+import codes.godwill.themis.places.PlaceTrigger
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,11 +22,15 @@ import java.util.concurrent.TimeUnit
  * gets the one identity the inbox gives it and a long message arrives already joined. A second
  * check follows about a minute after that scan, because the default SMS app writes the message
  * to the inbox itself and can be slower than the first scan.
+ *
+ * When the owner has turned on "Where you paid", a text from an allowed sender (its sender's
+ * address only is read, never its text) also starts a location fix ([PlaceTrigger]).
  */
 class SmsReceivedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         ScanScheduler.afterSms(context)
+        PlaceTrigger.onSms(context, intent, ::goAsync)
     }
 }
 

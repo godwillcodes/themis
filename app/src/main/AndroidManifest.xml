@@ -23,7 +23,7 @@
 
     <!-- Reads the inbox, filtered in the query to the allowed senders. -->
     <uses-permission android:name="android.permission.READ_SMS" />
-    <!-- Only so the receiver hears that something arrived; it never reads the message. -->
+    <!-- So the receiver hears that something arrived. It compares only the sender (for a place fix); the inbox is read by the scan. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <!--
       Android 13 and later: lets the app post the "what was this for?" prompts and the weekly
@@ -42,6 +42,19 @@
       minSdk is 31, where BiometricPrompt always uses the framework prompt, so it is removed.
     -->
     <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
+    <!--
+      "Where you paid" (Settings), off until the owner turns it on: one location fix when a text
+      from an allowed sender arrives, kept on the phone with that payment, never sent anywhere.
+      FINE gives satellite accuracy (COARSE alone gives about a kilometre); Android asks for both
+      together. BACKGROUND ("Allow all the time", granted separately in the system's settings)
+      because the text usually arrives with the app closed. FOREGROUND_SERVICE_LOCATION (normal,
+      granted at install) lets the few-second capture run as a foreground service of type
+      location, which Android 14 and later require for one.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <application
         android:name=".ThemisApplication"
@@ -88,6 +101,15 @@
         <receiver
             android:name=".notify.PromptActionReceiver"
             android:exported="false" />
+
+        <!--
+          Takes one location fix for a payment, for a few seconds, then stops. Not exported: only
+          the app starts it. "shortService" is its fallback type if Android refuses "location".
+        -->
+        <service
+            android:name=".places.PlaceCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="location|shortService" />
     </application>
 
 </manifest>

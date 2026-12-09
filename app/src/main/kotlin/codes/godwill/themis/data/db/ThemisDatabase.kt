@@ -48,6 +48,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MetaRow::class,
         ScanStatusRow::class,
         BalanceAnchorRow::class,
+        PaymentLocationRow::class,
+        PendingLocationRow::class,
     ],
 )
 abstract class ThemisDatabase : RoomDatabase() {
@@ -56,9 +58,10 @@ abstract class ThemisDatabase : RoomDatabase() {
     abstract fun edits(): EditDao
     abstract fun status(): StatusDao
     abstract fun memory(): MemoryDao
+    abstract fun places(): PlaceDao
 
     companion object {
-        const val VERSION = 5
+        const val VERSION = 6
         const val FILE_NAME = "themis.db"
 
         /**
@@ -136,8 +139,28 @@ abstract class ThemisDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 6: where each payment happened (opt-in). Adds two tables, exactly as Room exports
+         * them in schemas/.../6.json; no table of version 5 changes. Both start empty: nothing was
+         * located on an older install.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `payment_location` (`message_key` TEXT NOT NULL, `latitude` REAL NOT NULL, " +
+                        "`longitude` REAL NOT NULL, `accuracy_m` REAL, `provider` TEXT NOT NULL, `fix_at_ms` INTEGER NOT NULL, " +
+                        "`sms_at_ms` INTEGER NOT NULL, `source` TEXT NOT NULL, PRIMARY KEY(`message_key`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `location_pending` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`heard_at_ms` INTEGER NOT NULL, `latitude` REAL, `longitude` REAL, `accuracy_m` REAL, `provider` TEXT, " +
+                        "`fix_at_ms` INTEGER, `source` TEXT)",
+                )
+            }
+        }
+
         /** Every migration, oldest first. The migration test runs each one against its exported schema. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         fun open(context: Context): ThemisDatabase =
             Room.databaseBuilder(context.applicationContext, ThemisDatabase::class.java, FILE_NAME)

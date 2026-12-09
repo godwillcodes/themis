@@ -219,6 +219,7 @@ class SharedChatPreferences(context: Context) : ChatPreferences {
 
     private companion object {
         const val KEY_CONSENT = "consented.v2"
-        const val KEY_CONSENT_FULL = "consented.full.v2"
+        // v3: full detail now also sends where each payment happened (when places are kept), so it is asked again.
+        const val KEY_CONSENT_FULL = "consented.full.v3"
     }
 }
