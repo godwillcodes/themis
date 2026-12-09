@@ -71,8 +71,9 @@ data class RouteFees(val route: FeeRoute, val fees: Figure, val moved: Figure, v
 }
 
 /**
- * Q4 by route, this month so far: which way of moving money the fees came from. Only printed fees
- * are counted (bank charge alerts are on [MovingMoneyCost]); every payment out of an account in any
+ * Q4 by route, this month so far: which way of moving money the fees came from. Only fees on the
+ * entries are counted: printed ones, and a bank's charge inside an Absa debit that the engine split
+ * from an own-account transfer (bank charge alerts are on [MovingMoneyCost]); every payment out of an account in any
  * treatment but an unsettled hold is on a route, transfers to the owner's own accounts included,
  * because they cost fees too. A route with no payments is left out. Biggest fees first.
  *

@@ -143,6 +143,27 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `version 4 migrates to 5 and every balance the owner typed stays typed`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 4).use { db ->
+            insertMessage(db)
+            db.execSQL("INSERT INTO balance_anchor (account, amount_minor, currency, at_ms) VALUES ('ABSA', 1234000, 'KES', 5)")
+        }
+        helper.runMigrationsAndValidate(name, 5, true, ThemisDatabase.MIGRATION_4_5).use { db ->
+            db.query("SELECT confirmed FROM balance_anchor").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.execSQL("INSERT INTO balance_anchor (account, amount_minor, currency, at_ms, confirmed) VALUES ('ABSA', 1300000, 'KES', 9, 1)")
+            db.query("SELECT COUNT(*) FROM messages").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            val anchors = runBlocking { db.edits().allBalanceAnchors() }
+            assertEquals(listOf(Triple(1234000L, 5L, false), Triple(1300000L, 9L, true)), anchors.map { Triple(it.amountMinor, it.atMs, it.confirmed) })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun insertMessage(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             "INSERT INTO messages (message_key, sender, received_at_ms, sent_at_ms, first_seen_at_ms, parser_version, outcome, " +

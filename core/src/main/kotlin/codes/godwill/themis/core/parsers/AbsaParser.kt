@@ -82,6 +82,7 @@ class AbsaParser : SenderParser {
             countryCode: String? = null,
             primaryId: String? = null,
             secondaryId: String? = null,
+            counterpartyNumber: String? = null,
         ) = ParsedEvent(
             messageKey = key,
             provider = Provider.ABSA,
@@ -91,6 +92,7 @@ class AbsaParser : SenderParser {
             status = status,
             amount = amount,
             counterpartyName = counterpartyName,
+            counterpartyNumber = counterpartyNumber,
             accountReference = accountReference,
             location = location,
             countryCode = countryCode,
@@ -196,20 +198,26 @@ class AbsaParser : SenderParser {
         },
         // 8. Money received from M-PESA. Absa also sends its own account credit alert for the same
         // money (in the owner's data, 1 of 1 within ten minutes), so this is evidence only.
-        // Neither the greeting name nor the sender after "from" is kept.
+        // The greeting name is the owner's and is never kept. The sender after "from" is the payer
+        // (version 2): its name, and a phone number printed after it, so the credit can say who
+        // the money came from. A sender with no letters is not a name and is not kept.
         Reader(T_MPESA_RECEIVED, MPESA_RECEIVED, freeText = setOf(1, 5)) { m, c ->
             val amount = amount(m.groupValues[2]) ?: return@Reader null
+            val (payer, payerNumber) = sender(m.groups[5]?.value)
             c.event(
                 kind = EventKind.EVIDENCE_RECEIVED,
                 amount = amount,
                 secondaryId = m.groupValues[3],
                 accountReference = m.groups[4]?.value,
+                counterpartyName = payer,
+                counterpartyNumber = payerNumber,
             )
         },
     )
 
     internal companion object {
-        const val VERSION = 1
+        /** 2: the M-PESA received notice keeps its sender as the payer. */
+        const val VERSION = 2
 
         val T_SENSITIVE = TemplateId("absa.sensitive")
         val T_CARD_DEBIT = TemplateId("absa.card_debit")
@@ -391,6 +399,30 @@ class AbsaParser : SenderParser {
          */
         private fun isPlainOutside(text: String, match: MatchResult, freeText: Set<Int>): Boolean =
             outsideGroups(text, match, freeText).all { it.code < 128 }
+
+        /** "JOHN EXAMPLE, 0700000002" ends in a phone number; the name before it may not. */
+        private val SENDER_WITH_NUMBER = Regex("""^(.{1,80}?)[,\s]{1,4}(\+?\d{9,13})$""")
+        /** A trailing phone number that is masked (with * or X) or spaced: never part of the name. */
+        private val SENDER_WITH_PHONE_LIKE = Regex("""^(.{1,80}?)[,\s]{1,4}(\+?\d[\d*Xx ]{5,18}[\d*Xx])$""")
+        private val PHONE_ONLY = Regex("""\+?\d{9,13}""")
+        private val HAS_LETTER = Regex("""\p{L}""")
+
+        /**
+         * The payer printed after "from" on an M-PESA received notice, as a name and a phone number,
+         * either null. Trailing punctuation is dropped; a name without a letter is not a name.
+         */
+        fun sender(raw: String?): Pair<String?, String?> {
+            val text = raw?.trim()?.trimEnd('.', ',')?.trim().orEmpty()
+            if (text.isEmpty()) return null to null
+            // A number on its own is the payer's number, and no name.
+            text.replace(" ", "").takeIf { PHONE_ONLY.matches(it) }?.let { return null to it }
+            val split = SENDER_WITH_NUMBER.matchEntire(text)
+                ?: SENDER_WITH_PHONE_LIKE.matchEntire(text)?.takeIf { m -> m.groupValues[2].count(Char::isDigit) >= 3 }
+            val name = (split?.groupValues?.get(1) ?: text).trim().trimEnd(',').trim().replace(WHITESPACE, " ")
+            // Only an unmasked number is kept; a masked one is dropped rather than half kept.
+            val number = split?.groupValues?.get(2)?.replace(" ", "")?.takeIf { PHONE_ONLY.matches(it) }
+            return name.takeIf { HAS_LETTER.containsMatchIn(it) } to number
+        }
 
         /** Null for anything Money cannot read. */
         fun amount(text: String): Money? = Money.parse(text, "KES")

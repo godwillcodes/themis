@@ -472,6 +472,11 @@ data class BalanceAnchorRow(
     @ColumnInfo(name = "amount_minor") val amountMinor: Long,
     @ColumnInfo(name = "currency") val currency: String,
     @ColumnInfo(name = "at_ms") val atMs: Long,
+    /**
+     * True when the owner answered "Right" to the balance check (core BalanceCheck): the amount is
+     * the worked-out figure they confirmed, not one they typed. Version 5; older rows are typed.
+     */
+    @ColumnInfo(name = "confirmed", defaultValue = "0") val confirmed: Boolean = false,
 ) {
     override fun toString(): String = "BalanceAnchorRow($account, hidden)"
 }

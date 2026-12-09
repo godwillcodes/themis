@@ -8,6 +8,9 @@ import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.core.balances.BalanceAnchor
+import codes.godwill.themis.core.balances.BalanceCheck
+import codes.godwill.themis.core.balances.BalanceCheckRecord
+import codes.godwill.themis.data.db.MetaRow
 import codes.godwill.themis.core.engine.GapId
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEntry
@@ -326,7 +329,45 @@ class LedgerRepository(
     private fun anchorOf(row: BalanceAnchorRow): BalanceAnchor? {
         val account = Provider.entries.firstOrNull { it.name == row.account }?.takeIf { it in BALANCE_ACCOUNTS } ?: return null
         val amount = runCatching { Money(row.amountMinor, row.currency) }.getOrNull() ?: return null
-        return BalanceAnchor(account, amount, row.atMs)
+        return BalanceAnchor(account, amount, row.atMs, confirmed = row.confirmed)
+    }
+
+    // ---- The balance check ------------------------------------------------------------------------
+
+    /**
+     * What the app remembers about asking each account's balance check (core BalanceCheck): when the
+     * owner last answered, and until when "Ask me later" holds. Kept as meta rows, one pair per
+     * account; an unreadable value is skipped.
+     */
+    fun balanceChecks(): Flow<List<BalanceCheckRecord>> = db.status().metaStartingWith(CHECK_PREFIX).map { rows ->
+        val values = rows.associate { it.name to it.value.toLongOrNull() }
+        BALANCE_ACCOUNTS.mapNotNull { p ->
+            val answered = values["$CHECK_PREFIX${p.name}.answered"]
+            val snoozed = values["$CHECK_PREFIX${p.name}.snoozed"]
+            if (answered == null && snoozed == null) null else BalanceCheckRecord(p, answered, snoozed)
+        }
+    }
+
+    /**
+     * "Right": the owner says [account] holds [amount], the worked-out figure they were shown. Stored
+     * as a balance marked confirmed (not typed), and the check is answered for today.
+     */
+    suspend fun confirmBalance(account: Provider, amount: Money) {
+        require(account in BALANCE_ACCOUNTS) { "That account carries no balance." }
+        val now = clock()
+        db.edits().insert(BalanceAnchorRow(account = account.name, amountMinor = amount.minorUnits, currency = amount.currency, atMs = now, confirmed = true))
+        db.status().putMeta(MetaRow("$CHECK_PREFIX${account.name}.answered", now.toString()))
+    }
+
+    /**
+     * Any other answer to the check: "Not quite" (the owner types the figure through [setBalanceAnchor])
+     * or, with [later], "Ask me later", which also holds the question for [BalanceCheck.SNOOZE_DAYS] days.
+     */
+    suspend fun answerBalanceCheck(account: Provider, later: Boolean) {
+        require(account in BALANCE_ACCOUNTS) { "That account carries no balance." }
+        val now = clock()
+        db.status().putMeta(MetaRow("$CHECK_PREFIX${account.name}.answered", now.toString()))
+        if (later) db.status().putMeta(MetaRow("$CHECK_PREFIX${account.name}.snoozed", BalanceCheck.snoozeUntil(now).toString()))
     }
 
     // ---- Edits (append-only) ---------------------------------------------------------------------
@@ -624,6 +665,9 @@ class LedgerRepository(
 
     companion object {
         private const val STALE_RUNNING_MS = 10 * 60 * 1000L
+
+        /** Meta rows of the balance check: "balance_check.ABSA.answered" and "balance_check.ABSA.snoozed". */
+        private const val CHECK_PREFIX = "balance_check."
 
         /** The review id of an unread message, for [dismissReview]. */
         fun unknownReviewId(messageKey: String): String = "unknown:$messageKey"

@@ -52,6 +52,17 @@ data class EngineSettings(
      * either side in that time. Anything wider is never paired by the engine.
      */
     val lateMatchWindowMs: Long = 2 * 60 * 60 * 1000L,
+    /**
+     * The most a bank's charge may be, in minor units, when it prints the amount sent and its charge
+     * as one debit on a move to the owner's Airtel Money (the debit is then larger than the receipt by
+     * the charge). Inside the match window such a pair is linked on its own when the receipt names the
+     * owner, and is a probable transfer for review when it names only the bank; once linked or
+     * confirmed, the difference is the debit's fee, never spending. KES 500 is a generous cap that has
+     * not been checked against real Absa charges (a count on the owner's messages is pending). A real
+     * charge above it leaves the receipt a one-sided transfer for review (never income) and the debit
+     * as spending until the owner confirms the pair, which then keeps the difference as a fee.
+     */
+    val transferFeeLimitMinor: Long = 50_000,
     /** A pending card hold settles within this many days, or becomes an unsettled hold. */
     val pendingSettleDays: Long = 7,
     /** A settled amount may differ from its pending hold by up to this many percent. */

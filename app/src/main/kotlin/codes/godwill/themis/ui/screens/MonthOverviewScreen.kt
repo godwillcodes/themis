@@ -88,6 +88,7 @@ import codes.godwill.themis.ui.theme.ThemisIcons
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import codes.godwill.themis.ui.screens.parts.IncomeSourcesCard
 
 /**
  * Home: the month. Summary first, then every transaction grouped by Nairobi day, newest first.
@@ -195,6 +196,13 @@ fun MonthOverviewScreen(
             item(key = "filter") { AccountFilterBar(account, days.sumOf { it.rows.size }, onClearFilter) }
         } else if (filter != null) {
             item(key = "filter") { FilterBar(filter, summary, onClearFilter) }
+            // Money in, opened: who it came from, above the payments themselves.
+            val sources = state.incomeSources
+            if (filter == Figure.MONEY_IN && sources != null) {
+                item(key = "income-sources") {
+                    IncomeSourcesCard(sources, Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.x1))
+                }
+            }
         }
         if (firstRun != null && !firstRun.reached && firstRun.groups.isNotEmpty() && !filtering) {
             item(key = "first-run") { FirstRunCard(firstRun, onOpenFirstRun) }

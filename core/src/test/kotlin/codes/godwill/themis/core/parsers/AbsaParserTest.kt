@@ -264,16 +264,40 @@ class AbsaParserTest {
     // ---------------------------------------------------------------- 8. received from M-PESA
 
     @Test
-    fun `money received from mpesa is evidence and keeps neither the greeting name nor the sender`() {
+    fun `money received from mpesa is evidence that keeps the sender as the payer, never the greeting name`() {
         val e = event("Dear JANE, you have received KES1,000.00, MPESA ref: TEST0000001 to your account XX0000 from JOHN EXAMPLE, 0700000002")
         // Absa sends its own account credit alert for the same money, which is the movement.
         assertCommon(e, "absa.mpesa_received", EventKind.EVIDENCE_RECEIVED)
         assertEquals(kes(1000), e.amount)
         assertEquals("TEST0000001", e.secondaryId)
         assertEquals("XX0000", e.accountReference)
-        assertNull(e.counterpartyName)
-        assertNull(e.counterpartyNumber)
+        // Before parser version 2 the sender was dropped, so the credit could not say who paid.
+        assertEquals("JOHN EXAMPLE", e.counterpartyName)
+        assertEquals("0700000002", e.counterpartyNumber)
         assertNull(e.primaryId)
+    }
+
+    @Test
+    fun `an mpesa sender without a number, or with no letters, is read plainly`() {
+        assertEquals("ACME LIMITED", event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from ACME LIMITED.").counterpartyName)
+        // A sender printed as a number only keeps the number, and is no name.
+        val digitsOnly = event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from 0700000002")
+        assertNull(digitsOnly.counterpartyName)
+        assertEquals("0700000002", digitsOnly.counterpartyNumber)
+    }
+
+    @Test
+    fun `a masked or spaced mpesa number never stays inside the payer's name`() {
+        fun from(sender: String) = event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from $sender")
+        val masked = from("JOHN EXAMPLE 07****0000")
+        assertEquals("JOHN EXAMPLE", masked.counterpartyName)
+        assertNull(masked.counterpartyNumber)
+        assertEquals("JOHN EXAMPLE", from("JOHN EXAMPLE, 07XXXX9999").counterpartyName)
+        val spaced = from("JOHN EXAMPLE +254 700 000 002")
+        assertEquals("JOHN EXAMPLE", spaced.counterpartyName)
+        assertEquals("+254700000002", spaced.counterpartyNumber)
+        // A name that merely ends in a number-like word is left alone when it is not a phone.
+        assertEquals("SUNRISE SOLAR LTD", from("SUNRISE SOLAR LTD").counterpartyName)
     }
 
     @Test

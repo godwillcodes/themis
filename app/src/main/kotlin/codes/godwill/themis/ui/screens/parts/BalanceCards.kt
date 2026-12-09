@@ -696,7 +696,7 @@ private fun amountText(amount: UiMoney): AnnotatedString {
 
 @Composable
 private fun trustLine(a: AccountBalanceUi, nowMs: Long): String = when (a.trust) {
-    BalanceTrust.PRINTED -> stringResource(R.string.bal_trust_printed)
+    BalanceTrust.PRINTED -> stringResource(if (a.confirmed) R.string.engine_bal_trust_confirmed else R.string.bal_trust_printed)
     BalanceTrust.WORKED_OUT -> if (a.ownerSet) {
         if (a.movementsSince == 0) stringResource(R.string.bal_trust_owner) else pluralStringResource(R.plurals.bal_trust_owner_since, a.movementsSince, a.movementsSince)
     } else {
@@ -1048,7 +1048,7 @@ private fun CheckLine(m: AccountMonthUi, look: CardLook) {
 // ------------------------------------------------------------ giving a balance
 
 @Composable
-private fun BalanceDialog(account: AccountUi, onDismiss: () -> Unit, onSave: (UiMoney) -> Unit) {
+internal fun BalanceDialog(account: AccountUi, onDismiss: () -> Unit, onSave: (UiMoney) -> Unit) {
     // Plain remember: a typed balance never goes into the saved-state bundle; it is quick to retype.
     var text by remember { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
