@@ -131,11 +131,14 @@ object BalanceCheck {
 
     /**
      * True when the ledger has a balance gap on [account] whose later entry is after [sinceMs] (any
-     * gap when [sinceMs] is null): the printed balances stopped adding up, so the figure may be off.
+     * gap when [sinceMs] is null) that the owner has not explained: the printed balances stopped
+     * adding up, so the figure may be off. Only Airtel Money prints balances, so only it has gaps.
      */
     fun gapSince(ledger: Ledger, account: Provider, sinceMs: Long?): Boolean {
         val byKey = ledger.entries.associateBy { it.key }
         return ledger.gaps.any { g ->
+            // A gap the owner has explained is settled; it is no reason to ask again.
+            if (g.reasonCode != null) return@any false
             val e = byKey[g.before] ?: return@any false
             e.account == account && (sinceMs == null || e.occurredAtMs > sinceMs)
         }

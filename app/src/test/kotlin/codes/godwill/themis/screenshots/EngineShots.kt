@@ -76,6 +76,7 @@ class EngineShots {
         compose.shoot("engine/check_airtel_outer_noir_dark", dark = true, skin = Skin.NOIR) { Check(airtelCheck) }
         compose.shoot("engine/check_absa_outer_bold_light", skin = Skin.BOLD) { Check(absaCheck) }
         compose.shoot("engine/check_absa_outer_ink_light_font2x", fontScale = 2f) { Check(absaCheck) }
+        compose.shoot("engine/check_absa_outer_ink_light_font1_3x", fontScale = 1.3f) { Check(absaCheck) }
     }
 
     @Test fun checkOnHome() {

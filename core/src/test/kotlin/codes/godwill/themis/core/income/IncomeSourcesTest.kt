@@ -14,6 +14,7 @@ import codes.godwill.themis.core.engine.EngineSettings
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEngine
 import codes.godwill.themis.core.engine.OwnIdentity
+import codes.godwill.themis.core.engine.ReviewReason
 import codes.godwill.themis.core.engine.Treatment
 import codes.godwill.themis.core.engine.totals
 import codes.godwill.themis.core.parsers.AbsaParser
@@ -84,9 +85,9 @@ class IncomeSourcesTest {
     }
 
     @Test
-    fun `a named M-PESA deposit can still be the Absa side of the owner's paybill transfer`() {
-        // The owner pays their own Absa account from Airtel Money; Absa's credit comes with an M-PESA
-        // notice naming whoever the bank prints. The name must not stop the pair.
+    fun `a named M-PESA deposit beside the owner's paybill transfer is asked about, never swallowed or counted`() {
+        // The owner pays their own Absa account from Airtel Money, and a same-amount Absa credit comes
+        // with an M-PESA notice naming someone. It may be the transfer, or that person's money: asked.
         val body = "Dear JANE, you have received KES2,500.00, MPESA ref: TESTREF002 to your account XX0000 from EXAMPLE CHANNEL"
         val evidence = (AbsaParser().parse(RawMessage("absabank", ms(t(6, 1)), ms(t(6, 1)), Direction.INBOUND, body), MessageKey("ev2")) as Outcome.Event).event
         val paybill = ParsedEvent(
@@ -95,8 +96,8 @@ class IncomeSourcesTest {
             primaryId = "TEST0000999", printedTime = t(6), sentAtMs = ms(t(6)), receivedAtMs = ms(t(6)),
         )
         val l = ledger(paybill, credit(2_500, t(6, 2)), evidence)
-        assertEquals(1, l.transfers.size)
-        assertEquals(false, l.transfers.single().oneSided)
+        assertEquals(emptyList(), l.transfers)
+        assertEquals(listOf(ReviewReason.UNCONFIRMED_TRANSFER), l.review.map { it.reason })
         assertEquals(true, IncomeSources.forMonth(l, nov).isEmpty)
     }
 

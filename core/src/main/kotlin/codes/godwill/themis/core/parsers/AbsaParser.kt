@@ -402,6 +402,9 @@ class AbsaParser : SenderParser {
 
         /** "JOHN EXAMPLE, 0700000002" ends in a phone number; the name before it may not. */
         private val SENDER_WITH_NUMBER = Regex("""^(.{1,80}?)[,\s]{1,4}(\+?\d{9,13})$""")
+        /** A trailing phone number that is masked (with * or X) or spaced: never part of the name. */
+        private val SENDER_WITH_PHONE_LIKE = Regex("""^(.{1,80}?)[,\s]{1,4}(\+?\d[\d*Xx ]{5,18}[\d*Xx])$""")
+        private val PHONE_ONLY = Regex("""\+?\d{9,13}""")
         private val HAS_LETTER = Regex("""\p{L}""")
 
         /**
@@ -411,9 +414,13 @@ class AbsaParser : SenderParser {
         fun sender(raw: String?): Pair<String?, String?> {
             val text = raw?.trim()?.trimEnd('.', ',')?.trim().orEmpty()
             if (text.isEmpty()) return null to null
+            // A number on its own is the payer's number, and no name.
+            text.replace(" ", "").takeIf { PHONE_ONLY.matches(it) }?.let { return null to it }
             val split = SENDER_WITH_NUMBER.matchEntire(text)
+                ?: SENDER_WITH_PHONE_LIKE.matchEntire(text)?.takeIf { m -> m.groupValues[2].count(Char::isDigit) >= 3 }
             val name = (split?.groupValues?.get(1) ?: text).trim().trimEnd(',').trim().replace(WHITESPACE, " ")
-            val number = split?.groupValues?.get(2)
+            // Only an unmasked number is kept; a masked one is dropped rather than half kept.
+            val number = split?.groupValues?.get(2)?.replace(" ", "")?.takeIf { PHONE_ONLY.matches(it) }
             return name.takeIf { HAS_LETTER.containsMatchIn(it) } to number
         }
 

@@ -250,7 +250,11 @@ class ThemisViewModel(
             if (provider in BALANCE_ACCOUNTS) {
                 launch {
                     when (answer) {
-                        BalanceCheckAnswer.RIGHT -> repository.confirmBalance(provider, Money(check.amount.minor, check.amount.currency))
+                        // Only the figure still being asked about: if a new message moved it since the
+                        // card was drawn, "Right" was about the old one, and the new question shows instead.
+                        BalanceCheckAnswer.RIGHT -> if (state.value.balanceCheck?.let { it.account == check.account && it.amount == check.amount } == true) {
+                            repository.confirmBalance(provider, Money(check.amount.minor, check.amount.currency))
+                        }
                         BalanceCheckAnswer.NOT_QUITE -> repository.answerBalanceCheck(provider, later = false)
                         BalanceCheckAnswer.LATER -> repository.answerBalanceCheck(provider, later = true)
                     }

@@ -280,9 +280,24 @@ class AbsaParserTest {
     @Test
     fun `an mpesa sender without a number, or with no letters, is read plainly`() {
         assertEquals("ACME LIMITED", event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from ACME LIMITED.").counterpartyName)
+        // A sender printed as a number only keeps the number, and is no name.
         val digitsOnly = event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from 0700000002")
         assertNull(digitsOnly.counterpartyName)
-        assertNull(digitsOnly.counterpartyNumber)
+        assertEquals("0700000002", digitsOnly.counterpartyNumber)
+    }
+
+    @Test
+    fun `a masked or spaced mpesa number never stays inside the payer's name`() {
+        fun from(sender: String) = event("Dear JANE, you have received KES1,000.00 MPESA ref: TEST0000001 to your account XX0000 from $sender")
+        val masked = from("JOHN EXAMPLE 07****0000")
+        assertEquals("JOHN EXAMPLE", masked.counterpartyName)
+        assertNull(masked.counterpartyNumber)
+        assertEquals("JOHN EXAMPLE", from("JOHN EXAMPLE, 07XXXX9999").counterpartyName)
+        val spaced = from("JOHN EXAMPLE +254 700 000 002")
+        assertEquals("JOHN EXAMPLE", spaced.counterpartyName)
+        assertEquals("+254700000002", spaced.counterpartyNumber)
+        // A name that merely ends in a number-like word is left alone when it is not a phone.
+        assertEquals("SUNRISE SOLAR LTD", from("SUNRISE SOLAR LTD").counterpartyName)
     }
 
     @Test

@@ -66,7 +66,7 @@ class OwnTransfersTest {
         kind = EventKind.EVIDENCE_RECEIVED, amount = kes(amount), counterpartyName = from, sentAtMs = ms(minute), receivedAtMs = ms(minute) + 500,
     )
 
-    private fun build(vararg events: ParsedEvent, decisions: OwnerDecisions = OwnerDecisions()): Ledger {
+    private fun build(vararg events: ParsedEvent, decisions: OwnerDecisions = OwnerDecisions(), own: OwnIdentity = this.own): Ledger {
         val ledger = engine.build(events.toList(), own, EngineSettings(), decisions)
         val random = Random(11)
         repeat(8) { assertEquals(ledger, engine.build(events.toList().shuffled(random), own, EngineSettings(), decisions)) }
@@ -89,11 +89,23 @@ class OwnTransfersTest {
     private fun msg(k: String) = TransactionKey.ofMessage(MessageKey(k))
 
     @Test
-    fun `a bank charge inside the Absa debit pairs the top-up and stays a fee`() {
-        // Absa debits KSh 5,030 (5,000 sent plus a 30 charge, as one figure); Airtel receives 5,000.
-        // Before: the debit was KSh 5,030 of spending and the receipt a one-sided transfer for review.
-        val ledger = build(debit("d", 5_030, 0), receipt("r", 5_000, "TEST0000001", 1))
-        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWN_BANK_SENDER)), ledger.transfers)
+    fun `a bank charge inside the Absa debit, matched only by the bank's name, is asked about, and once confirmed stays a fee`() {
+        // Absa debits KSh 5,030 (5,000 sent plus a 30 charge, as one figure); Airtel receives 5,000
+        // "from ABSA BANK KENYA". The bank's name is on every Absa-to-Airtel payment, so this is a
+        // probable transfer for review, counted in neither money out nor money in.
+        val asked = build(debit("d", 5_030, 0), receipt("r", 5_000, "TEST0000001", 1))
+        assertEquals(emptyList(), asked.transfers)
+        assertEquals(Treatment.PROBABLE_TRANSFER, asked.of("d").treatment)
+        assertEquals(Treatment.PROBABLE_TRANSFER, asked.of("r").treatment)
+        assertEquals(kes(5_030), asked.of("d").amount)
+        assertEquals(listOf(ReviewItem(ReviewReason.UNCONFIRMED_TRANSFER, listOf(msg("d"), am("TEST0000001")))), asked.review)
+        val before = totals(asked, month).byCurrency.getValue("KES")
+        assertEquals(Money(0), before.moneyOut.total)
+        assertEquals(Money(0), before.moneyIn.total)
+
+        // The owner confirms it: the 5,000 is the transfer and the 30 a fee.
+        val ledger = build(debit("d", 5_030, 0), receipt("r", 5_000, "TEST0000001", 1), decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))))
+        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWNER_CONFIRMED)), ledger.transfers)
         val d = ledger.of("d")
         assertEquals(Treatment.TRANSFER, d.treatment)
         assertEquals(kes(5_000), d.amount)
@@ -105,6 +117,69 @@ class OwnTransfersTest {
         assertEquals(Money(0), t.moneyOut.total)
         assertEquals(Money(0), t.moneyIn.total)
         assertEquals(emptyList(), ledger.review)
+    }
+
+    @Test
+    fun `a bill paid from Absa beside an ABSA receipt is never silently a transfer with part of it a fee`() {
+        // A KSh 1,200 bill and, four minutes later, someone's KSh 1,000 sent through Absa to Airtel.
+        val ledger = build(debit("bill", 1_200, 0), receipt("r", 1_000, "TEST0000001", 4))
+        assertEquals(emptyList(), ledger.transfers)
+        assertEquals(kes(1_200), ledger.of("bill").amount)
+        assertNull(ledger.of("bill").fee)
+        assertEquals(listOf(ReviewReason.UNCONFIRMED_TRANSFER), ledger.review.map { it.reason })
+        assertEquals(Money(0), totals(ledger, month).byCurrency.getValue("KES").fees.total)
+    }
+
+    @Test
+    fun `a charge inside the debit pairs on its own when the receipt names the owner`() {
+        val mine = own.copy(names = listOf("JANE EXAMPLE"))
+        val ledger = build(debit("d", 5_030, 0), receipt("r", 5_000, "TEST0000001", 1, from = "JANE EXAMPLE"), own = mine)
+        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWN_IDENTITY)), ledger.transfers)
+        assertEquals(kes(5_000), ledger.of("d").amount)
+        assertEquals(kes(30), ledger.of("d").fee)
+        assertEquals(emptyList(), ledger.review)
+    }
+
+    @Test
+    fun `an owner-confirmed pair whose debit is larger keeps the difference as a fee, whatever its size`() {
+        val big = build(
+            debit("d", 5_600, 0), receipt("r", 5_000, "TEST0000001", 1),
+            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
+        )
+        val t = totals(big, month).byCurrency.getValue("KES")
+        assertEquals(kes(600), t.fees.total)
+        assertEquals(t.transfersIn.total, t.transfersOut.total)
+        assertEquals(kes(600), big.of("d").fee)
+
+        // Two receipts could be the one; the owner picks the first.
+        val picked = build(
+            debit("d", 5_030, 0), receipt("r1", 5_000, "TEST0000001", 1), receipt("r2", 5_000, "TEST0000002", 2),
+            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
+        )
+        assertEquals(kes(30), picked.of("d").fee)
+        assertEquals(kes(5_000), picked.of("d").amount)
+
+        // A smaller debit than the receipt is no charge: it stays as printed.
+        val smaller = build(
+            debit("d", 4_900, 0), receipt("r", 5_000, "TEST0000001", 1),
+            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
+        )
+        assertEquals(kes(4_900), smaller.of("d").amount)
+        assertNull(smaller.of("d").fee)
+    }
+
+    @Test
+    fun `a debit caught in an undecided exact-amount group never pairs by charge on the side`() {
+        // Two exact KSh 1,030 receipts make the debit ambiguous; a KSh 1,000 one is nearby too.
+        val ledger = build(
+            debit("d", 1_030, 0), receipt("r1", 1_030, "TEST0000001", 1), receipt("r2", 1_030, "TEST0000002", 2),
+            receipt("r3", 1_000, "TEST0000003", 3),
+        )
+        assertEquals(1, ledger.review.count { msg("d") in it.entries })
+        assertEquals(ReviewReason.AMBIGUOUS_TRANSFER, ledger.review.single { msg("d") in it.entries }.reason)
+        assertEquals(kes(1_030), ledger.of("d").amount)
+        assertNull(ledger.of("d").fee)
+        assertEquals(listOf(ReviewReason.ONE_SIDED_TRANSFER), ledger.review.filter { am("TEST0000003") in it.entries }.map { it.reason })
     }
 
     @Test
@@ -148,15 +223,21 @@ class OwnTransfersTest {
     }
 
     @Test
-    fun `two same-amount top-ups with a charge each pair in time order`() {
-        val ledger = build(
+    fun `two same-amount top-ups with a charge each are asked about together, then pair as confirmed`() {
+        val events = arrayOf(
             debit("d1", 2_030, 0), receipt("r1", 2_000, "TEST0000001", 1),
             debit("d2", 2_030, 3), receipt("r2", 2_000, "TEST0000002", 4),
         )
+        val asked = build(*events)
+        assertEquals(emptyList(), asked.transfers)
+        assertEquals(listOf(ReviewReason.AMBIGUOUS_TRANSFER), asked.review.map { it.reason })
+        assertEquals(Money(0), totals(asked, month).byCurrency.getValue("KES").moneyOut.total)
+
+        val ledger = build(*events, decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d1") to am("TEST0000001"), msg("d2") to am("TEST0000002"))))
         assertEquals(
             listOf(
-                Transfer(msg("d1"), am("TEST0000001"), MatchBasis.OWN_BANK_SENDER),
-                Transfer(msg("d2"), am("TEST0000002"), MatchBasis.OWN_BANK_SENDER),
+                Transfer(msg("d1"), am("TEST0000001"), MatchBasis.OWNER_CONFIRMED),
+                Transfer(msg("d2"), am("TEST0000002"), MatchBasis.OWNER_CONFIRMED),
             ),
             ledger.transfers,
         )
@@ -172,10 +253,11 @@ class OwnTransfersTest {
     }
 
     @Test
-    fun `a top-up whose debit came later, and one with a charge, still pair`() {
-        val ledger = build(receipt("r", 3_000, "TEST0000001", 0), debit("d", 3_050, 6))
-        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWN_BANK_SENDER)), ledger.transfers)
-        assertEquals(kes(50), ledger.of("d").fee)
+    fun `a top-up whose debit came later still pairs, and one with a charge is asked about`() {
+        val exact = build(receipt("r", 3_000, "TEST0000001", 0), debit("d", 3_000, 6))
+        assertEquals(listOf(Transfer(msg("d"), am("TEST0000001"), MatchBasis.OWN_BANK_SENDER)), exact.transfers)
+        val charged = build(receipt("r", 3_000, "TEST0000001", 0), debit("d", 3_050, 6))
+        assertEquals(listOf(ReviewItem(ReviewReason.UNCONFIRMED_TRANSFER, listOf(am("TEST0000001"), msg("d")))), charged.review)
     }
 
     @Test

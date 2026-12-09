@@ -614,8 +614,9 @@ private class Run(
 
     /**
      * An Absa credit that may be the incoming side; like [absaOut], evidence naming someone else rules
-     * it out. A name from an M-PESA received notice does not: it names who paid through M-PESA, and
-     * before it was kept (Absa parser version 1) such a credit was a candidate, so it stays one.
+     * it out. A name from an M-PESA received notice does not rule it out on its own (before Absa parser
+     * version 2 such a credit was a candidate), but it is never confirmed by the paybill alone: the
+     * notice says the money came through M-PESA from that payer, so a pair with it goes to review.
      */
     private fun absaIn(d: Draft) = d.account == Provider.ABSA && d.kind == EventKind.ACCOUNT_CREDIT && auto(d) &&
         (d.counterpartyName == null || d.nameFromMpesa || isOwnSender(d))
@@ -674,6 +675,12 @@ private class Run(
             if (out == null || into == null || !open(out) || !open(into)) {
                 stale += StaleDecision(DecisionKind.CONFIRMED_TRANSFER, listOf(a, b))
                 continue
+            }
+            // The owner vouched for the pair: a debit larger than what arrived carries the rest as a
+            // charge, whatever its size, so it is a fee and never lost from every figure.
+            if (out.fee == null && out.amount.currency == into.amount.currency && out.amount.minorUnits > into.amount.minorUnits) {
+                out.fee = Money(out.amount.minorUnits - into.amount.minorUnits, out.amount.currency)
+                out.amount = into.amount
             }
             transfers += Link(out, into, MatchBasis.OWNER_CONFIRMED)
             out.treatment = Treatment.TRANSFER
@@ -835,7 +842,8 @@ private class Run(
                     forwardIndex.window(o.amount, o.time - window, o.time + window).filter { !rejected(o, it) }.map { i -> Edge(o, i, forwardBasis(i)) }
                 } else {
                     mirrorIndex.window(o.amount, o.time - window, o.time + window).filter { !rejected(o, it) }.map { i ->
-                        Edge(o, i, if (isOwnAbsaPaybill(o)) MatchBasis.PAYBILL_ACCOUNT else null)
+                        val namedByMpesa = i.nameFromMpesa && !isOwnSender(i)
+                        Edge(o, i, if (isOwnAbsaPaybill(o) && !namedByMpesa) MatchBasis.PAYBILL_ACCOUNT else null)
                     }
                 }
             }
@@ -844,10 +852,12 @@ private class Run(
         settle(near)
 
         // A charge inside the debit: Absa may print the amount sent and its own charge as one debit,
-        // so the debit is larger than the receipt by the charge. Paired only when the receipt's own
-        // sender confirms the move (the owner, or the owner's bank), the debit prints no fee of its
-        // own, the difference is no more than the named limit, inside the match window, and neither
-        // side could pair at the exact amount. The charge then stays a fee (see link).
+        // so the debit is larger than the receipt by the charge. A candidate only when the debit prints
+        // no fee of its own, the difference is no more than the named limit, inside the match window,
+        // and neither side was in any exact-amount candidate. It pairs on its own only when the receipt
+        // names the owner; the bank's name alone is on every Absa-to-Airtel payment (someone else's
+        // money, or a bill beside it), so such a pair is a probable transfer for review, and once the
+        // owner confirms it the charge stays a fee (see link and applyOwnerTransfers).
         val nearTouched = HashSet<Draft>()
         (referenceEdges + near).forEach { nearTouched += it.out; nearTouched += it.into }
         fun free(d: Draft) = d !in nearTouched && d !in resolved
@@ -859,7 +869,7 @@ private class Run(
                 while (i < ins.size && ins[i].time <= o.time + w) {
                     val r = ins[i++]
                     val basis = forwardBasis(r) ?: continue
-                    if (charge(o, r) != null && !rejected(o, r)) out += Edge(o, r, basis)
+                    if (charge(o, r) != null && !rejected(o, r)) out += Edge(o, r, basis.takeIf { it == MatchBasis.OWN_IDENTITY })
                 }
                 out
             }

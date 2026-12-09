@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -76,7 +77,9 @@ fun BalanceCheckCard(
         check.account == AccountUi.ABSA -> if (dark) Color(0xFFF2A7BC) else Color(0xFF8B1538)
         else -> if (dark) Color(0xFFFF7466) else Color(0xFFCC0000)
     }
-    val stacked = LocalDensity.current.fontScale >= 1.5f
+    // The three answers share one row only at the default text size on a screen wide enough for them
+    // (the outer screen is 411dp); otherwise they stack, full width, so none is squeezed or cut.
+    val stacked = LocalDensity.current.fontScale > 1.15f || LocalConfiguration.current.screenWidthDp < 380
     ThemisCard(modifier.fillMaxWidth(), raised = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.x2)) {
         // The eyebrow: whose balance, and that this is a quick check.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics {}) {

@@ -105,6 +105,29 @@ class BalanceCheckStoreTest {
     }
 
     @Test
+    fun `Right on a figure a new message has since moved stores nothing, and the new figure is asked`() {
+        val model = ThemisViewModel(h.repository, h.ingestor.allowedSenders, h.clock)
+        model.setPermission(PermissionState.GRANTED)
+        model.viewModelScope.launch { model.state.collect {} }
+        try {
+            val drawn = model.await { it.balanceCheck }
+            assertEquals(UiMoney(18_750_00), drawn.amount)
+            // Another KSh 1,250 card payment arrives before the owner taps.
+            h.provider.add("AbsaBank", Fixtures.absaCard(), Fixtures.at(2026, 2, 12, 8, 0))
+            assertEquals(ScanResult.Kind.OK, runBlocking { h.ingestor.scan(ScanTrigger.MANUAL) }.kind)
+            val moved = model.await { s -> s.balanceCheck?.takeIf { it.amount == UiMoney(17_500_00) } }
+            model.actions(onAllowSms = {}, onOpenSettings = {}).onBalanceCheck(drawn, BalanceCheckAnswer.RIGHT)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(200)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(runBlocking { h.repository.balanceAnchors().first() }.none { it.confirmed })
+            assertEquals(moved, model.state.value.balanceCheck)
+        } finally {
+            model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `Ask me later hides the question, and it is back three days on`() {
         val model = ThemisViewModel(h.repository, h.ingestor.allowedSenders, h.clock)
         model.setPermission(PermissionState.GRANTED)

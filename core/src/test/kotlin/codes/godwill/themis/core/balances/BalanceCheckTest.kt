@@ -81,6 +81,14 @@ class BalanceCheckTest {
     }
 
     @Test
+    fun `a gap the owner has already explained does not make it due early`() {
+        val l = ledger(airtel(100, 1_000, t(2)), airtel(100, 800, t(3)), airtel(100, 500, t(4)), airtel(50, 450, t(5)))
+        assertEquals(true, BalanceCheck.gapSince(l, Provider.AIRTEL_MONEY, ms(t(3, 12))))
+        val explained = l.copy(gaps = l.gaps.map { it.copy(reasonCode = "MISSING_MESSAGE") })
+        assertEquals(false, BalanceCheck.gapSince(explained, Provider.AIRTEL_MONEY, ms(t(3, 12))))
+    }
+
+    @Test
     fun `never confirmed but worked out from a printed balance is asked`() {
         val v = AccountBalance(Provider.AIRTEL_MONEY, kes(800), BalanceConfidence.STALE, BalanceSource.PRINTED, ms(t(1)), ms(t(1)), 0, 0, ms(t(1)), 3)
         assertEquals(BalanceQuestionReason.NEVER_CONFIRMED, BalanceCheck.due(v, null, false, null, ms(t(9)))?.reason)
