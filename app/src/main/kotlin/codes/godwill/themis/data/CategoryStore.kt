@@ -518,6 +518,10 @@ class CategoryStore(
     suspend fun tokensForNotifications(ids: Collection<Int>): List<PromptTokenRow> =
         if (ids.isEmpty()) emptyList() else db.memory().tokensForNotifications(ids.toList())
 
+    /** The tokens made for any of [keys]: what the reminders post again. Asked in chunks, well under SQLite's limit on parameters. */
+    suspend fun tokensFor(keys: Collection<TransactionKey>): List<PromptTokenRow> =
+        keys.map { it.value }.distinct().chunked(500).flatMap { db.memory().tokensFor(it) }
+
     /** The notification ids made for any of [keys]. */
     suspend fun notificationIdsFor(keys: Collection<TransactionKey>): List<Int> =
         if (keys.isEmpty()) emptyList() else db.memory().tokensFor(keys.map { it.value }).map { it.notificationId }

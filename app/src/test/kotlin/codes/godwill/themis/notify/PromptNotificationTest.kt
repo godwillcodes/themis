@@ -89,8 +89,11 @@ class PromptNotificationTest {
         return runBlocking { h.graph.prompts!!.check() }
     }
 
+    /** The prompts on show: one per payment, never the group summary or the round-up, which count them. */
     private fun notifications(): List<Notification> =
-        shadowOf(h.context.getSystemService(NotificationManager::class.java)).allNotifications
+        shadowOf(h.context.getSystemService(NotificationManager::class.java)).activeNotifications
+            .filter { it.id != AndroidPromptPoster.ROUND_UP_ID && it.id != AndroidPromptPoster.SUMMARY_ID }
+            .map { it.notification }
 
     private fun title(n: Notification) = n.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString()
     private fun text(n: Notification) = n.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString()

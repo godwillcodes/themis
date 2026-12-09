@@ -18,6 +18,15 @@ sealed interface IncomingLink {
 
     /** The AI digest page, on its summaries (a morning summary; the connected build only). */
     data object Summaries : IncomingLink
+
+    /** The list of payments waiting for a label (the round-up). */
+    data object Unlabelled : IncomingLink
+
+    /** Today's payments (the daily update). */
+    data object Today : IncomingLink
+
+    /** An account's balance, ready to type the right figure ("Not quite" on a balance check). [account] is a provider's name. */
+    data class Balance(val account: String) : IncomingLink
 }
 
 /**

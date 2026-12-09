@@ -1,5 +1,6 @@
 package codes.godwill.themis.data
 
+import codes.godwill.themis.notify.NudgeLevel
 import codes.godwill.themis.notify.QuietHours
 import kotlinx.coroutines.flow.Flow
 
@@ -18,4 +19,21 @@ interface NotificationControls {
 
     /** True when a prompt would be shown now (permission granted, notifications on). False: prompts go to the unlabelled list. */
     fun canPost(): Boolean
+
+    /** How firmly unlabelled payments are chased. Firm by default. */
+    val nudgeLevel: Flow<NudgeLevel>
+
+    fun setNudgeLevel(level: NudgeLevel)
+
+    /** The daily spending update: on, and its time in minutes after midnight (20:30 by default). */
+    val dailyUpdate: Flow<Pair<Boolean, Int>>
+
+    /** Saves the setting and schedules or cancels the daily work. */
+    fun setDailyUpdate(enabled: Boolean, minute: Int)
+
+    /** The weekly balance check. On by default. */
+    val balanceCheck: Flow<Boolean>
+
+    /** Saves the setting and schedules or cancels the daily look. */
+    fun setBalanceCheck(enabled: Boolean)
 }

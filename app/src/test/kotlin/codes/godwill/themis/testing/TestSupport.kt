@@ -79,10 +79,21 @@ class Harness(
     val scheduler = RecordingScheduler()
     val notificationSettings = NotificationSettings(context.getSharedPreferences("test-notify-${System.nanoTime()}", Context.MODE_PRIVATE))
     val weeklySwitches = mutableListOf<Boolean>()
+    val dailySwitches = mutableListOf<Pair<Boolean, Int>>()
+    val balanceSwitches = mutableListOf<Boolean>()
     val poster = AndroidPromptPoster(context)
     val graph = AppGraph(
         database, TelephonyInbox(context), secrets, identityStore, parsers, clock,
-        notify = if (notify) NotifyParts(poster, scheduler, notificationSettings) { weeklySwitches += it } else null,
+        notify = if (notify) {
+            NotifyParts(
+                poster, scheduler, notificationSettings,
+                scheduleWeekly = { weeklySwitches += it },
+                scheduleDaily = { on, minute -> dailySwitches += on to minute },
+                scheduleBalanceCheck = { balanceSwitches += it },
+            )
+        } else {
+            null
+        },
     )
     val ingestor get() = graph.ingestor
     val repository get() = graph.repository

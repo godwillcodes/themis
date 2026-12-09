@@ -41,6 +41,9 @@ object IntentLinks {
             IncomingLink.Label(token, id)
         }
         AndroidPromptPoster.ACTION_INSIGHTS -> IncomingLink.Insights
+        AndroidPromptPoster.ACTION_UNLABELLED -> IncomingLink.Unlabelled
+        AndroidPromptPoster.ACTION_TODAY -> IncomingLink.Today
+        AndroidPromptPoster.ACTION_BALANCE -> intent.getStringExtra(AndroidPromptPoster.EXTRA_ACCOUNT)?.let(IncomingLink::Balance)
         codes.godwill.themis.digest.DigestLinks.ACTION_SUMMARIES -> IncomingLink.Summaries
         else -> null
     }
@@ -58,6 +61,10 @@ object SavedLinks {
     private const val KIND_LABEL = "label"
     private const val KIND_INSIGHTS = "insights"
     private const val KIND_SUMMARIES = "summaries"
+    private const val KIND_UNLABELLED = "unlabelled"
+    private const val KIND_TODAY = "today"
+    private const val KIND_BALANCE = "balance"
+    private const val KEY_ACCOUNT = "codes.godwill.themis.lock.PENDING_ACCOUNT"
 
     fun save(link: IncomingLink?, out: Bundle) {
         when (link) {
@@ -69,6 +76,12 @@ object SavedLinks {
             }
             IncomingLink.Insights -> out.putString(KEY_KIND, KIND_INSIGHTS)
             IncomingLink.Summaries -> out.putString(KEY_KIND, KIND_SUMMARIES)
+            IncomingLink.Unlabelled -> out.putString(KEY_KIND, KIND_UNLABELLED)
+            IncomingLink.Today -> out.putString(KEY_KIND, KIND_TODAY)
+            is IncomingLink.Balance -> {
+                out.putString(KEY_KIND, KIND_BALANCE)
+                out.putString(KEY_ACCOUNT, link.account)
+            }
         }
     }
 
@@ -78,6 +91,9 @@ object SavedLinks {
         }
         KIND_INSIGHTS -> IncomingLink.Insights
         KIND_SUMMARIES -> IncomingLink.Summaries
+        KIND_UNLABELLED -> IncomingLink.Unlabelled
+        KIND_TODAY -> IncomingLink.Today
+        KIND_BALANCE -> saved.getString(KEY_ACCOUNT)?.let(IncomingLink::Balance)
         else -> null
     }
 }

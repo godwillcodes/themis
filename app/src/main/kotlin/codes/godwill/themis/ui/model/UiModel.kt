@@ -270,6 +270,8 @@ data class TransactionDetailUi(
     /** The debit a refund undoes. */
     val refundOf: TransactionRowUi? = null,
     val reviews: List<ReviewKind> = emptyList(),
+    /** Unlabelled money to someone never paid before: the screen asks "Was this a ride?" first. */
+    val askRide: Boolean = false,
 ) {
     override fun toString(): String = "TransactionDetailUi(hidden)"
 }

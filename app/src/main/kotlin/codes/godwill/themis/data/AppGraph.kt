@@ -11,6 +11,9 @@ import codes.godwill.themis.ingest.Inbox
 import codes.godwill.themis.ingest.Ingestor
 import codes.godwill.themis.ingest.TelephonyInbox
 import codes.godwill.themis.notify.AndroidPromptPoster
+import codes.godwill.themis.notify.BalanceCheckNotice
+import codes.godwill.themis.notify.DailyUpdateNotice
+import codes.godwill.themis.notify.NudgeLevel
 import codes.godwill.themis.notify.NotificationSettings
 import codes.godwill.themis.notify.PromptPoster
 import codes.godwill.themis.notify.PromptScheduler
@@ -32,6 +35,10 @@ class NotifyParts(
     val settings: NotificationSettings,
     /** Schedules (true) or cancels (false) the weekly summary work. */
     val scheduleWeekly: (Boolean) -> Unit,
+    /** Schedules (on, at the minute) or cancels the daily spending update, starting again from the next time. */
+    val scheduleDaily: (Boolean, Int) -> Unit = { _, _ -> },
+    /** Schedules (true) or cancels (false) the balance check's daily look. */
+    val scheduleBalanceCheck: (Boolean) -> Unit = {},
 )
 
 /**
@@ -53,7 +60,7 @@ class AppGraph(
     val notificationSettings: NotificationSettings? = notify?.settings
 
     /** The "what was this for?" pass; null without [notify]. */
-    val prompts: PromptService? = notify?.let { PromptService(categories, it.poster, it.scheduler, it.settings::quietHours, clock) }
+    val prompts: PromptService? = notify?.let { PromptService(categories, it.poster, it.scheduler, it.settings, clock) }
 
     val ingestor = Ingestor(
         db = database,
@@ -91,6 +98,19 @@ class AppGraph(
             parts.scheduleWeekly(enabled)
         }
         override fun canPost(): Boolean = parts.poster.canPost()
+        override val nudgeLevel: Flow<NudgeLevel> get() = parts.settings.nudgeLevelFlow
+        override fun setNudgeLevel(level: NudgeLevel) = parts.settings.setNudgeLevel(level)
+        override val dailyUpdate: Flow<Pair<Boolean, Int>> get() = parts.settings.dailyUpdateFlow
+        override fun setDailyUpdate(enabled: Boolean, minute: Int) {
+            parts.settings.setDailyUpdateEnabled(enabled)
+            parts.settings.setDailyUpdateMinute(minute)
+            parts.scheduleDaily(enabled, minute)
+        }
+        override val balanceCheck: Flow<Boolean> get() = parts.settings.balanceCheckFlow
+        override fun setBalanceCheck(enabled: Boolean) {
+            parts.settings.setBalanceCheckEnabled(enabled)
+            parts.scheduleBalanceCheck(enabled)
+        }
     }
 
     companion object {
@@ -107,6 +127,8 @@ class AppGraph(
                     settings = NotificationSettings.forDevice(app),
                     // The owner turned it on (or off): the schedule starts again from the next chosen day.
                     scheduleWeekly = { enabled -> WeeklySummary.schedule(app, enabled, replace = true) },
+                    scheduleDaily = { enabled, minute -> DailyUpdateNotice.schedule(app, enabled, minute, replace = true) },
+                    scheduleBalanceCheck = { enabled -> BalanceCheckNotice.schedule(app, enabled, replace = true) },
                 ),
             )
         }

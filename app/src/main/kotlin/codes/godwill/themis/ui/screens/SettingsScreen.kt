@@ -116,6 +116,12 @@ class SettingsActions(
     val onAllowNotifications: () -> Unit = {},
     val onQuietHours: (QuietHoursUi) -> Unit = {},
     val onWeeklySummary: (Boolean) -> Unit = {},
+    /** How firmly unlabelled payments are chased. */
+    val onNudgeLevel: (codes.godwill.themis.ui.model.NudgeLevelUi) -> Unit = {},
+    /** The daily spending update: on or off, and its time in minutes after midnight. */
+    val onDailyUpdate: (Boolean, Int) -> Unit = { _, _ -> },
+    /** The weekly balance check, on or off. */
+    val onBalanceCheck: (Boolean) -> Unit = {},
     /** The passphrase is chosen; the system's "save as" picker comes next. */
     val onBackup: (CharArray) -> Unit = {},
     /** Opens the system's file picker for a backup to restore. */
@@ -155,7 +161,7 @@ enum class SettingsSection(val title: Int, val icon: ImageVector) {
         fun of(state: SettingsUi): List<SettingsSection> = entries.filter { section ->
             when (section) {
                 APPEARANCE -> state.appearance != null
-                NOTIFICATIONS -> state.quietHours != null || state.weeklySummary != null
+                NOTIFICATIONS -> state.quietHours != null || state.weeklySummary != null || state.nudges != null
                 LOCK -> state.lock != null
                 CATEGORIES -> state.ownCategories != null
                 READING -> state.messageReading != null
@@ -305,6 +311,10 @@ private fun SectionBody(section: SettingsSection, state: SettingsUi, actions: Se
         }
         SettingsSection.NOTIFICATIONS -> FlowCard(card) {
             NotificationStatus(state.notificationsAllowed, actions.onAllowNotifications)
+            state.nudges?.let { n ->
+                RowDivider()
+                codes.godwill.themis.ui.screens.parts.NudgeRows(n, actions.onNudgeLevel, actions.onDailyUpdate, actions.onBalanceCheck)
+            }
             state.quietHours?.let { RowDivider(); QuietHoursRows(it, actions.onQuietHours) }
             state.weeklySummary?.let { on -> RowDivider(); WeeklyRow(on, state.notificationsAllowed, actions.onWeeklySummary) }
         }

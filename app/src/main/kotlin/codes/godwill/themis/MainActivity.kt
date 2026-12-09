@@ -307,6 +307,10 @@ class MainActivity : FragmentActivity() {
                 graph.repository.labelTarget(link.token, link.notificationId)?.let { graph.deepLinks.open(DeepLink.Label(it)) }
             }
             IncomingLink.Insights -> graph.deepLinks.open(DeepLink.Insights)
+            IncomingLink.Unlabelled -> graph.deepLinks.open(DeepLink.Unlabelled)
+            IncomingLink.Today -> graph.deepLinks.open(DeepLink.Today)
+            is IncomingLink.Balance -> codes.godwill.themis.core.Provider.entries.firstOrNull { it.name == link.account }
+                ?.let { graph.deepLinks.open(DeepLink.Balance(it)) }
             IncomingLink.Summaries -> {
                 FlavorDigest.openSummaries()
                 graph.deepLinks.open(DeepLink.Digest)

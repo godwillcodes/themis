@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firmer payment prompts, the daily spending update, the ride question and the balance check. -->
+<resources>
+    <!-- Channels -->
+    <string name="notify_channel_daily">Daily spending update</string>
+    <string name="notify_channel_daily_description">Once a day, what you spent today and how it compares. Nothing shows on the lock screen.</string>
+    <string name="notify_channel_balance">Balance check</string>
+    <string name="notify_channel_balance_description">Now and then, a quick check that a worked-out balance is right. Nothing shows on the lock screen.</string>
+
+    <!-- Prompts: reminders, rides and the round-up -->
+    <string name="notify_prompt_reminder">Still a mystery. What was this one for?</string>
+    <string name="notify_ride_question">Was this a ride? Uber, Bolt and the like.</string>
+    <string name="notify_ride_reminder">Still wondering: was this a ride?</string>
+    <string name="notify_ride_yes">Yes, a ride</string>
+    <string name="notify_ride_no">No</string>
+    <plurals name="notify_roundup_title">
+        <item quantity="one">%d payment still needs a label</item>
+        <item quantity="other">%d payments still need a label</item>
+    </plurals>
+    <string name="notify_roundup_text">A few taps now and your month makes sense.</string>
+
+    <!-- The daily update -->
+    <string name="notify_daily_public">Your day in money is in.</string>
+    <string name="notify_daily_title">%1$s spent today</string>
+    <string name="notify_daily_title_nothing">Nothing spent today</string>
+    <string name="notify_daily_nothing_wink">Your wallet had the day off.</string>
+    <string name="notify_daily_usual_same">About your usual day (%1$s).</string>
+    <string name="notify_daily_usual_more">%1$s more than your usual day.</string>
+    <string name="notify_daily_usual_less">%1$s less than your usual day.</string>
+    <string name="notify_daily_biggest">Biggest: %1$s to %2$s.</string>
+    <string name="notify_daily_biggest_unnamed">Biggest: %1$s.</string>
+    <string name="notify_daily_month">Month so far: %1$s.</string>
+    <string name="notify_daily_month_same">Month so far: %1$s, about where last month was.</string>
+    <string name="notify_daily_month_more">Month so far: %1$s, %2$s more than this time last month.</string>
+    <string name="notify_daily_month_less">Month so far: %1$s, %2$s less than this time last month.</string>
+
+    <!-- The balance check -->
+    <string name="notify_balance_title">Is your %1$s balance about %2$s?</string>
+    <string name="notify_balance_text">Worked out from your texts. A quick yes keeps it honest.</string>
+    <string name="notify_balance_public">Quick balance check?</string>
+    <string name="notify_balance_right">Right</string>
+    <string name="notify_balance_not_quite">Not quite</string>
+    <string name="notify_balance_absa">Absa</string>
+    <string name="notify_balance_airtel">Airtel Money</string>
+
+    <!-- Settings -->
+    <string name="settings_nudge_title">How firmly to ask</string>
+    <string name="settings_nudge_body">For payments still without a label.</string>
+    <string name="settings_nudge_gentle">Gentle</string>
+    <string name="settings_nudge_firm">Firm</string>
+    <string name="settings_nudge_relentless">Relentless</string>
+    <string name="settings_nudge_gentle_body">One quiet question per payment, and a round-up at 7 pm.</string>
+    <string name="settings_nudge_firm_body">Pops up when you pay, asks again after 30 minutes and 3 hours, and rounds up at 7 pm.</string>
+    <string name="settings_nudge_relentless_body">Firm, plus a third ask after 6 hours, and a round-up that stays until everything has a label.</string>
+    <string name="settings_nudge_quiet_note">Never during quiet hours.</string>
+    <string name="settings_nudge_stop_pay">You pay</string>
+    <string name="settings_nudge_stop_30m">30 min</string>
+    <string name="settings_nudge_stop_3h">3 h</string>
+    <string name="settings_nudge_stop_6h">6 h</string>
+    <string name="settings_nudge_stop_7pm">7 pm</string>
+    <string name="settings_daily_title">Daily spending update</string>
+    <string name="settings_daily_body">Today’s spend, your usual day, the biggest item and the month so far. Worked out on this phone.</string>
+    <string name="settings_daily_at">Arrives at</string>
+    <string name="settings_daily_at_spoken">The daily update arrives at %1$s. Change</string>
+    <string name="settings_daily_pick">Daily update at</string>
+    <string name="settings_balance_check_title">Balance check</string>
+    <string name="settings_balance_check_body">Once a week at most, asks if a worked-out balance looks right.</string>
+
+    <!-- In the app: the ride question on a transaction -->
+    <string name="ride_card_title">Was this a ride?</string>
+    <string name="ride_card_body">Your first payment to this person. First-time sends are usually drivers: Uber, Bolt and the like.</string>
+    <string name="ride_card_yes">Yes, a ride</string>
+    <string name="ride_card_no">No, something else</string>
+</resources>

@@ -348,13 +348,15 @@ object LedgerUiMapper {
             }
         }
         fun rowOf(k: TransactionKey?) = k?.let { byKey[it] }?.let { row(it, memberships.of(it), categoryOf(it)) }
+        val firstTimers by lazy { codes.godwill.themis.core.categories.newRecipients(ledger.entries) }
 
         val result = LinkedHashMap<String, TransactionDetailUi>()
         for (asked in keys) {
             val entry = byKey[asked] ?: byAlias[asked] ?: continue
             val reviews = reviewsOf[entry.key].orEmpty().distinct()
+            val row = row(entry, memberships.of(entry), categoryOf(entry), reviews.isNotEmpty())
             result[asked.value] = TransactionDetailUi(
-                row = row(entry, memberships.of(entry), categoryOf(entry), reviews.isNotEmpty()),
+                row = row,
                 counterpartyNumber = entry.counterpartyNumber?.takeIf { entry.counterpartyName != null },
                 institution = entry.counterpartyInstitution,
                 reference = entry.accountReference,
@@ -367,6 +369,7 @@ object LedgerUiMapper {
                 transferPartner = rowOf(partnerOf[entry.key]),
                 refundOf = rowOf(entry.refundOf),
                 reviews = reviews,
+                askRide = row.unlabelled && row.category == null && entry.key in firstTimers,
             )
         }
         return result

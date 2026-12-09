@@ -68,5 +68,6 @@ internal object SampleFlows {
         messageReading = reading,
         ownCategories = ownCategories,
         appearance = appearance,
+        nudges = codes.godwill.themis.ui.model.NudgesUi(codes.godwill.themis.ui.model.NudgeLevelUi.FIRM, dailyOn = true, dailyMinute = 20 * 60 + 30, balanceCheck = true),
     )
 }

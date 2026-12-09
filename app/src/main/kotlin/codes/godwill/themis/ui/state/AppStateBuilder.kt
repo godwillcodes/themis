@@ -69,15 +69,21 @@ class AppData(
     val stamps: List<MessageStamp> = emptyList(),
     /** Balances the owner gave for accounts whose texts print none (Absa). */
     val anchors: List<BalanceAnchor> = emptyList(),
+    /** How firmly to ask, the daily update and the balance check; null where notifications are not wired. */
+    val nudges: codes.godwill.themis.ui.model.NudgesUi? = null,
 ) {
     fun withMeaning(meaning: MeaningData): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, nudges)
 
-    fun withSettings(quietHours: QuietHours?, weeklySummary: Boolean?): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+    fun withSettings(
+        quietHours: QuietHours?,
+        weeklySummary: Boolean?,
+        nudges: codes.godwill.themis.ui.model.NudgesUi? = this.nudges,
+    ): AppData =
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, nudges)
 
     fun withAnchors(anchors: List<BalanceAnchor>): AppData =
-        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors)
+        AppData(ledger, edits, unknown, templates, status, identityAsked, identity, meaning, quietHours, weeklySummary, stamps, anchors, nudges)
 
     override fun toString(): String = "AppData(hidden)"
 }
@@ -97,6 +103,10 @@ data class AppUi(
     val openTab: AppTab? = null,
     /** A morning summary's notification asked for the AI digest page, until the screen has shown it. */
     val openDigest: Boolean = false,
+    /** A notification asked for the unlabelled list (the round-up), until the screen has shown it. */
+    val openUnlabelled: Boolean = false,
+    /** A balance check's "Not quite" asked for this account's balance, until the screen has shown it. */
+    val openBalance: codes.godwill.themis.ui.model.AccountUi? = null,
     /** Whether a prompt would be shown now, as last checked by the activity. */
     val notificationsAllowed: Boolean = false,
     val backup: BackupStatusUi = BackupStatusUi.Idle,
@@ -300,11 +310,14 @@ object AppStateBuilder {
             openTab = ui.openTab,
             choices = choices,
             openDigest = ui.openDigest,
+            openUnlabelled = ui.openUnlabelled,
+            openBalance = ui.openBalance,
             balances = BalancesUiMapper.map(Balances.overview(ledger, ui.month, nowMs, data.anchors), nowMs),
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,
                 quietHours = data.quietHours?.let { QuietHoursUi(it.enabled, it.startMinute, it.endMinute) },
                 weeklySummary = data.weeklySummary,
+                nudges = data.nudges,
                 backup = ui.backup,
                 restoreAwaitingPassphrase = ui.restoreAwaitingPassphrase,
                 messageReading = MessageReading.map(
