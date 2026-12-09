@@ -293,6 +293,15 @@ enum class ReviewReason {
      * still one entry (the ID says so), built from the message with the most to say.
      */
     CONFLICTING_MERGE,
+
+    /**
+     * The owner confirmed two entries as one transfer, but they cannot be one move: more arrived
+     * than left, the debit is larger by more than any bank charge
+     * ([EngineSettings.transferFeeLimitMinor]) or printed its own fee and still differs, two
+     * currencies, one account, or a kind of entry that never moves money between accounts. Neither is folded
+     * into a transfer or a fee; both count as printed until the owner answers again.
+     */
+    TRANSFER_PAIR_IMPOSSIBLE,
 }
 
 /** One item waiting for the owner. Always names at least one entry or one message. */

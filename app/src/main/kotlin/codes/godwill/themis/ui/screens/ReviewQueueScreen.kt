@@ -33,6 +33,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.ui.model.ReviewKind
+import codes.godwill.themis.ui.model.UiMoney
+import codes.godwill.themis.ui.format.MoneyFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -189,6 +192,23 @@ private fun ReviewCard(
                 )
             }
             item.entries.forEach { row -> TransactionRow(row, onClick = { onOpenTransaction(row.key) }) }
+            item.transferGap?.let { gap ->
+                val amount = MoneyFormat.format(UiMoney(Math.abs(gap.minor), gap.currency))
+                val text = when {
+                    item.kind == ReviewKind.UNCONFIRMED_TRANSFER && gap.minor > 0 -> stringResource(R.string.review_transfer_gap_fee, amount)
+                    item.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE && gap.minor > 0 -> stringResource(R.string.review_transfer_gap_too_big, amount)
+                    item.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE -> stringResource(R.string.review_transfer_gap_more_in, amount)
+                    else -> null
+                }
+                if (text != null) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Spacing.x2, vertical = Spacing.half),
+                    )
+                }
+            }
             FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.x1_5, vertical = Spacing.half),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.x1, Alignment.End),

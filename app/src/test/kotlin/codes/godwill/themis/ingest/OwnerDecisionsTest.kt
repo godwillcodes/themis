@@ -94,6 +94,31 @@ class OwnerDecisionsTest {
     }
 
     @Test
+    fun `a pair confirmed with amounts that cannot be one move shows how far apart they are, and Not a transfer settles it`() {
+        h.provider.add("AbsaBank", "Dear Customer a Debit has been made for KES3,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0)
+        h.provider.add("AirtelMoney", "TEST0000045. You have received Ksh 1,000 from JOHN EXAMPLE on 01/02/26 1:03 PM. Bal: Ksh 1,000.", t0 + 180_000, t0 + 180_000)
+        scan()
+        val out = ledger().entries.single { it.account.name == "ABSA" }.key
+        runBlocking { h.repository.confirmTransferLink(out, TransactionKey.ofAirtelId("TEST0000045"), true) }
+        val l = ledger()
+        assertEquals(emptyList(), l.transfers)
+        assertTrue(l.entries.none { it.treatment == Treatment.TRANSFER })
+        val item = reviewUi().sections.flatMap { it.items }.single { it.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE }
+        assertEquals(codes.godwill.themis.ui.model.UiMoney(2_000_00, "KES"), item.transferGap)
+        runBlocking { ReviewAnswers.answer(h.repository, item, ReviewAction.NOT_A_TRANSFER) }
+        assertTrue(ledger().review.none { it.reason == ReviewReason.TRANSFER_PAIR_IMPOSSIBLE })
+    }
+
+    @Test
+    fun `a probable pair with the bank's charge inside the debit shows the charge before it is confirmed`() {
+        h.provider.add("AbsaBank", "Dear Customer a Debit has been made for KES3,030.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0)
+        h.provider.add("AirtelMoney", "TEST0000045. You have received Ksh 3,000 from ABSA BANK KENYA on 01/02/26 1:03 PM. Bal: Ksh 3,000.", t0 + 180_000, t0 + 180_000)
+        scan()
+        val item = reviewUi().sections.flatMap { it.items }.single { it.kind == ReviewKind.UNCONFIRMED_TRANSFER }
+        assertEquals(codes.godwill.themis.ui.model.UiMoney(30_00, "KES"), item.transferGap)
+    }
+
+    @Test
     fun `saying a probable pair is not a transfer stops the engine pairing it`() {
         seedProbablePair()
         scan()

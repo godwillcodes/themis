@@ -141,31 +141,58 @@ class OwnTransfersTest {
     }
 
     @Test
-    fun `an owner-confirmed pair whose debit is larger keeps the difference as a fee, whatever its size`() {
-        val big = build(
-            debit("d", 5_600, 0), receipt("r", 5_000, "TEST0000001", 1),
-            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
-        )
+    fun `an owner-confirmed pair keeps a difference up to the charge limit as a fee, and a bigger one stays spending and income for review`() {
+        val confirmed = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001")))
+        // KSh 500 is the charge limit: a debit larger by exactly that keeps it as the bank's fee.
+        val atLimit = build(debit("d", 5_500, 0), receipt("r", 5_000, "TEST0000001", 1), decisions = confirmed)
+        assertEquals(kes(500), atLimit.of("d").fee)
+        assertEquals(kes(5_000), atLimit.of("d").amount)
+        assertEquals(emptyList(), atLimit.review)
+
+        // KSh 600 is more than any bank charge: not one move. Both count as printed, and the owner is asked.
+        val big = build(debit("d", 5_600, 0), receipt("r", 5_000, "TEST0000001", 1), decisions = confirmed)
+        assertTrue(big.transfers.none { it.out == msg("d") || it.matchedBy == MatchBasis.OWNER_CONFIRMED }, big.transfers.toString())
+        assertEquals(kes(5_600), big.of("d").amount)
+        assertNull(big.of("d").fee)
         val t = totals(big, month).byCurrency.getValue("KES")
-        assertEquals(kes(600), t.fees.total)
-        assertEquals(t.transfersIn.total, t.transfersOut.total)
-        assertEquals(kes(600), big.of("d").fee)
+        assertEquals(Money(0), t.fees.total)
+        assertTrue(ReviewItem(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE, listOf(msg("d"), am("TEST0000001"))) in big.review, big.review.toString())
+        // The debit counts as the spending it is; the bank's receipt is what the engine makes of it without the answer.
+        assertEquals(Treatment.SPENDING, big.of("d").treatment)
 
         // Two receipts could be the one; the owner picks the first.
         val picked = build(
             debit("d", 5_030, 0), receipt("r1", 5_000, "TEST0000001", 1), receipt("r2", 5_000, "TEST0000002", 2),
-            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
+            decisions = confirmed,
         )
         assertEquals(kes(30), picked.of("d").fee)
         assertEquals(kes(5_000), picked.of("d").amount)
 
-        // A smaller debit than the receipt is no charge: it stays as printed.
-        val smaller = build(
-            debit("d", 4_900, 0), receipt("r", 5_000, "TEST0000001", 1),
-            decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001"))),
-        )
+        // More arrived than left: money from nowhere, never one move. Both stay as printed, for review.
+        val smaller = build(debit("d", 4_900, 0), receipt("r", 5_000, "TEST0000001", 1), decisions = confirmed)
+        assertTrue(smaller.transfers.none { it.out == msg("d") || it.matchedBy == MatchBasis.OWNER_CONFIRMED })
         assertEquals(kes(4_900), smaller.of("d").amount)
         assertNull(smaller.of("d").fee)
+        assertTrue(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE in smaller.review.map { it.reason })
+    }
+
+    @Test
+    fun `a confirmed pair far apart in amount never turns spending into a fee or makes income vanish`() {
+        // Absa debits KSh 50,000; three days later JANE EXAMPLE sends KSh 100 to Airtel Money. Confirmed as one move (an old chat answer, say).
+        val days = 3L * 24 * 60
+        val confirmed = OwnerDecisions(confirmedTransfers = setOf(msg("d") to am("TEST0000001")))
+        val ledger = build(debit("d", 50_000, 0), receipt("r", 100, "TEST0000001", days, from = "JANE EXAMPLE"), decisions = confirmed)
+        val t = totals(ledger, YearMonth.from(at(days))).byCurrency.getValue("KES")
+        assertEquals(kes(50_000), t.moneyOut.total, "the debit's spending was turned into a fee")
+        assertEquals(Money(0), t.fees.total)
+        assertEquals(Treatment.INCOME, ledger.of("r").treatment)
+        assertEquals(listOf(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE), ledger.review.map { it.reason })
+
+        // The other way round: KSh 100 out and KSh 50,000 in. The income stays income.
+        val reverse = build(debit("d", 100, 0), receipt("r", 50_000, "TEST0000001", days, from = "JANE EXAMPLE"), decisions = confirmed)
+        val r = totals(reverse, YearMonth.from(at(days))).byCurrency.getValue("KES")
+        assertEquals(kes(50_000), r.moneyIn.total, "income vanished into a transfer")
+        assertEquals(kes(100), r.moneyOut.total)
     }
 
     @Test
@@ -303,5 +330,52 @@ class OwnTransfersTest {
         assertEquals(kes(184_000), income.total)
         assertEquals(listOf("ACME LIMITED"), income.sources.map { it.payer })
         assertNull(income.unnamed)
+    }
+
+    @Test
+    fun `a confirmed pair on one account, with a card payment, or with a printed fee and a gap is never one move`() {
+        val days = 3L * 24 * 60
+        // Both on Absa, three days apart: money cannot move from an account to itself.
+        val same = build(debit("d", 5_000, 0), credit("c", 5_000, days), decisions = OwnerDecisions(confirmedTransfers = setOf(msg("d") to msg("c"))))
+        assertEquals(Treatment.SPENDING, same.of("d").treatment)
+        assertEquals(Treatment.INCOME, same.of("c").treatment)
+        assertTrue(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE in same.review.map { it.reason })
+
+        // A card payment is never one side of a move.
+        val card = ParsedEvent(
+            messageKey = MessageKey("card"), provider = Provider.ABSA, template = TemplateId("absa.card"), parserVersion = 2,
+            kind = EventKind.CARD_DEBIT, amount = kes(5_000), counterpartyName = "EXAMPLE SHOP", sentAtMs = ms(0), receivedAtMs = ms(0) + 2_000,
+        )
+        val carded = build(card, receipt("r", 5_000, "TEST0000001", 1), decisions = OwnerDecisions(confirmedTransfers = setOf(msg("card") to am("TEST0000001"))))
+        assertEquals(Treatment.SPENDING, carded.of("card").treatment)
+        assertTrue(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE in carded.review.map { it.reason })
+
+        // An Airtel paybill of 2,500 that printed its own 30 fee, confirmed with an Absa credit of 2,400: the 100 would vanish.
+        val fee = build(paybill("p", 2_500, "TEST0000002", 0, fee = 30), credit("c", 2_400, 1), decisions = OwnerDecisions(confirmedTransfers = setOf(am("TEST0000002") to msg("c"))))
+        assertTrue(fee.transfers.none { it.matchedBy == MatchBasis.OWNER_CONFIRMED }, "a gap beside a printed fee vanished from every figure")
+        assertEquals(kes(2_500), fee.of("p").amount)
+        assertTrue(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE in fee.review.map { it.reason })
+    }
+
+    @Test
+    fun `the rule a confirmed pair must meet is the same for the chat and the engine`() {
+        fun entry(k: String, account: Provider, kind: EventKind, amount: Long, minute: Long) = LedgerEntry(
+            key = msg(k), aliases = emptySet(), account = account, kind = kind, status = codes.godwill.themis.core.EventStatus.COMPLETED,
+            treatment = Treatment.SPENDING, amount = kes(amount), fee = null, occurredAtMs = ms(minute), timeIsApproximate = false,
+            counterpartyName = null, counterpartyNumber = null, counterpartyInstitution = null, accountReference = null, location = null, countryCode = null,
+            balanceAfter = null, energyWh = null, ids = emptySet(), messageKeys = setOf(MessageKey(k)),
+        )
+        val out = entry("d", Provider.ABSA, EventKind.ACCOUNT_DEBIT, 5_030, 0)
+        val into = entry("r", Provider.AIRTEL_MONEY, EventKind.RECEIPT, 5_000, 1)
+        assertNull(TransferPairs.problem(out, into))
+        assertEquals(TransferPairs.Problem.AMOUNTS_DIFFER, TransferPairs.problem(entry("d", Provider.ABSA, EventKind.ACCOUNT_DEBIT, 50_000, 0), into))
+        assertEquals(TransferPairs.Problem.AMOUNTS_DIFFER, TransferPairs.problem(entry("d", Provider.ABSA, EventKind.ACCOUNT_DEBIT, 4_900, 0), into))
+        assertEquals(TransferPairs.Problem.TOO_FAR_APART, TransferPairs.problem(out, entry("r", Provider.AIRTEL_MONEY, EventKind.RECEIPT, 5_000, 3 * 24 * 60)))
+        assertEquals(TransferPairs.Problem.SAME_ACCOUNT, TransferPairs.problem(out, entry("r", Provider.ABSA, EventKind.ACCOUNT_CREDIT, 5_000, 1)))
+        assertEquals(TransferPairs.Problem.NOT_A_TRANSFER_KIND, TransferPairs.problem(entry("d", Provider.ABSA, EventKind.CARD_DEBIT, 5_000, 0), into))
+        // A debit the engine already linked shows 5,000 with a 400 fee: it is judged as printed, 5,400.
+        val folded = entry("d", Provider.ABSA, EventKind.ACCOUNT_DEBIT, 5_000, 0).copy(fee = kes(400))
+        assertEquals(TransferPairs.Problem.AMOUNTS_DIFFER, TransferPairs.problem(folded, entry("r", Provider.AIRTEL_MONEY, EventKind.RECEIPT, 4_800, 1)))
+        assertNull(TransferPairs.problem(folded, entry("r", Provider.AIRTEL_MONEY, EventKind.RECEIPT, 5_300, 1)))
     }
 }

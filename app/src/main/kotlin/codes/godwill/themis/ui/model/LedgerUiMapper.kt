@@ -59,6 +59,7 @@ object LedgerUiMapper {
         ReviewReason.UNSETTLED_HOLD -> ReviewKind.UNSETTLED_HOLD
         ReviewReason.ONE_SIDED_TRANSFER -> ReviewKind.ONE_SIDED_TRANSFER
         ReviewReason.CONFLICTING_MERGE -> ReviewKind.CONFLICTING_MERGE
+        ReviewReason.TRANSFER_PAIR_IMPOSSIBLE -> ReviewKind.TRANSFER_PAIR_IMPOSSIBLE
     }
 
     fun account(p: Provider): AccountUi = when (p) {
@@ -296,12 +297,14 @@ object LedgerUiMapper {
             } else {
                 null
             }
+            val rows = entries.map { row(it, memberships.of(it), needsReview = true) }
             items += ReviewItemUi(
                 id = item.id.value,
                 kind = reviewKind(item.reason),
-                entries = entries.map { row(it, memberships.of(it), needsReview = true) },
+                entries = rows,
                 gapDifference = gap?.difference?.let(::money),
                 gapId = gap?.id?.value,
+                transferGap = transferGap(item.reason, entries, rows),
                 messageCount = item.messages.size,
                 messageKeys = item.messages.ifEmpty { entries.flatMap { it.messageKeys.sortedBy { k -> k.value } } }.map { it.value },
             )
@@ -312,6 +315,20 @@ object LedgerUiMapper {
                 ReviewSectionUi(group, list.sortedBy { it.entries.minOfOrNull { e -> e.occurredAtMs } ?: it.receivedAtMs ?: 0L })
             }
         return ReviewQueueUi(sections)
+    }
+
+    /**
+     * What left less what arrived, for an item of one money-out and one money-in entry in one
+     * currency that the owner answers as a pair; null when they are equal or it is not such a pair.
+     */
+    private fun transferGap(reason: ReviewReason, entries: List<LedgerEntry>, rows: List<TransactionRowUi>): UiMoney? {
+        if (reason != ReviewReason.UNCONFIRMED_TRANSFER && reason != ReviewReason.TRANSFER_PAIR_IMPOSSIBLE) return null
+        if (entries.size != 2) return null
+        val out = entries.indices.singleOrNull { rows[it].flow == Flow.OUT }?.let { entries[it] } ?: return null
+        val into = entries.indices.singleOrNull { rows[it].flow == Flow.IN }?.let { entries[it] } ?: return null
+        if (out.amount.currency != into.amount.currency) return null
+        val diff = Math.subtractExact(out.amount.minorUnits, into.amount.minorUnits)
+        return if (diff == 0L) null else UiMoney(diff, out.amount.currency)
     }
 
     /** The review id of an unknown message: it has no engine item, so its key stands in. */

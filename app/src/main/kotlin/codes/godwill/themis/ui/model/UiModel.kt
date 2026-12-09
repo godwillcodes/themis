@@ -290,6 +290,7 @@ enum class ReviewGroup(@StringRes val title: Int, @StringRes val explanation: In
     UNKNOWN_MESSAGES(R.string.review_group_unknown, R.string.review_group_unknown_explained, SemanticRole.WARNING),
     PROBABLE_TRANSFERS(R.string.review_group_probable_transfers, R.string.review_group_probable_transfers_explained, SemanticRole.TRANSFER),
     ONE_SIDED_TRANSFERS(R.string.review_group_one_sided, R.string.review_group_one_sided_explained, SemanticRole.TRANSFER),
+    TRANSFERS_THAT_DONT_FIT(R.string.review_group_transfer_amounts, R.string.review_group_transfer_amounts_explained, SemanticRole.WARNING),
     UNCONFIRMED_REFUNDS(R.string.review_group_refunds, R.string.review_group_refunds_explained, SemanticRole.MONEY_IN),
     BALANCE_GAPS(R.string.review_group_gaps, R.string.review_group_gaps_explained, SemanticRole.WARNING),
     CONFLICTING_MESSAGES(R.string.review_group_conflicting, R.string.review_group_conflicting_explained, SemanticRole.WARNING),
@@ -325,6 +326,7 @@ enum class ReviewKind(
     AMBIGUOUS_EVIDENCE(R.string.review_ambiguous_evidence, ReviewGroup.UNMATCHED_EVIDENCE, ReviewAction.SHOW_MESSAGE, ReviewAction.LEAVE_AS_IS),
     EVIDENCE_WITHOUT_ALERT(R.string.review_evidence_without_alert, ReviewGroup.UNMATCHED_EVIDENCE, ReviewAction.SHOW_MESSAGE, ReviewAction.LEAVE_AS_IS),
     CONFLICTING_MERGE(R.string.review_conflicting_merge, ReviewGroup.CONFLICTING_MESSAGES, ReviewAction.SHOW_MESSAGE, ReviewAction.LEAVE_AS_IS),
+    TRANSFER_PAIR_IMPOSSIBLE(R.string.review_transfer_amounts_differ, ReviewGroup.TRANSFERS_THAT_DONT_FIT, ReviewAction.NOT_A_TRANSFER, ReviewAction.LEAVE_AS_IS),
 }
 
 /** Why a balance does not add up, as the owner answers it. [code] is what the engine stores. */
@@ -345,6 +347,12 @@ data class ReviewItemUi(
     val gapDifference: UiMoney? = null,
     /** For a balance gap: the engine's GapId, which the owner's reason is keyed on. */
     val gapId: String? = null,
+    /**
+     * For a pair of one money-out and one money-in entry: what left less what arrived, when not
+     * zero. On a probable transfer it is the bank's charge that stays a fee once confirmed; on a
+     * pair whose amounts cannot be one move, how far apart they are (negative: more arrived).
+     */
+    val transferGap: UiMoney? = null,
     /** The messages to show for "show message": those the item names, else those behind its entries. */
     val messageKeys: List<String> = emptyList(),
     /** How many messages the item names directly (unknown or unmatched messages). */

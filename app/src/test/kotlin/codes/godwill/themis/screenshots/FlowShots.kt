@@ -29,6 +29,7 @@ import codes.godwill.themis.ui.model.BackupStatusUi
 import codes.godwill.themis.ui.model.PermissionState
 import codes.godwill.themis.ui.model.Flow
 import codes.godwill.themis.ui.model.PickerSubject
+import codes.godwill.themis.ui.model.LedgerUiMapper
 import codes.godwill.themis.ui.model.ReviewQueueUi
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.preview.SampleData
@@ -125,6 +126,25 @@ class FlowShots {
         } else {
             ReviewQueueScreen(SampleData.review, { _, _ -> }, {}, today = SampleData.overview.today)
         }
+    }
+
+    /** A probable transfer with the bank's charge inside the debit, and a confirmed pair whose amounts cannot be one move. */
+    @Test fun reviewTransferGaps() = all("review_transfer_gaps") {
+        val ms = { d: Int, h: Int, m: Int -> java.time.LocalDateTime.of(2026, 11, d, h, m).atZone(java.time.ZoneId.of("Africa/Nairobi")).toInstant().toEpochMilli() }
+        val entries = listOf(
+            SampleData.entry(31, codes.godwill.themis.core.Provider.ABSA, codes.godwill.themis.core.EventKind.ACCOUNT_DEBIT, codes.godwill.themis.core.engine.Treatment.PROBABLE_TRANSFER, 5_030, ms(27, 9, 0)),
+            SampleData.entry(32, codes.godwill.themis.core.Provider.AIRTEL_MONEY, codes.godwill.themis.core.EventKind.RECEIPT, codes.godwill.themis.core.engine.Treatment.PROBABLE_TRANSFER, 5_000, ms(27, 9, 1), name = "ABSA BANK KENYA"),
+            SampleData.entry(33, codes.godwill.themis.core.Provider.ABSA, codes.godwill.themis.core.EventKind.ACCOUNT_DEBIT, codes.godwill.themis.core.engine.Treatment.SPENDING, 50_000, ms(20, 10, 0)),
+            SampleData.entry(34, codes.godwill.themis.core.Provider.AIRTEL_MONEY, codes.godwill.themis.core.EventKind.RECEIPT, codes.godwill.themis.core.engine.Treatment.INCOME, 100, ms(23, 18, 30), name = "JANE EXAMPLE", number = "0700000003"),
+        )
+        val ledger = codes.godwill.themis.core.engine.Ledger(
+            entries = entries.sortedBy { it.occurredAtMs }, transfers = emptyList(), gaps = emptyList(), orphanEvidence = emptyList(),
+            review = listOf(
+                codes.godwill.themis.core.engine.ReviewItem(codes.godwill.themis.core.engine.ReviewReason.UNCONFIRMED_TRANSFER, listOf(SampleData.key(31), SampleData.key(32))),
+                codes.godwill.themis.core.engine.ReviewItem(codes.godwill.themis.core.engine.ReviewReason.TRANSFER_PAIR_IMPOSSIBLE, listOf(SampleData.key(33), SampleData.key(34))),
+            ),
+        )
+        ReviewQueueScreen(LedgerUiMapper.review(ledger), { _, _ -> }, {}, today = SampleData.overview.today)
     }
 
     @Test fun reviewEmpty() = all("review_empty", setOf("outer_ink_light", "outer_noir_dark")) {

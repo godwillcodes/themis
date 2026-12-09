@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A pair the owner confirmed as one transfer whose amounts cannot be the same money. -->
+    <string name="review_group_transfer_amounts">Transfers that don’t add up</string>
+    <string name="review_group_transfer_amounts_explained">You said these were one move between your accounts, but they can’t be the same money. Until you say otherwise, they count as they were printed.</string>
+    <string name="review_transfer_amounts_differ">Can’t be one transfer</string>
+    <!-- %1$s: an amount, "KSh 30". -->
+    <string name="review_transfer_gap_fee">Confirm it and %1$s of the debit stays as the bank’s fee.</string>
+    <string name="review_transfer_gap_too_big">%1$s apart: more than a bank charge, so they still count as spending and income.</string>
+    <string name="review_transfer_gap_more_in">%1$s more came in than went out, so they still count as spending and income.</string>
+</resources>

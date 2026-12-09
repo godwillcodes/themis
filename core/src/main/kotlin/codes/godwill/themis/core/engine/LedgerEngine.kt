@@ -651,11 +651,7 @@ private class Run(
 
     private val usedRejections = HashSet<Pair<TransactionKey, TransactionKey>>()
 
-    private fun transferCapable(d: Draft) = when (d.account) {
-        Provider.ABSA -> d.kind == EventKind.ACCOUNT_DEBIT || d.kind == EventKind.ACCOUNT_CREDIT
-        Provider.AIRTEL_MONEY -> d.kind in setOf(EventKind.RECEIPT, EventKind.PAYMENT, EventKind.SEND_TO_PERSON)
-        else -> false
-    }
+    private fun transferCapable(d: Draft) = TransferPairs.capable(d.account, d.kind)
 
     /** The owner's confirmed pairs and marked transfers come before anything the engine would guess. */
     private fun applyOwnerTransfers() {
@@ -676,9 +672,22 @@ private class Run(
                 stale += StaleDecision(DecisionKind.CONFIRMED_TRANSFER, listOf(a, b))
                 continue
             }
-            // The owner vouched for the pair: a debit larger than what arrived carries the rest as a
-            // charge, whatever its size, so it is a fee and never lost from every figure.
-            if (out.fee == null && out.amount.currency == into.amount.currency && out.amount.minorUnits > into.amount.minorUnits) {
+            // The owner vouched for the pair, but it must be able to be one move: two kinds that move
+            // money between accounts, on two different accounts, and only the bank's charge between
+            // the amounts: a debit larger than what arrived by up to [EngineSettings.transferFeeLimitMinor]
+            // keeps the rest as a fee (a side that printed its own fee must match exactly). More
+            // arrived than left, a bigger gap, two currencies, one account or a card payment:
+            // never one move, so neither side is folded into a fee or a transfer. Both count as
+            // printed (spending, income, or whatever the engine makes of them on its own) and the
+            // owner is asked again.
+            val feePrinted = out.fee?.let { it.minorUnits != 0L } == true
+            if (!transferCapable(out) || !transferCapable(into) || out.account == into.account ||
+                !TransferPairs.amountsFit(out.amount, into.amount, settings.transferFeeLimitMinor, feePrinted)
+            ) {
+                review += ReviewItem(ReviewReason.TRANSFER_PAIR_IMPOSSIBLE, listOf(out, into).sortedWith(BY_TIME).map { it.key })
+                continue
+            }
+            if (!feePrinted && out.amount.minorUnits > into.amount.minorUnits) {
                 out.fee = Money(out.amount.minorUnits - into.amount.minorUnits, out.amount.currency)
                 out.amount = into.amount
             }
