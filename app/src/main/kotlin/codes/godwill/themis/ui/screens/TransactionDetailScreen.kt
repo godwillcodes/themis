@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.places.LocalPlaces
 import codes.godwill.themis.ui.components.AmountText
 import codes.godwill.themis.ui.components.ButtonEmphasis
 import codes.godwill.themis.ui.components.CategoryGlyph
@@ -200,6 +201,9 @@ fun TransactionDetailScreen(
                         Fact(stringResource(R.string.detail_energy), stringResource(R.string.detail_energy_value, kwh))
                     }
                 }
+
+                // Where it was paid from, when the owner has places on and a fix was taken (nothing otherwise).
+                LocalPlaces.current.DetailCard(row.key)
 
                 detail.transferPartner?.let { partner ->
                     DetailHeading(stringResource(R.string.detail_other_side))

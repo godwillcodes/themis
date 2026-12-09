@@ -1015,6 +1015,21 @@ val notificationPermissions = listOf("android.permission.POST_NOTIFICATIONS")
  */
 val biometricPermissions = listOf("android.permission.USE_BIOMETRIC")
 /*
+ * "Where you paid" (wave 3, the owner's request), in both builds, used only after the owner turns
+ * it on in Settings: FINE and COARSE location (runtime, asked together), BACKGROUND location
+ * ("Allow all the time", granted by the owner in the system's settings, because the payment's text
+ * arrives with the app closed), and FOREGROUND_SERVICE_LOCATION (normal) for the few-second
+ * capture service. A fix is stored on the phone with its payment; with no INTERNET permission in
+ * the offline build it cannot leave it. No Google Play services: the platform LocationManager.
+ * Reviewed here.
+ */
+val locationPermissions = listOf(
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    "android.permission.FOREGROUND_SERVICE_LOCATION",
+)
+/*
  * The connected build only (phase 9): sends the digest payload the owner has seen and approved
  * to api.anthropic.com, the one host its network security config trusts. Reviewed here.
  */
@@ -1035,6 +1050,7 @@ androidComponents {
             allowedPermissions.addAll(workManagerPermissions)
             allowedPermissions.addAll(notificationPermissions)
             allowedPermissions.addAll(biometricPermissions)
+            allowedPermissions.addAll(locationPermissions)
             allowedPermissions.add(ownReceiverPermission)
             if (!isDebug) allowedPermissions.addAll(smsPermissions)
             // Only the connected build may open a socket, and only for the digest the owner sends.

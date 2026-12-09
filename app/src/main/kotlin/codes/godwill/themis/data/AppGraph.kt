@@ -18,6 +18,8 @@ import codes.godwill.themis.notify.PromptService
 import codes.godwill.themis.notify.QuietHours
 import codes.godwill.themis.notify.WeeklySummary
 import codes.godwill.themis.notify.WorkManagerPromptScheduler
+import codes.godwill.themis.places.PlaceSettings
+import codes.godwill.themis.places.PlaceStore
 import kotlinx.coroutines.flow.Flow
 
 /** The Application implements this, so workers and screens reach the one graph of the process. */
@@ -47,6 +49,8 @@ class AppGraph(
     parsers: List<SenderParser> = Parsers.all(),
     clock: () -> Long = System::currentTimeMillis,
     notify: NotifyParts? = null,
+    /** The owner's "Note where I pay" switch; places write nothing while it is off. */
+    placesEnabled: () -> Boolean = { true },
 ) {
     val categories = CategoryStore(database, clock)
 
@@ -55,6 +59,9 @@ class AppGraph(
     /** The "what was this for?" pass; null without [notify]. */
     val prompts: PromptService? = notify?.let { PromptService(categories, it.poster, it.scheduler, it.settings::quietHours, clock) }
 
+    /** Where each payment happened (opt-in); linked to payments after every rebuild. */
+    val places = PlaceStore(database, clock, placesEnabled)
+
     val ingestor = Ingestor(
         db = database,
         inbox = inbox,
@@ -62,7 +69,10 @@ class AppGraph(
         identity = { identityStore.current() },
         parsers = parsers,
         clock = clock,
-        afterRebuild = { prompts?.afterRebuild() },
+        afterRebuild = {
+            places.link(insideScan = true)
+            prompts?.afterRebuild()
+        },
     )
 
     val deepLinks = DeepLinks()
@@ -108,6 +118,7 @@ class AppGraph(
                     // The owner turned it on (or off): the schedule starts again from the next chosen day.
                     scheduleWeekly = { enabled -> WeeklySummary.schedule(app, enabled, replace = true) },
                 ),
+                placesEnabled = { PlaceSettings.forDevice(app).enabled.value },
             )
         }
     }

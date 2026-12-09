@@ -143,6 +143,40 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun `version 4 migrates to 5 with the place tables, empty, and every label and balance is kept`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 4).use { db ->
+            insertMessage(db)
+            db.execSQL("INSERT INTO edit_category (tx_key, category, made_at_ms) VALUES ('msg:x', 'food.groceries', 1)")
+            db.execSQL("INSERT INTO balance_anchor (account, amount_minor, currency, at_ms) VALUES ('ABSA', 120000, 'KES', 5)")
+        }
+        helper.runMigrationsAndValidate(name, 5, true, ThemisDatabase.MIGRATION_4_5).use { db ->
+            for (table in listOf("payment_location", "location_pending")) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0), table) }
+            }
+            for (table in listOf("messages", "edit_category", "balance_anchor")) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0), table) }
+            }
+        }
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            assertEquals(listOf("msg:x" to "food.groceries"), runBlocking { db.edits().allCategories() }.map { it.txKey to it.category })
+            assertEquals(1, runBlocking { db.edits().allBalanceAnchors() }.size)
+            // The new tables are the app's own: a place and a waiting fix can be written and read back.
+            runBlocking {
+                db.places().insertPlaces(
+                    listOf(codes.godwill.themis.data.db.PaymentLocationRow("abcdefabcdefabcdefabcdefabcdefab", -1.0, 36.0, 5f, "gps", 2, 1, "FRESH")),
+                )
+                db.places().insertPending(codes.godwill.themis.data.db.PendingLocationRow(heardAtMs = 3))
+            }
+            assertEquals(1, runBlocking { db.places().allPlaces() }.size)
+            assertEquals(1, runBlocking { db.places().pending() }.size)
+        } finally {
+            db.close()
+        }
+    }
+
     private fun insertMessage(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL(
             "INSERT INTO messages (message_key, sender, received_at_ms, sent_at_ms, first_seen_at_ms, parser_version, outcome, " +

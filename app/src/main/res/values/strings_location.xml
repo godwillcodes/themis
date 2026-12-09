@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Where you paid": the opt-in location of each payment. Every place stays on the phone. -->
+<resources>
+    <!-- The settings entry. -->
+    <string name="places_title">Where you paid</string>
+    <string name="places_entry_off">Off. Turn it on to note the spot of every payment.</string>
+    <string name="places_entry_ready">On. Every payment gets its spot, on this phone only.</string>
+    <string name="places_entry_needs_location">On, but location isn\'t allowed yet.</string>
+    <string name="places_entry_needs_all_the_time">On while Themis is open. Allow it all the time to catch every payment.</string>
+    <string name="places_entry_location_off">On, but your phone\'s location is switched off.</string>
+
+    <!-- The page. -->
+    <string name="places_lede">Pay somewhere, and Themis notes the spot, as precisely as your phone can tell. Handy when you\'re wondering where that KSh 1,250 went.</string>
+    <string name="places_toggle">Note where I pay</string>
+    <string name="places_toggle_on">Every new payment gets its spot.</string>
+    <string name="places_toggle_off">Off. Nothing is noted.</string>
+
+    <string name="places_kept_title">What\'s kept</string>
+    <string name="places_kept_spot">One spot per payment: the coordinates, how precise they are, and when they were taken.</string>
+    <string name="places_kept_when">Only when a payment text arrives. Money coming in isn\'t located, and nothing is tracked between payments.</string>
+    <string name="places_kept_where">Stays on this phone and is never backed up. Themis sends it nowhere by itself.</string>
+    <string name="places_kept_lock">Notifications never show a place.</string>
+
+    <string name="places_steps_title">Two quick steps</string>
+    <string name="places_step_location">Allow location</string>
+    <string name="places_step_location_body">Choose “While using the app” and keep “Precise” on.</string>
+    <string name="places_step_location_done_precise">Allowed, with precise location.</string>
+    <string name="places_step_location_done_approximate">Allowed, but approximate only. Turn on “Precise” for spots down to a few metres.</string>
+    <string name="places_step_all_the_time">Allow all the time</string>
+    <string name="places_step_all_the_time_body">Payment texts usually land with Themis closed. On the next screen, choose “Allow all the time”.</string>
+    <string name="places_step_all_the_time_done">Allowed all the time. Every payment is covered.</string>
+    <string name="places_step_all_the_time_without">Without it, Themis can only note the spot if you open it within 3 minutes of paying.</string>
+    <string name="places_location_off">Your phone\'s location is off, so no spot can be taken.</string>
+
+    <string name="places_action_allow">Allow location</string>
+    <string name="places_action_all_the_time">Allow all the time</string>
+    <string name="places_action_app_settings">Open app settings</string>
+    <string name="places_action_location_settings">Location settings</string>
+
+    <string name="places_saved_title">Saved spots</string>
+    <plurals name="places_saved_count">
+        <item quantity="one">%d payment has a spot.</item>
+        <item quantity="other">%d payments have a spot.</item>
+    </plurals>
+    <string name="places_saved_none">No spots saved yet.</string>
+    <string name="places_forget">Forget all locations</string>
+    <string name="places_forget_body">Turning this off keeps what\'s saved. Forgetting deletes it.</string>
+    <string name="places_forget_confirm_title">Forget every saved spot?</string>
+    <plurals name="places_forget_confirm_body">
+        <item quantity="one">This deletes %d spot from this phone. The payment itself stays. It can\'t be undone.</item>
+        <item quantity="other">This deletes %d spots from this phone. The payments themselves stay. It can\'t be undone.</item>
+    </plurals>
+    <string name="places_forget_confirm">Forget all</string>
+    <string name="places_forget_cancel">Keep them</string>
+    <string name="places_forgotten">Forgotten. No spots are saved now.</string>
+
+    <!-- The card on a transaction. -->
+    <string name="places_card_title">Where you paid</string>
+    <string name="places_north">N</string>
+    <string name="places_south">S</string>
+    <string name="places_east">E</string>
+    <string name="places_west">W</string>
+    <string name="places_coordinates">%1$s° %2$s, %3$s° %4$s</string>
+    <string name="places_coordinates_spoken">%1$s degrees %2$s, %3$s degrees %4$s</string>
+    <string name="places_north_spoken">north</string>
+    <string name="places_south_spoken">south</string>
+    <string name="places_east_spoken">east</string>
+    <string name="places_west_spoken">west</string>
+    <string name="places_within_m">Within %d m</string>
+    <string name="places_within_km">Within %s km</string>
+    <string name="places_within_m_spoken">within %d metres</string>
+    <string name="places_within_km_spoken">within %s kilometres</string>
+    <string name="places_precision_unknown">Precision unknown</string>
+    <string name="places_rough">A rough spot: indoors, or approximate location only.</string>
+    <string name="places_provider_gps">Satellites (GPS)</string>
+    <string name="places_provider_fused">Fused (satellites, Wi-Fi and towers)</string>
+    <string name="places_provider_network">Wi-Fi and cell towers</string>
+    <string name="places_provider_other">Phone location</string>
+    <string name="places_seconds">%d s</string>
+    <string name="places_minutes">%d min</string>
+    <string name="places_timing_after">Taken %s after the text</string>
+    <string name="places_timing_before">Taken %s before the text</string>
+    <string name="places_timing_same">Taken as the text arrived</string>
+    <string name="places_timing_recent">Phone\'s last fix, %s before the text</string>
+    <string name="places_timing_app_open">Noted when you opened Themis, %s after the text</string>
+    <string name="places_scale">%d m</string>
+    <string name="places_scale_km">%s km</string>
+    <string name="places_open_maps">Open in Maps</string>
+    <string name="places_no_maps">No maps app on this phone to open it in.</string>
+
+    <!-- The capture's notification: hidden on the lock screen, and never a place. -->
+    <string name="places_channel">Noting where you paid</string>
+    <string name="places_channel_body">Shows for a few seconds while a payment\'s spot is taken. Hidden on the lock screen.</string>
+    <string name="places_capturing_title">Checking a new message</string>
+    <string name="places_capturing_body">A few seconds. Anything noted stays on this phone.</string>
+</resources>
