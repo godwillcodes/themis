@@ -33,24 +33,64 @@ import kotlinx.coroutines.runInterruptible
  */
 object ChatRequest {
     /** Room for the model's thinking, its tool calls and an answer of a few sentences. */
-    const val MAX_TOKENS = 4096L
+    const val MAX_TOKENS = 8192L
     const val EFFORT = "low"
 
     /**
      * The request. With [toolsAllowed] false the tools are still declared (the prefix stays the
      * same) but tool choice "none" makes the model answer with what it has.
      */
-    fun body(model: DigestModel, scope: DigestScope, messages: List<JsonValue>, toolsAllowed: Boolean = true): String {
+    fun body(
+        model: DigestModel,
+        scope: DigestScope,
+        messages: List<JsonValue>,
+        toolsAllowed: Boolean = true,
+        ledger: String? = null,
+        system: String = ChatPrompt.system(scope),
+        readOnly: Boolean = false,
+    ): String {
+        val full = scope == DigestScope.FULL_DETAIL && ledger != null
         val fields = linkedMapOf<String, JsonValue>(
             "model" to Json.str(model.id),
             "max_tokens" to Json.num(MAX_TOKENS),
-            "system" to Json.str(ChatPrompt.system(scope)),
-            "tools" to JsonValue.Arr(ChatPrompt.tools(scope)),
-            "messages" to JsonValue.Arr(messages),
+            "system" to if (full) {
+                // The whole ledger in its own block, cached: the same bytes every round and every
+                // question while the ledger is unchanged, so only the conversation is new.
+                JsonValue.Arr(
+                    listOf(
+                        Json.obj("type" to Json.str("text"), "text" to Json.str(system)),
+                        Json.obj("type" to Json.str("text"), "text" to Json.str(ledger!!), "cache_control" to EPHEMERAL),
+                    ),
+                )
+            } else {
+                Json.str(system)
+            },
+            "tools" to JsonValue.Arr(ChatPrompt.tools(scope, readOnly)),
+            "messages" to JsonValue.Arr(if (full) cachedTail(messages) else messages),
             "output_config" to Json.obj("effort" to Json.str(EFFORT)),
         )
         if (!toolsAllowed) fields["tool_choice"] = Json.obj("type" to Json.str("none"))
         return Json.render(JsonValue.Obj(fields))
+    }
+
+    private val EPHEMERAL = Json.obj("type" to Json.str("ephemeral"))
+
+    /**
+     * The messages with a second cache breakpoint on the last block of the last one, so each round
+     * of a question's tool loop reads the rounds before it from the cache. Only this copy is
+     * marked; what is kept and sent back stays as it came.
+     */
+    internal fun cachedTail(messages: List<JsonValue>): List<JsonValue> {
+        val last = messages.lastOrNull() as? JsonValue.Obj ?: return messages
+        val content = last.fields["content"]
+        val blocks: List<JsonValue> = when (content) {
+            is JsonValue.Str -> listOf(Json.obj("type" to Json.str("text"), "text" to content))
+            is JsonValue.Arr -> content.items
+            else -> return messages
+        }
+        val tail = blocks.lastOrNull() as? JsonValue.Obj ?: return messages
+        val marked = blocks.dropLast(1) + JsonValue.Obj(LinkedHashMap(tail.fields).apply { put("cache_control", EPHEMERAL) })
+        return messages.dropLast(1) + JsonValue.Obj(LinkedHashMap(last.fields).apply { put("content", JsonValue.Arr(marked)) })
     }
 }
 
@@ -72,6 +112,8 @@ sealed interface ChatCallResult {
         val toolUses: List<ToolUse>,
         val inputTokens: Long?,
         val outputTokens: Long?,
+        val cacheWriteTokens: Long = 0,
+        val cacheReadTokens: Long = 0,
     ) : ChatCallResult {
         override fun toString(): String = "Reply($stopReason, tools=${toolUses.size}, hidden)"
     }
@@ -147,7 +189,10 @@ class AnthropicChatClient(
                     if (stop != "tool_use" && text.isBlank()) throw JsonError("empty")
                     val usage = (root.fields["usage"] as? JsonValue.Obj)?.fields
                     fun tokens(k: String) = (usage?.get(k) as? JsonValue.Num)?.text?.toLongOrNull()?.takeIf { it >= 0 }
-                    ChatCallResult.Reply(stop, content, text.toString(), tools, tokens("input_tokens"), tokens("output_tokens"))
+                    ChatCallResult.Reply(
+                        stop, content, text.toString(), tools, tokens("input_tokens"), tokens("output_tokens"),
+                        tokens("cache_creation_input_tokens") ?: 0, tokens("cache_read_input_tokens") ?: 0,
+                    )
                 }
                 else -> ChatCallResult.Failed(DigestProblem.BAD_RESPONSE)
             }

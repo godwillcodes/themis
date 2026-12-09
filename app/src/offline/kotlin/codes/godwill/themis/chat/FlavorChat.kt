@@ -27,14 +27,29 @@ object FlavorChat {
         }
         return NoChat
     }
+
+    /** The daily coach's notification: there is none in this build. */
+    fun openCoach() = Unit
 }
 
 /** Removes the connected build's chat data. Touches only the phone's own storage. */
 object OfflineChatCleanup {
-    fun run(context: Context) {
+    fun run(
+        context: Context,
+        cancelWork: (String) -> Unit = { name -> androidx.work.WorkManager.getInstance(context.applicationContext).cancelUniqueWork(name) },
+    ) {
         val noBackup = context.noBackupFilesDir
         File(noBackup, ChatStorage.CONVERSATIONS_FILE).delete()
         File(noBackup, ChatStorage.CONVERSATIONS_FILE + ChatStorage.TEMP_SUFFIX).delete()
         context.deleteSharedPreferences(ChatStorage.PREFERENCES)
+        // The daily coach's worker is not in this build: its runs are cancelled, not left to fail each day.
+        for (name in listOf(ChatStorage.COACH_EVENING_WORK, ChatStorage.COACH_MORNING_WORK)) {
+            try {
+                cancelWork(name)
+            } catch (_: Exception) {
+                // No WorkManager yet: nothing is scheduled.
+            }
+        }
+        context.getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel(ChatStorage.COACH_CHANNEL)
     }
 }

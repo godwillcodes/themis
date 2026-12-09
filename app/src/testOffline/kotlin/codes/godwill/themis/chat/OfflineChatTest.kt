@@ -46,4 +46,15 @@ class OfflineChatTest {
         while (kept.exists() && System.nanoTime() < until) Thread.sleep(5)
         assertFalse(kept.exists())
     }
+
+    @Test fun `the cleanup cancels the daily coach's runs, and this build has no coach to send anything`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val cancelled = mutableListOf<String>()
+        OfflineChatCleanup.run(app) { cancelled += it }
+        assertTrue(ChatStorage.COACH_EVENING_WORK in cancelled && ChatStorage.COACH_MORNING_WORK in cancelled)
+        FlavorChat.openCoach()
+        for (name in listOf("codes.godwill.themis.coach.CoachWork", "codes.godwill.themis.coach.DailyCoachRunner", "codes.godwill.themis.chat.net.AnthropicChatClient")) {
+            assertTrue(runCatching { Class.forName(name) }.isFailure, "$name is not in the offline build")
+        }
+    }
 }

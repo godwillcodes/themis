@@ -121,25 +121,35 @@ private fun remember(): MutableInteractionSource = androidx.compose.runtime.reme
  */
 @Composable
 internal fun ConsentSheet(scope: DigestScope, model: DigestModel, onAgree: () -> Unit, onDecline: () -> Unit) {
+    val full = scope == DigestScope.FULL_DETAIL
     ChatSheet(stringResource(R.string.chat_consent_title), onDismiss = onDecline) {
         Text(stringResource(R.string.chat_consent_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(Spacing.x2))
         ConsentGroup(
             ChatIcons.Outgoing,
             stringResource(R.string.chat_consent_goes),
-            listOf(
-                stringResource(R.string.chat_consent_goes_question),
-                stringResource(if (scope == DigestScope.FULL_DETAIL) R.string.chat_consent_goes_full else R.string.chat_consent_goes_totals),
-            ),
+            if (full) {
+                listOf(stringResource(R.string.ai_consent_goes_question), stringResource(R.string.ai_consent_goes_full))
+            } else {
+                listOf(stringResource(R.string.ai_consent_question_totals), stringResource(R.string.chat_consent_goes_totals))
+            },
         )
+        if (full) {
+            Spacer(Modifier.height(Spacing.x1_5))
+            ConsentGroup(ChatIcons.Spark, null, listOf(stringResource(R.string.ai_consent_changes), stringResource(R.string.ai_consent_coach)))
+        }
         Spacer(Modifier.height(Spacing.x1_5))
         ConsentGroup(
             ChatIcons.Shield,
             stringResource(R.string.chat_consent_stays),
-            listOf(stringResource(R.string.chat_consent_stays_ids), stringResource(R.string.chat_consent_stays_key)),
+            if (full) {
+                listOf(stringResource(R.string.ai_consent_stays_full))
+            } else {
+                listOf(stringResource(R.string.chat_consent_stays_ids), stringResource(R.string.chat_consent_stays_key))
+            },
         )
         Spacer(Modifier.height(Spacing.x1_5))
-        val cost = usd(ChatController.typicalAnswerMicroUsd(model)) ?: "$0.0001"
+        val cost = usd(ChatController.typicalAnswerMicroUsd(model, scope)) ?: "$0.0001"
         ConsentGroup(ChatIcons.Coin, null, listOf(stringResource(R.string.chat_consent_cost, cost, model.displayName)))
         Spacer(Modifier.height(Spacing.x3))
         Button(onClick = onAgree, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.chat_consent_agree)) }

@@ -109,7 +109,7 @@ class ChatToolsTest {
     }
 
     @Test
-    fun `nothing that identifies an account or a payment is in any result, in full detail`() {
+    fun `in full detail a payment's number goes as printed, but never message keys, transaction codes or account references`() {
         val book = FigureBook()
         val tools = ChatTools(data(), DigestScope.FULL_DETAIL, book)
         val calls = listOf(
@@ -125,10 +125,13 @@ class ChatToolsTest {
             val out = tools.run(name, input)
             assertFalse(out.isError, name)
             val text = out.content.lowercase()
-            for (never in listOf(DigestFixture.PERSON_NUMBER, DigestFixture.PERSON_NUMBER.drop(1), DigestFixture.ACCOUNT_REFERENCE, DigestFixture.ACCOUNT_ENDING, DigestFixture.TRANSACTION_ID, "msg:", "nov-", "oct-", "sep-", "0700", "p:", "m:", "|")) {
+            // The owner chose to send names and numbers as printed (2026-12-09); keys and codes still stay.
+            for (never in listOf(DigestFixture.ACCOUNT_REFERENCE, DigestFixture.TRANSACTION_ID, "msg:", "nov-", "oct-", "sep-", "p:", "m:", "|")) {
                 assertFalse(text.contains(never.lowercase()), "$name sent something it must not")
             }
         }
+        val listed = tools.run("list_transactions", Json.obj("from" to s("2026-09-01"), "to" to s("2026-11-30"), "limit" to JsonValue.Num("50"))).content
+        assertTrue(listed.contains(DigestFixture.PERSON_NUMBER), "the number as printed goes in full detail")
     }
 
     @Test
@@ -203,7 +206,6 @@ class ChatToolsTest {
         val again = FigureBook.decode(Json.parse(Json.render(FigureBook.encode(book)), 200_000))
         assertEquals(book.all().map { it.ref to it.display }, again.all().map { it.ref to it.display })
         assertEquals(book.all().map { it.entries }, again.all().map { it.entries })
-        assertEquals(book.namesWithDigits, again.namesWithDigits)
         assertEquals("f${book.size + 1}", again.add(ChatValue.Count(1), emptyList(), "x"))
     }
 

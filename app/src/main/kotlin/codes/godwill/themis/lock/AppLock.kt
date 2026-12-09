@@ -18,6 +18,9 @@ sealed interface IncomingLink {
 
     /** The AI digest page, on its summaries (a morning summary; the connected build only). */
     data object Summaries : IncomingLink
+
+    /** Ask Themis, on the daily coach's newest reading (the connected build only). */
+    data object Coach : IncomingLink
 }
 
 /**

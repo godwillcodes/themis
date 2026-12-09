@@ -75,6 +75,9 @@ internal fun starterText(seed: StarterSeed): String {
         StarterSeed.Kind.RECURRING -> stringResource(R.string.chat_starter_recurring)
         StarterSeed.Kind.BALANCE -> stringResource(R.string.chat_starter_balance, arg)
         StarterSeed.Kind.WHERE_THIS_MONTH -> stringResource(R.string.chat_starter_where)
+        StarterSeed.Kind.LABEL_RIDES -> stringResource(R.string.ai_starter_rides, arg)
+        StarterSeed.Kind.WHO_PAID_ME -> stringResource(R.string.ai_starter_payers)
+        StarterSeed.Kind.WHERE_LAST_MONTH -> stringResource(R.string.ai_starter_where_month, arg)
     }
 }
 
@@ -86,6 +89,13 @@ internal fun stepText(tool: ChatTool): Int = when (tool) {
     ChatTool.TRANSACTIONS -> R.string.chat_step_transactions
     ChatTool.RECURRING -> R.string.chat_step_recurring
     ChatTool.BALANCES -> R.string.chat_step_balances
+    ChatTool.SEARCH -> R.string.ai_step_search
+    ChatTool.GET_ENTRY -> R.string.ai_step_entry
+    ChatTool.INCOME_BY_PAYER -> R.string.ai_step_payers
+    ChatTool.SPENDING_BY -> R.string.ai_step_spending
+    ChatTool.SET_CATEGORY, ChatTool.SET_CATEGORY_FOR_ALL, ChatTool.CREATE_CATEGORY, ChatTool.ADD_NOTE, ChatTool.MARK_TRANSFER,
+    ChatTool.MARK_NOT_TRANSFER, ChatTool.MARK_RIDE, ChatTool.SET_BALANCE, ChatTool.RENAME_COUNTERPARTY, ChatTool.DISMISS_REVIEW,
+    -> R.string.ai_step_change
 }
 
 /** A problem's title and body. Fixed text only: nothing a server said is ever shown. */

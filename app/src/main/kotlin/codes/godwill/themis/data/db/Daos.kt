@@ -318,6 +318,12 @@ interface EditDao {
     @Insert suspend fun insert(row: ReviewDismissalEditRow)
     @Insert suspend fun insert(row: BalanceAnchorRow)
 
+    /** As [insert], returning the new row's id, so the chat's undo can take exactly that row away. */
+    @Insert suspend fun insertAnchor(row: BalanceAnchorRow): Long
+
+    /** Takes away one balance the chat recorded (its Undo). The only delete on the owner's edits. */
+    @Query("DELETE FROM balance_anchor WHERE id = :id") suspend fun deleteAnchor(id: Long)
+
     @Query("SELECT * FROM edit_category ORDER BY id") fun categories(): Flow<List<CategoryEditRow>>
     @Query("SELECT * FROM edit_note ORDER BY id") fun notes(): Flow<List<NoteEditRow>>
     @Query("SELECT * FROM edit_label ORDER BY id") fun labels(): Flow<List<LabelEditRow>>
@@ -391,4 +397,11 @@ interface StatusDao {
 
     @Query("DELETE FROM meta WHERE name = :name")
     suspend fun deleteMeta(name: String)
+
+    /** Display names given to counterparties ("alias:" + counterparty id), on every change. */
+    @Query("SELECT * FROM meta WHERE name LIKE 'alias:%'")
+    fun aliases(): Flow<List<MetaRow>>
+
+    @Query("SELECT * FROM meta WHERE name LIKE 'alias:%'")
+    suspend fun allAliases(): List<MetaRow>
 }

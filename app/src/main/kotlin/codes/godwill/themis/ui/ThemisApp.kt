@@ -162,6 +162,8 @@ data class ThemisAppState(
     val openTab: AppTab? = null,
     /** A morning summary's notification asked for the AI digest page (connected build), until the screen shows it. */
     val openDigest: Boolean = false,
+    /** The daily coach's notification asked for Ask Themis (connected build), until the screen shows it. */
+    val openChat: Boolean = false,
     /** The settings page. */
     val settings: SettingsUi = SettingsUi(),
     /** The balance cards at the top of home: each account now and over the month on screen. */
@@ -370,6 +372,15 @@ internal fun ThemisAppContent(state: ThemisAppState, actions: ThemisActions) {
     LaunchedEffect(state.openDigest) {
         if (state.openDigest) {
             page = PAGE_DIGEST
+            balanceOpen = null
+            pendingEntry = null
+            selectedToken = null
+            actions.onTabOpened()
+        }
+    }
+    LaunchedEffect(state.openChat) {
+        if (state.openChat) {
+            page = PAGE_CHAT
             balanceOpen = null
             pendingEntry = null
             selectedToken = null

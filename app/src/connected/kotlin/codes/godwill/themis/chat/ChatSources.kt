@@ -3,6 +3,14 @@ package codes.godwill.themis.chat
 import android.content.Context
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.chat.ChatData
+import codes.godwill.themis.core.chat.CategoryChoice
+import codes.godwill.themis.core.chat.ChatExtras
+import codes.godwill.themis.core.chat.ChatReviewItem
+import codes.godwill.themis.core.chat.ChatRule
+import codes.godwill.themis.core.categories.CategoryTree
+import codes.godwill.themis.core.categories.CounterpartyId
+import codes.godwill.themis.core.categories.PersonMode
+import codes.godwill.themis.data.ReviewEntry
 import codes.godwill.themis.core.digest.DigestDetail
 import codes.godwill.themis.core.digest.DigestPeriod
 import codes.godwill.themis.data.GraphOwner
@@ -19,6 +27,33 @@ object ChatSources {
      * and this month's recurring payments (found over the whole history). Null when it could not
      * be read in time.
      */
+    /**
+     * What full detail adds: the owner's categories (built in and their own), their standing
+     * rules, the review items and the display names, read from the same repositories as the screens.
+     */
+    private suspend fun extras(context: Context, ledger: codes.godwill.themis.core.engine.Ledger): ChatExtras {
+        val graph = (context.applicationContext as GraphOwner).graph
+        val store = graph.repository.categories
+        val own = store.currentOwn()
+        val categories = ChatExtras.BUILT_IN + own.active.map { o ->
+            val group = o.parent?.let { CategoryTree.groupOf(it)?.name } ?: o.name
+            CategoryChoice(o.id.value, o.name, group, own = true)
+        }
+        val names = HashMap<String, String>()
+        for (e in ledger.entries) {
+            val id = CounterpartyId.of(e) ?: continue
+            e.counterpartyName?.let { names[id.value] = it }
+        }
+        val memory = store.currentMemory()
+        val rules = memory.merchants.map { (cp, cat) -> ChatRule(cp.value, names[cp.value], null, cat.value) } +
+            memory.people.filter { it.value.mode == PersonMode.ALWAYS_THIS && it.value.category != null }
+                .map { (k, a) -> ChatRule(k.person.value, names[k.person.value], k.direction.name, a.category!!.value) }
+        val review = graph.repository.reviewItems().first().filterIsInstance<ReviewEntry.Ledger>().map { r ->
+            ChatReviewItem(r.item.id.value, r.item.reason.name, r.item.entries, r.resolvedByOwner)
+        }
+        return ChatExtras(categories = categories, rules = rules, review = review, aliases = graph.chatEdits.currentAliases())
+    }
+
     suspend fun load(context: Context, nowMs: Long): ChatData? {
         val repository = (context.applicationContext as GraphOwner).graph.repository
         return withTimeoutOrNull(LOAD_TIMEOUT_MS) {
@@ -52,7 +87,7 @@ object ChatSources {
                     null
                 }
             }
-            ChatData(detail, nowMs, recurring)
+            ChatData(detail, nowMs, recurring, extras = extras(context, ledger))
         }
     }
 }

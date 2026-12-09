@@ -1,0 +1,181 @@
+package codes.godwill.themis.chat
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.NAIROBI
+import codes.godwill.themis.core.Provider
+import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.CounterpartyId
+import codes.godwill.themis.core.chat.ActionKind
+import codes.godwill.themis.core.chat.ChatAction
+import codes.godwill.themis.core.chat.WriteOutcome
+import codes.godwill.themis.core.chat.WriteRequest
+import codes.godwill.themis.core.engine.LedgerEntry
+import codes.godwill.themis.data.db.load
+import codes.godwill.themis.ingest.ScanResult
+import codes.godwill.themis.ingest.ScanTrigger
+import codes.godwill.themis.testing.Fixtures
+import codes.godwill.themis.testing.Fixtures.airtelPay
+import codes.godwill.themis.testing.Fixtures.airtelSend
+import codes.godwill.themis.testing.Harness
+import codes.godwill.themis.testing.TestApp
+import codes.godwill.themis.testing.dump
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.time.LocalDateTime
+import java.time.YearMonth
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Every change the chat can make, applied and undone through the app's own repositories. Synthetic messages only. */
+@RunWith(AndroidJUnit4::class)
+@Config(application = TestApp::class)
+class RepositoryChatWriterTest {
+    private lateinit var h: Harness
+    private lateinit var writer: RepositoryChatWriter
+    private val t0 = Fixtures.at(2026, 2, 1, 13, 0)
+    private val february = YearMonth.of(2026, 2)
+    private var n = 0
+
+    @Before
+    fun setUp() {
+        Harness.grantSms()
+        h = Harness()
+        h.clock.now = LocalDateTime.of(2026, 2, 20, 12, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        writer = RepositoryChatWriter(h.graph.chatEdits, clock = h.clock, categoryName = { it })
+        h.provider.add("AirtelMoney", airtelPay(11, "EXAMPLE SHOP", 450, 2000, day = 1), t0)
+        h.provider.add("AirtelMoney", airtelPay(12, "EXAMPLE SHOP", 300, 1700, day = 2), t0 + 86_400_000)
+        h.provider.add("AirtelMoney", airtelPay(13, "EXAMPLE TRADERS", 200, 1500, day = 3), t0 + 2 * 86_400_000)
+        h.provider.add("AirtelMoney", airtelSend(4, 500, 1000, day = 4), t0 + 3 * 86_400_000)
+        scan()
+    }
+
+    @After
+    fun tearDown() = h.close()
+
+    private fun scan() = runBlocking { h.ingestor.scan(ScanTrigger.MANUAL) }.also { assertEquals(ScanResult.Kind.OK, it.kind) }
+    private fun entries(): List<LedgerEntry> = runBlocking { h.database.ledger().load() }.entries
+    private fun keysOf(name: String): List<TransactionKey> = entries().filter { it.counterpartyName == name }.map { it.key }
+    private fun category(k: TransactionKey): CategoryId? = runBlocking { h.repository.monthCategories(february).first() }[k]
+    private fun apply(r: WriteRequest): ChatAction = assertIs<WriteOutcome.Applied>(runBlocking { writer.apply(r, "a${n++}") }).action
+    private fun undo(a: ChatAction) = assertTrue(runBlocking { writer.undo(a) })
+    private fun edits(k: TransactionKey) = runBlocking { h.repository.edits().first() }.forEntry(entries().first { it.key == k })
+
+    @Test
+    fun `set_category labels the entries everywhere, and Undo puts back what each had`() {
+        val shop = keysOf("EXAMPLE SHOP")
+        // One of them already had a label of the owner's own: Undo must put exactly that back.
+        runBlocking { h.repository.setCategory(shop[1], "food.eating_out") }
+        val a = apply(WriteRequest.SetCategory(shop, "food.groceries"))
+        assertEquals(ActionKind.LABEL, a.kind)
+        assertEquals(2, a.count)
+        shop.forEach { assertEquals(CategoryId("food.groceries"), category(it)) }
+        undo(a)
+        assertNull(runBlocking { h.graph.chatEdits.entryOverride(entries().first { it.key == shop[0] }) })
+        assertEquals(CategoryId("food.eating_out"), category(shop[1]))
+    }
+
+    @Test
+    fun `a ride is labelled as ride-hailing`() {
+        val k = keysOf("EXAMPLE TRADERS")
+        val a = apply(WriteRequest.SetCategory(k, "transport.ride_hailing", ride = true))
+        assertEquals(ActionKind.RIDE, a.kind)
+        assertEquals(CategoryId("transport.ride_hailing"), category(k.single()))
+    }
+
+    @Test
+    fun `a category that cannot be chosen, or an entry no longer there, changes nothing`() {
+        val before = h.database.dumpEdits()
+        assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.SetCategory(keysOf("EXAMPLE SHOP"), "food.own_nothing"), "x") })
+        assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.SetCategory(listOf(TransactionKey.restore("msg:gone")), "food.groceries"), "y") })
+        assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.AddNote(TransactionKey.restore("msg:gone"), "x"), "z") })
+        assertEquals(before, h.database.dumpEdits())
+    }
+
+    @Test
+    fun `a rule for everyone at a merchant labels past and future payments, and Undo takes the rule away`() {
+        val shop = keysOf("EXAMPLE SHOP")
+        val a = apply(WriteRequest.SetCategoryForAll(shop.first().value, null, shop, "food.groceries", includeFuture = true))
+        assertEquals(ActionKind.RULE, a.kind)
+        shop.forEach { assertEquals(CategoryId("food.groceries"), category(it)) }
+        h.provider.add("AirtelMoney", airtelPay(14, "EXAMPLE SHOP", 100, 1600, day = 5), t0 + 4 * 86_400_000)
+        scan()
+        assertEquals(CategoryId("food.groceries"), category(keysOf("EXAMPLE SHOP").last()))
+        undo(a)
+        assertNull(runBlocking { h.graph.chatEdits.merchantRule(CounterpartyId.merchant("example shop").value) })
+        assertTrue(keysOf("EXAMPLE SHOP").all { category(it)?.value != "food.groceries" })
+    }
+
+    @Test
+    fun `a note, a transfer mark and a dismissal each undo to what was there`() {
+        val k = keysOf("EXAMPLE TRADERS").single()
+        runBlocking { h.repository.setNote(k, "the owner's note") }
+        val note = apply(WriteRequest.AddNote(k, "Lunch"))
+        assertEquals("Lunch", edits(k).note)
+        undo(note)
+        assertEquals("the owner's note", edits(k).note)
+
+        val mark = apply(WriteRequest.MarkTransfer(listOf(k), true))
+        assertEquals(true, edits(k).markedAsTransfer)
+        undo(mark)
+        assertNull(edits(k).markedAsTransfer)
+
+        val dismiss = apply(WriteRequest.DismissReview("review-x"))
+        assertTrue(runBlocking { h.graph.chatEdits.dismissed("review-x") })
+        undo(dismiss)
+        assertFalse(runBlocking { h.graph.chatEdits.dismissed("review-x") })
+    }
+
+    @Test
+    fun `a balance is recorded with its time, and Undo takes away exactly that one`() {
+        runBlocking { h.repository.setBalanceAnchor(Provider.ABSA, Money(100_000)) }
+        val at = h.clock.now - 86_400_000
+        val a = apply(WriteRequest.SetBalance(Provider.ABSA, Money(1_250_050), at))
+        val anchors = runBlocking { h.database.edits().allBalanceAnchors() }
+        assertEquals(2, anchors.size)
+        assertEquals(at, anchors.last().atMs)
+        undo(a)
+        val left = runBlocking { h.database.edits().allBalanceAnchors() }
+        assertEquals(listOf(100_000L), left.map { it.amountMinor })
+    }
+
+    @Test
+    fun `a display name is set and cleared, never the printed name`() {
+        val cp = CounterpartyId.merchant("example shop").value
+        val a = apply(WriteRequest.RenameCounterparty(cp, "The corner shop"))
+        assertEquals("The corner shop", runBlocking { h.graph.chatEdits.alias(cp) })
+        assertTrue(entries().any { it.counterpartyName == "EXAMPLE SHOP" })
+        undo(a)
+        assertNull(runBlocking { h.graph.chatEdits.alias(cp) })
+    }
+
+    @Test
+    fun `a new category can be used at once, and Undo deletes it`() {
+        val a = apply(WriteRequest.CreateCategory("Pet food", "home"))
+        val own = runBlocking { h.repository.categories.currentOwn() }.active.single()
+        assertEquals("Pet food", own.name)
+        apply(WriteRequest.SetCategory(keysOf("EXAMPLE TRADERS"), own.id.value))
+        undo(a)
+        assertTrue(runBlocking { h.repository.categories.currentOwn() }.active.isEmpty())
+    }
+
+    @Test
+    fun `an action undone once is not undone again`() {
+        val a = apply(WriteRequest.SetCategory(keysOf("EXAMPLE TRADERS"), "food.groceries"))
+        undo(a)
+        assertFalse(runBlocking { writer.undo(a.undone()) })
+    }
+
+    /** The owner's edit tables, as text. */
+    private fun codes.godwill.themis.data.db.ThemisDatabase.dumpEdits() =
+        dump().filterKeys { it.startsWith("edit_") || it == "balance_anchor" || it.startsWith("memory") || it == "meta" }
+}

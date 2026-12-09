@@ -6,6 +6,8 @@ import codes.godwill.themis.core.chat.AnswerPart
 import codes.godwill.themis.core.chat.ChatAnswer
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatTool
+import codes.godwill.themis.core.chat.ChatTools
+import codes.godwill.themis.core.chat.ChatPrompt
 import codes.godwill.themis.core.chat.ChatValue
 import codes.godwill.themis.core.chat.FigureBook
 import codes.godwill.themis.core.digest.DigestScope
@@ -32,6 +34,10 @@ class ChatTurnTest {
     private fun obj(s: String) = (Json.parse(s, 2_000_000) as JsonValue.Obj).fields
     private fun messages(body: String) = (obj(body)["messages"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
 
+    /** Messages without their cache marks, which move to the newest block each round. */
+    private fun unmarked(list: List<Map<String, JsonValue>>): String = Json.render(JsonValue.Arr(list.map { JsonValue.Obj(it) })).replace(""","cache_control":{"type":"ephemeral"}""", "")
+        .replace(Regex(""""content":\[\{"type":"text","text":("(?:[^"\\]|\\.)*")\}\]"""), "\"content\":$1")
+
     private val everyTool = arrayOf(
         Triple("toolu_a", "overview", "{}"),
         Triple("toolu_b", "totals", """{"from":"2026-09-01","to":"2026-11-30","group_by":"who"}"""),
@@ -42,36 +48,60 @@ class ChatTurnTest {
         Triple("toolu_g", "totals", """{"from":"2026-09-01","to":"2026-11-30","flow":"fees","group_by":"account"}"""),
     )
 
-    @Test fun `every request of a full-detail answer is free of numbers, account endings, codes, keys and message keys`() = runBlocking {
+    @Test fun `in full detail every request carries the whole ledger as a cached block, and never a key, a message key or a code`() = runBlocking {
         val client = ScriptedClient(ChatTestData.tools(*everyTool), ChatTestData.text("You spent {f2} in all."))
         val book = FigureBook()
         val c = ChatConversation("c1", DigestTestData.asOf, emptyList(), book)
         val steps = mutableListOf<ChatTool>()
-        val result = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(c, "Where did my money go?", ChatTestData.data()) { steps += it }
+        val result = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(c, "Where did my money go?", ChatTestData.data(), onTool = { steps += it })
         assertIs<TurnResult.Answered>(result)
         assertEquals(2, client.bodies.size)
         assertEquals(7, steps.size)
+        val ledgerBlocks = mutableSetOf<String>()
         for (body in client.bodies) {
-            for (bad in ChatTestData.FORBIDDEN) assertFalse(body.contains(bad, ignoreCase = true), "a request held a forbidden value")
-            assertFalse(Regex("""https?://|www\.""").containsMatchIn(body.substringAfter("\"messages\"")), "a request held a link")
+            for (bad in listOf("TEST0000001", "msg:", "sk-ant", "TESTKEY")) assertFalse(body.contains(bad, ignoreCase = true), "a request held $bad")
+            val system = (obj(body)["system"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
+            assertEquals(2, system.size)
+            assertNull(system[0]["cache_control"])
+            assertEquals(Json.obj("type" to Json.str("ephemeral")), system[1]["cache_control"])
+            val ledger = (system[1]["text"] as JsonValue.Str).value
+            assertTrue(ledger.startsWith("THE OWNER'S LEDGER"))
+            ledgerBlocks += ledger
+            // The conversation's last block is the second breakpoint.
+            val lastContent = messages(body).last()["content"] as JsonValue.Arr
+            assertEquals(Json.obj("type" to Json.str("ephemeral")), (lastContent.items.last() as JsonValue.Obj).fields["cache_control"])
         }
-        // Full detail does send names as printed, the owner's notes and labels: the consent says so.
+        assertEquals(1, ledgerBlocks.size, "the same bytes every round, so the cache is read")
+        // Full detail sends names and numbers as printed, the owner's notes and labels: the consent says so.
         val last = client.bodies.last()
         assertTrue(last.contains(DigestTestData.PERSON))
+        assertTrue(last.contains(DigestTestData.PERSON_NUMBER))
         assertTrue(last.contains(ChatTestData.NOTE))
         assertTrue(client.keys.all { it == key.value })
     }
 
-    @Test fun `a pasted message in the question, new or earlier, sends none of its numbers, codes or endings`() = runBlocking {
+    @Test fun `in totals only there is no ledger block and no cache mark`() = runBlocking {
+        val client = ScriptedClient(ChatTestData.text("Done."))
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.TOTALS_ONLY, key).ask(conversation(), "Where did my money go?", ChatTestData.data())
+        val body = client.bodies.single()
+        assertIs<JsonValue.Str>(obj(body)["system"])
+        assertFalse(body.contains("cache_control"))
+        assertFalse(body.contains("THE OWNER'S LEDGER"))
+    }
+
+    @Test fun `in totals only a pasted message sends none of its numbers, codes or endings, and in full detail it goes as typed`() = runBlocking {
         val pasted = "TEST0000001 Confirmed. KES 1,250.00 sent to JANE EXAMPLE 0700000001 from XX0000. What was this for?"
-        val earlier = codes.godwill.themis.core.chat.ChatExchange(pasted, DigestTestData.asOf - 1, answer = "A send to a person.")
+        val earlier = codes.godwill.themis.core.chat.ChatExchange(pasted, DigestTestData.asOf - 1, answer = "A send to a person.", totalsOnly = true)
         val c = ChatConversation("c1", DigestTestData.asOf, listOf(earlier), FigureBook())
         val client = ScriptedClient(ChatTestData.text("Looks like a send."))
-        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(c, pasted, ChatTestData.data())
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.TOTALS_ONLY, key).ask(c, pasted, ChatTestData.data())
         val body = client.bodies.single()
         for (bad in listOf("0700000001", "TEST0000001", "XX0000")) assertFalse(body.contains(bad), "the request held $bad")
         assertTrue(body.contains("[removed]"))
         assertTrue(body.contains("What was this for?"))
+        val full = ScriptedClient(ChatTestData.text("Looks like a send."))
+        ChatTurn(full, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), pasted, ChatTestData.data())
+        assertTrue(Json.render(JsonValue.Obj(messages(full.bodies.single()).last())).contains("0700000001"))
     }
 
     @Test fun `totals only offers three tools, names nobody and refuses a listing even when asked for one`() = runBlocking {
@@ -96,7 +126,8 @@ class ChatTurnTest {
         )
         ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "How much in November?", ChatTestData.data())
         val second = messages(client.bodies[1])
-        assertEquals(messages(client.bodies[0]), second.take(1), "the earlier messages are only appended to")
+        // Only the cache mark moves (to the newest block); the earlier messages are otherwise only appended to.
+        assertEquals(unmarked(messages(client.bodies[0])), unmarked(second.take(1)), "the earlier messages are only appended to")
         val assistant = second[1]
         assertEquals("assistant", (assistant["role"] as JsonValue.Str).value)
         val content = (assistant["content"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
@@ -106,7 +137,7 @@ class ChatTurnTest {
         assertTrue(results.all { (it["type"] as JsonValue.Str).value == "tool_result" })
     }
 
-    @Test fun `a model that never stops calling tools is cut off at six requests, the last forbidding tools`() = runBlocking {
+    @Test fun `a model that never stops calling tools is cut off at the round cap, the last forbidding tools`() = runBlocking {
         val client = ScriptedClient(ChatTestData.tools(Triple("toolu_x", "overview", "{}")))
         val result = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Loop?", ChatTestData.data())
         val failed = assertIs<TurnResult.Failed>(result)
@@ -118,17 +149,17 @@ class ChatTurnTest {
     }
 
     @Test fun `tool calls past the cap get an error result and never run`() = runBlocking {
-        val many = (1..14).map { Triple("toolu_$it", "overview", "{}") }.toTypedArray()
+        val many = (1..ChatTurn.MAX_TOOL_CALLS + 2).map { Triple("toolu_$it", "overview", "{}") }.toTypedArray()
         val client = ScriptedClient(ChatTestData.tools(*many), ChatTestData.text("Done."))
         var ran = 0
-        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Many?", ChatTestData.data()) { ran++ }
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Many?", ChatTestData.data(), onTool = { ran++ })
         assertEquals(ChatTurn.MAX_TOOL_CALLS, ran)
         val results = (messages(client.bodies[1]).last()["content"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
-        assertEquals(14, results.size)
+        assertEquals(ChatTurn.MAX_TOOL_CALLS + 2, results.size)
         assertEquals(2, results.count { it["is_error"] == JsonValue.Bool(true) })
     }
 
-    @Test fun `the answer's figure is the app's own total, and a number the model wrote is hidden`() = runBlocking {
+    @Test fun `the answer's figure is the app's own total, and the model's other words are shown as written`() = runBlocking {
         val client = ScriptedClient(
             ChatTestData.tools(Triple("toolu_1", "totals", ChatTestData.NOVEMBER)),
             ChatTestData.text("You spent {${ChatTestData.totalRef(ChatTestData.NOVEMBER)}}, about 6,000 more than {f99}."),
@@ -143,7 +174,88 @@ class ChatTurnTest {
             .fold(Money(0)) { a, e -> a + e.amount }
         assertEquals(expected, (figure.value as ChatValue.Amount).money)
         assertEquals(expected.minorUnits, figure.parts!!.sumOf { it.minorUnits })
-        assertEquals(2, answer.untraced)
-        assertFalse(answer.plainText("hidden").contains("6,000"))
+        assertTrue(answer.plainText().contains("about 6,000 more than {f99}"))
+    }
+
+    /** Applies nothing; records what it was asked. */
+    private class FakeWriter : codes.godwill.themis.core.chat.ChatWriter {
+        val applied = mutableListOf<codes.godwill.themis.core.chat.WriteRequest>()
+        override suspend fun apply(request: codes.godwill.themis.core.chat.WriteRequest, actionId: String): codes.godwill.themis.core.chat.WriteOutcome {
+            applied += request
+            val entries = (request as? codes.godwill.themis.core.chat.WriteRequest.SetCategory)?.entries.orEmpty()
+            return codes.godwill.themis.core.chat.WriteOutcome.Applied(
+                codes.godwill.themis.core.chat.ChatAction(actionId, codes.godwill.themis.core.chat.ActionKind.LABEL, request.size, "Groceries", 1L, entries, emptyList()),
+            )
+        }
+        override suspend fun undo(action: codes.godwill.themis.core.chat.ChatAction) = true
+    }
+
+    private fun idOf(name: String): String {
+        val data = ChatTestData.data()
+        val tools = codes.godwill.themis.core.chat.ChatTools(data, DigestScope.FULL_DETAIL, FigureBook())
+        return tools.ids.idOf(data.detail.ledger.entries.first { it.counterpartyName == name }.key)!!
+    }
+
+    @Test fun `a write the model asks for is checked, applied and logged, and a bad one is an error it reads`() = runBlocking {
+        val id = idOf(DigestTestData.PERSON)
+        val client = ScriptedClient(
+            ChatTestData.tools(
+                Triple("toolu_1", "set_category", """{"entries":["$id"],"category":"food.groceries"}"""),
+                Triple("toolu_2", "set_category", """{"entries":["tnotanentry"],"category":"food.groceries"}"""),
+            ),
+            ChatTestData.text("Done: labelled it."),
+        )
+        val writer = FakeWriter()
+        val logged = mutableListOf<codes.godwill.themis.core.chat.ChatAction>()
+        val result = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key, writer).ask(conversation(), "Label it", ChatTestData.data(), onAction = { logged += it })
+        val answered = assertIs<TurnResult.Answered>(result)
+        assertEquals(1, writer.applied.size)
+        assertEquals(1, answered.actions.size)
+        assertEquals(answered.actions, logged)
+        val results = (messages(client.bodies[1]).last()["content"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
+        assertNull(results[0]["is_error"])
+        assertTrue((results[0]["content"] as JsonValue.Str).value.contains("done", ignoreCase = true) || (results[0]["content"] as JsonValue.Str).value.contains("changed", ignoreCase = true))
+        assertEquals(JsonValue.Bool(true), results[1]["is_error"])
+    }
+
+    @Test fun `no more than the cap of changes in one question, however the model splits them`() = runBlocking {
+        val data = ChatTestData.data()
+        val ids = codes.godwill.themis.core.chat.ChatTools(data, DigestScope.FULL_DETAIL, FigureBook()).ids
+        val two = data.detail.ledger.entries.take(3).map { ids.idOf(it.key)!! }
+        val client = ScriptedClient(
+            ChatTestData.tools(Triple("toolu_1", "set_category", """{"entries":["${two[0]}","${two[1]}"],"category":"food.groceries"}""")),
+            ChatTestData.tools(Triple("toolu_2", "mark_ride", """{"entries":["${two[2]}"]}""")),
+            ChatTestData.text("Stopped at the limit."),
+        )
+        val writer = FakeWriter()
+        val turn = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key, writer, maxWrites = 2)
+        val result = assertIs<TurnResult.Answered>(turn.ask(conversation(), "Label everything", data))
+        assertEquals(1, writer.applied.size, "the change past the cap never reached the repositories")
+        assertEquals(1, result.actions.size)
+        val refused = (messages(client.bodies[2]).last()["content"] as JsonValue.Arr).items.single() as JsonValue.Obj
+        assertEquals(JsonValue.Bool(true), refused.fields["is_error"])
+        assertTrue((refused.fields["content"] as JsonValue.Str).value.contains("limit"))
+        assertEquals(ChatPrompt.MAX_WRITES_PER_QUESTION, 200)
+    }
+
+    @Test fun `a read-only turn never offers or applies a change`() = runBlocking {
+        val id = idOf(DigestTestData.PERSON)
+        val client = ScriptedClient(ChatTestData.tools(Triple("toolu_1", "set_category", """{"entries":["$id"],"category":"food.groceries"}""")), ChatTestData.text("Read only."))
+        val writer = FakeWriter()
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key, writer, readOnly = true).ask(conversation(), "Coach me", ChatTestData.data())
+        assertTrue(writer.applied.isEmpty())
+        val tools = (obj(client.bodies[0])["tools"] as JsonValue.Arr).items.map { ((it as JsonValue.Obj).fields["name"] as JsonValue.Str).value }
+        assertFalse("set_category" in tools)
+        assertTrue("search_entries" in tools)
+    }
+
+    @Test fun `cache reads and writes are priced at their own rates`() = runBlocking {
+        val reply = codes.godwill.themis.chat.net.AnthropicChatClient.parse(
+            """{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"Hi."}],"stop_reason":"end_turn",""" +
+                """"usage":{"input_tokens":1000,"output_tokens":100,"cache_creation_input_tokens":40000,"cache_read_input_tokens":80000}}""",
+        )
+        val result = assertIs<TurnResult.Answered>(ChatTurn(ScriptedClient(reply), DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Hi", ChatTestData.data()))
+        // Haiku 5.5: $0.10/M in, $0.50/M out, $0.125/M cache write, $0.01/M cache read.
+        assertEquals(100L + 50L + 5_000L + 800L, result.costMicroUsd)
     }
 }

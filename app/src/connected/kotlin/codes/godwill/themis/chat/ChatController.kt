@@ -2,7 +2,9 @@ package codes.godwill.themis.chat
 
 import codes.godwill.themis.chat.net.ChatClient
 import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.chat.ChatAction
 import codes.godwill.themis.core.chat.ChatAnswer
+import codes.godwill.themis.core.chat.ChatWriter
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatData
 import codes.godwill.themis.core.chat.ChatExchange
@@ -45,7 +47,7 @@ data class ChatSummary(val id: String, val title: String, val updatedAtMs: Long,
 }
 
 /** The question being answered, and the tools the model has called for it so far, in order. */
-data class PendingAnswer(val conversationId: String, val question: String, val steps: List<ChatTool>) {
+data class PendingAnswer(val conversationId: String, val question: String, val steps: List<ChatTool>, val actions: List<ChatAction> = emptyList()) {
     override fun toString(): String = "PendingAnswer(steps=${steps.size}, hidden)"
 }
 
@@ -97,6 +99,9 @@ interface ChatActions {
     fun setModel(model: DigestModel)
     fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer?
     fun entriesOf(figure: ChatFigure): List<EntryLine>
+
+    /** Puts back one change the chat made ([ChatAction]), through the same repositories. */
+    fun undo(conversationId: String, actionId: String) {}
 }
 
 /**
@@ -115,6 +120,8 @@ class ChatController(
     private val ai: DigestPreferences,
     private val clock: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Applies and undoes the chat's changes; null where changes are not wired (some tests). */
+    private val writer: ChatWriter? = null,
 ) : ChatActions {
     private val mutable = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = mutable.asStateFlow()
@@ -207,7 +214,9 @@ class ChatController(
         if (!s.consented) return
         // The question as it is sent: what a pasted message holds of numbers, codes and endings is
         // taken out first. It is kept and shown this way, so the bubble is what went.
-        val q = ChatHistory.sendable(typed)
+        // In totals only, what a pasted message holds of numbers, codes and endings is taken out
+        // first; in full detail the owner's words go as typed.
+        val q = if (s.scope == DigestScope.TOTALS_ONLY) ChatHistory.sendable(typed) else typed.trim()
         val base = s.open ?: ChatConversation(newId(), clock(), emptyList(), FigureBook())
         val conversation = if (replacingFailed) ChatConversation(base.id, base.createdAtMs, base.exchanges.dropLast(1), base.book) else base
         mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList())) }
@@ -225,8 +234,8 @@ class ChatController(
             val model = asked.model
             val totalsOnly = asked.scope == DigestScope.TOTALS_ONLY
             val exchange = when (result) {
-                is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
-                is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly)
+                is TurnResult.Answered -> ChatExchange(q, askedAt, answer = result.text, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = result.actions)
+                is TurnResult.Failed -> ChatExchange(q, askedAt, problem = result.problem.name, modelId = model.id, costMicroUsd = result.costMicroUsd, toolCalls = result.toolCalls, totalsOnly = totalsOnly, actions = result.actions)
             }
             val updated = ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + exchange, conversation.book)
             // The answer has come (and been paid for): it is kept and shown even if Stop is pressed now.
@@ -306,9 +315,13 @@ class ChatController(
         }
         mutable.update { it.copy(model = model, scope = detail) }
         val result = try {
-            ChatTurn(client, model, detail, key).ask(conversation, q, fresh) { tool ->
-                mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(steps = p.steps + tool)) } ?: s }
-            }
+            // A question asked in totals only is scrubbed even if it was typed in full detail.
+            val sent = if (detail == DigestScope.TOTALS_ONLY) ChatHistory.sendable(q) else q
+            ChatTurn(client, model, detail, key, writer).ask(
+                conversation, sent, fresh,
+                onTool = { tool -> mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(steps = p.steps + tool)) } ?: s } },
+                onAction = { action -> mutable.update { s -> s.pending?.let { p -> s.copy(pending = p.copy(actions = p.actions + action)) } ?: s } },
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -383,6 +396,41 @@ class ChatController(
         scope.launch { runCatching { withContext(io) { ai.model = model } } }
     }
 
+    /**
+     * Undoes the change [actionId] of conversation [conversationId]: through the writer, then the
+     * action is kept marked undone. An action already undone, or not found, is left alone.
+     */
+    override fun undo(conversationId: String, actionId: String) {
+        val w = writer ?: return
+        scope.launch {
+            storeLock.withLock {
+                val conversation = try {
+                    withContext(io) { store.all().firstOrNull { it.id == conversationId } }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } ?: return@withLock
+                val action = conversation.exchanges.flatMap { it.actions }.firstOrNull { it.id == actionId && !it.undone } ?: return@withLock
+                val ok = try {
+                    withContext(io) { w.undo(action) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (!ok) return@withLock
+                val updated = ChatConversation(
+                    conversation.id, conversation.createdAtMs,
+                    conversation.exchanges.map { x -> if (x.actions.none { it.id == actionId }) x else x.withActions(x.actions.map { if (it.id == actionId) it.undone() else it }) },
+                    conversation.book,
+                )
+                runCatching { withContext(io) { store.save(updated) } }
+                mutable.update { st -> st.copy(open = if (st.open?.id == updated.id) updated else st.open) }
+            }
+        }
+    }
+
     /** The answer of [exchange], checked and filled from the conversation's figures. */
     override fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer? = exchange.answer?.let { ChatAnswer.parse(it, conversation.book, exchange.totalsOnly) }
 
@@ -399,8 +447,20 @@ class ChatController(
         const val TYPICAL_INPUT_TOKENS = 12_000L
         const val TYPICAL_OUTPUT_TOKENS = 1_500L
 
-        /** About what one answer costs with [model], for the consent and the model choice. */
-        fun typicalAnswerMicroUsd(model: DigestModel): Long = CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, model)
+        /**
+         * In full detail every answer also carries the whole ledger: about forty-five thousand
+         * tokens for a year or two of history, written to the prompt cache once and read from it
+         * on each of the answer's other requests (about two).
+         */
+        const val TYPICAL_LEDGER_TOKENS = 45_000L
+
+        /** About what one answer costs with [model] in [scope], for the consent and the model choice. */
+        fun typicalAnswerMicroUsd(model: DigestModel, scope: DigestScope = DigestScope.FULL_DETAIL): Long =
+            if (scope == DigestScope.FULL_DETAIL) {
+                CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, TYPICAL_LEDGER_TOKENS, TYPICAL_LEDGER_TOKENS * 2, model)
+            } else {
+                CostEstimate.actual(TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS, model)
+            }
 
         fun linesOf(figure: ChatFigure, data: ChatData?): List<EntryLine> {
             val ledger = data?.detail?.ledger ?: return emptyList()

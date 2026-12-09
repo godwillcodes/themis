@@ -1,0 +1,192 @@
+package codes.godwill.themis.core.chat
+
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.Provider
+import codes.godwill.themis.core.digest.DigestDetail
+import codes.godwill.themis.core.digest.DigestFixture
+import codes.godwill.themis.core.digest.DigestScope
+import codes.godwill.themis.core.digest.Json
+import codes.godwill.themis.core.digest.JsonValue
+import codes.godwill.themis.core.insights.Fx
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What full detail adds: the ledger block, entry ids, search and the checks on every change the model asks for. */
+class ChatPowersTest {
+    private val ledger = DigestFixture.ledger()
+    private val review = ChatReviewItem("r1", "ONE_SIDED_TRANSFER", listOf(ledger.entries.first().key), dismissed = false)
+    private fun data() = ChatData(
+        DigestDetail(ledger, categoryOf = DigestFixture::categoryOf),
+        DigestFixture.asOf,
+        extras = ChatExtras(review = listOf(review, ChatReviewItem("r2", "GAP", emptyList(), dismissed = true))),
+    )
+
+    private fun tools(scope: DigestScope = DigestScope.FULL_DETAIL, book: FigureBook = FigureBook()) = ChatTools(data(), scope, book)
+    private fun s(v: String) = Json.str(v)
+    private fun arr(vararg v: String) = JsonValue.Arr(v.map { Json.str(it) })
+    private fun error(p: ChatTools.Planned): String {
+        assertNull(p.request)
+        return p.error!!.content
+    }
+
+    @Test
+    fun `the ledger block holds every entry with its id, name and number as printed`() {
+        val t = tools()
+        val block = t.ledgerBlock()
+        for (e in ledger.entries) assertTrue(block.contains(t.ids.idOf(e.key)!!), "every entry is listed")
+        assertTrue(block.contains(DigestFixture.PERSON_NUMBER))
+        assertTrue(block.contains(DigestFixture.PERSON_NAME))
+        // Message keys and transaction codes are never in it.
+        assertFalse(block.contains("msg:"))
+        assertFalse(block.contains(DigestFixture.TRANSACTION_ID))
+        // An open review item is listed with its id; a dismissed one is not.
+        assertTrue(block.contains("r1 |"))
+        assertFalse(block.contains("r2 |"))
+        // It depends only on the data: the same bytes twice, so it can be cached.
+        assertEquals(block, tools().ledgerBlock())
+    }
+
+    @Test
+    fun `a ledger too big for the block lists the newest entries and says how many older ones are searchable`() {
+        val block = tools().ledgerBlock(maxChars = 3_000)
+        assertTrue(block.length <= 3_000, "${block.length}")
+        assertTrue(block.contains("older entries"))
+    }
+
+    @Test
+    fun `there is no ledger block in totals only`() {
+        assertTrue(runCatching { tools(DigestScope.TOTALS_ONLY).ledgerBlock() }.isFailure)
+    }
+
+    @Test
+    fun `entry ids are short, stable and unique, and open the right entry`() {
+        val a = EntryIds(ledger.entries)
+        val b = EntryIds(ledger.entries.reversed())
+        val ids = ledger.entries.map { a.idOf(it.key)!! }
+        assertEquals(ids.distinct(), ids)
+        for (e in ledger.entries) {
+            assertEquals(a.idOf(e.key), b.idOf(e.key))
+            assertEquals(e.key, a.keyOf(a.idOf(e.key)!!))
+            assertTrue(EntryIds.PATTERN.matches(a.idOf(e.key)!!))
+        }
+        assertNull(a.keyOf("tzzzzzzzz"))
+    }
+
+    @Test
+    fun `search finds a payment by the number as printed`() {
+        val out = tools().run("search_entries", Json.obj("text" to s(DigestFixture.PERSON_NUMBER)))
+        assertFalse(out.isError, out.content)
+        assertTrue(out.content.contains(DigestFixture.PERSON_NUMBER))
+    }
+
+    @Test
+    fun `an entry reference in the answer becomes the entry's own amount`() {
+        val book = FigureBook()
+        val t = tools(book = book)
+        val e = ledger.entries.first()
+        val id = t.ids.idOf(e.key)!!
+        val text = t.resolveEntryRefs("That was {$id} on {$id.when}; {tnotanid} stays.")
+        val refs = ChatAnswer.REFERENCE.findAll(text).map { it.groupValues[1] }.toList()
+        assertEquals(2, refs.size)
+        assertEquals(e.amount, (book[refs[0]]!!.value as ChatValue.Amount).money)
+        assertEquals(listOf(e.key), book[refs[0]]!!.entries)
+        assertTrue(text.contains("{tnotanid}"))
+    }
+
+    @Test
+    fun `a write tool is never run as a read`() {
+        val out = tools().run("set_category", Json.obj("entries" to arr(tools().ids.idOf(ledger.entries.first().key)!!), "category" to s("food.groceries")))
+        assertTrue(out.isError)
+    }
+
+    @Test
+    fun `no write tool is offered or planned in totals only`() {
+        assertTrue(ChatTool.offered(DigestScope.TOTALS_ONLY).none { it.write })
+        assertTrue(ChatPrompt.tools(DigestScope.FULL_DETAIL, readOnly = true).none { o -> ChatTool.byId((o.fields["name"] as JsonValue.Str).value)!!.write })
+        val p = tools(DigestScope.TOTALS_ONLY).plan("set_category", Json.obj("entries" to arr("t000000"), "category" to s("food.groceries")))
+        assertNull(p.request)
+    }
+
+    @Test
+    fun `set_category takes known ids and a choosable category, by id or name`() {
+        val t = tools()
+        val id = t.ids.idOf(ledger.entries.first().key)!!
+        val ok = t.plan("set_category", Json.obj("entries" to arr(id), "category" to s("food.groceries")))
+        val r = assertIs<WriteRequest.SetCategory>(ok.request)
+        assertEquals(listOf(ledger.entries.first().key), r.entries)
+        assertEquals("food.groceries", r.category)
+        assertTrue(error(t.plan("set_category", Json.obj("entries" to arr("t999999zz"), "category" to s("food.groceries")))).contains("id"))
+        error(t.plan("set_category", Json.obj("entries" to arr(id), "category" to s("not.a.category"))))
+        error(t.plan("set_category", Json.obj("entries" to arr(), "category" to s("food.groceries"))))
+        error(t.plan("set_category", Json.obj("category" to s("food.groceries"))))
+    }
+
+    @Test
+    fun `one call changes at most the cap`() {
+        val t = tools()
+        val id = t.ids.idOf(ledger.entries.first().key)!!
+        val many = JsonValue.Arr(List(ChatTools.MAX_WRITES_PER_CALL + 1) { Json.str(id) })
+        error(t.plan("set_category", Json.obj("entries" to many, "category" to s("food.groceries"))))
+    }
+
+    @Test
+    fun `mark_ride labels as ride-hailing`() {
+        val t = tools()
+        val r = assertIs<WriteRequest.SetCategory>(t.plan("mark_ride", Json.obj("entries" to arr(t.ids.idOf(ledger.entries.first().key)!!))).request)
+        assertEquals(ChatTools.RIDE_HAILING, r.category)
+        assertTrue(r.ride)
+    }
+
+    @Test
+    fun `set_balance takes Absa or Airtel Money, a sane amount and no future date`() {
+        val t = tools()
+        val r = assertIs<WriteRequest.SetBalance>(t.plan("set_balance", Json.obj("account" to s("absa"), "amount" to s("12500.50"), "at" to s(LocalDate.of(2026, 11, 19).toString()))).request)
+        assertEquals(Provider.ABSA, r.account)
+        assertEquals(Money(1_250_050), r.amount)
+        assertEquals(Fx.ms(2026, 11, 19, 23, 59), r.atMs)
+        error(t.plan("set_balance", Json.obj("account" to s("pesalink"), "amount" to s("100"))))
+        error(t.plan("set_balance", Json.obj("account" to s("absa"), "amount" to s("100"), "at" to s("2027-01-01"))))
+        error(t.plan("set_balance", Json.obj("account" to s("absa"), "amount" to s("lots"))))
+        error(t.plan("set_balance", Json.obj("account" to s("absa"), "amount" to s("100"), "at" to s("yesterday"))))
+    }
+
+    @Test
+    fun `notes, names, categories and review items are checked`() {
+        val t = tools()
+        val id = t.ids.idOf(ledger.entries.first().key)!!
+        assertIs<WriteRequest.AddNote>(t.plan("add_note", Json.obj("entry" to s(id), "note" to s("Lunch with the team"))).request)
+        error(t.plan("add_note", Json.obj("entry" to s(id), "note" to s("x".repeat(10_000)))))
+        error(t.plan("create_category", Json.obj("name" to s("Groceries"))))
+        error(t.plan("create_category", Json.obj("name" to s("Kids"), "parent" to s("nowhere"))))
+        assertIs<WriteRequest.CreateCategory>(t.plan("create_category", Json.obj("name" to s("Pet food"), "parent" to s("Home"))).request)
+        assertIs<WriteRequest.DismissReview>(t.plan("dismiss_review_item", Json.obj("id" to s("r1"))).request)
+        error(t.plan("dismiss_review_item", Json.obj("id" to s("r2"))))
+        error(t.plan("dismiss_review_item", Json.obj("id" to s("nope"))))
+        error(t.plan("delete_entry", Json.obj("entry" to s(id))))
+    }
+
+    @Test
+    fun `an action and its undo steps survive being kept`() {
+        val k = ledger.entries.first().key
+        val a = ChatAction(
+            "a1", ActionKind.RULE, 3, "Groceries", 123L, listOf(k),
+            listOf(
+                UndoStep.EntryCategory(k, null), UndoStep.MerchantRule("m:x", "food.groceries"), UndoStep.PersonRule("p:y", "OUT", "ALWAYS_THIS", null),
+                UndoStep.Note(k, "old"), UndoStep.TransferMark(k, null), UndoStep.BalanceAnchor(7), UndoStep.Alias("m:x", null),
+                UndoStep.Review("r1", false), UndoStep.OwnCategory("food.own_x"),
+            ),
+        )
+        val back = assertNotNull(ChatAction.decode(Json.parse(Json.render(ChatAction.encode(a)), 100_000)))
+        assertEquals(a.undo, back.undo)
+        assertEquals(a.entries, back.entries)
+        assertEquals(a.kind, back.kind)
+        assertTrue(ChatAction.decode(back.undone().let(ChatAction::encode))!!.undone)
+        assertNull(ChatAction.decode(Json.obj("id" to s("x"))))
+    }
+}

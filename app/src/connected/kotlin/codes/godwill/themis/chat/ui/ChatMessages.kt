@@ -162,6 +162,7 @@ internal fun AnswerCard(
     exchange: ChatExchange,
     onFigure: (ChatFigure) -> Unit,
     notKept: Boolean,
+    onUndo: ((codes.godwill.themis.core.chat.ChatAction) -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(end = Spacing.x2)) {
         AnswerFrom()
@@ -171,13 +172,7 @@ internal fun AnswerCard(
             // Amounts only: a date or a count opens the same payments as the amount beside it.
             val receipts = answer.figures.filter { it.entries.isNotEmpty() && it.value is codes.godwill.themis.core.chat.ChatValue.Amount }
             if (receipts.isNotEmpty()) Receipts(receipts, onFigure)
-            if (answer.untraced > 0) {
-                Text(
-                    pluralStringResource(R.plurals.chat_untraced_note, answer.untraced, answer.untraced),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            ActionLog(exchange.actions, onUndo)
             MetaLine(exchange)
             if (notKept) {
                 Text(stringResource(R.string.chat_not_kept), style = MaterialTheme.typography.bodySmall, color = Themis.tokens.semantic.warning.fg)
@@ -190,7 +185,7 @@ internal fun AnswerCard(
  * One paragraph or list item. Every figure is set in the text's own ink, semibold, in tabular
  * digits, on a faint wash of that ink with an underline that says it opens ([InlineFigure]); a
  * date is quieter (muted ink, a dotted underline, no wash). Never red: in Themis red is the brand,
- * and money out is ink. A figure the app could not trace stays apart: italic, in a dashed outline.
+ * and money out is ink. The model's other words are shown as written.
  */
 @Composable
 private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) {
@@ -200,7 +195,6 @@ private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) 
     val muted = scheme.onSurfaceVariant
     val wash = ink.copy(alpha = InlineFigure.washAlpha(t.skin, t.dark))
     val underline = ink.copy(alpha = InlineFigure.UNDERLINE_ALPHA)
-    val hiddenWord = stringResource(R.string.chat_untraced_chip)
     val marks = ArrayList<Mark>()
     val text = buildAnnotatedString {
         for (part in block.parts) {
@@ -216,11 +210,6 @@ private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) 
                     }
                     withLink(LinkAnnotation.Clickable(part.figure.ref, TextLinkStyles(style)) { onFigure(part.figure) }) { append(FigureText.shown(part.figure)) }
                     marks += if (date) Mark(start, length, MarkKind.DATE, muted) else Mark(start, length, MarkKind.FIGURE, wash, underline)
-                }
-                AnswerPart.Untraced -> {
-                    val start = length
-                    withStyle(SpanStyle(color = muted, fontStyle = FontStyle.Italic)) { append(hiddenWord) }
-                    marks += Mark(start, length, MarkKind.HIDDEN, muted.copy(alpha = 0.6f))
                 }
             }
         }
@@ -246,9 +235,9 @@ private fun AnswerParagraph(block: AnswerBlock, onFigure: (ChatFigure) -> Unit) 
     }
 }
 
-private enum class MarkKind { FIGURE, DATE, HIDDEN }
+private enum class MarkKind { FIGURE, DATE }
 
-/** What is drawn behind a run of text: a figure's wash and underline, a date's dotted line, or the hidden word's dashed outline. */
+/** What is drawn behind a run of text: a figure's wash and underline, or a date's dotted line. */
 private class Mark(val start: Int, val end: Int, val kind: MarkKind, val color: Color, val line: Color = color)
 
 /** [m] behind its run, one piece per line it runs over. */
@@ -282,10 +271,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(l: TextLay
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(hair, 3 * hair)),
                 )
             }
-            MarkKind.HIDDEN -> drawRoundRect(
-                m.color, Offset(left - padX, top), Size(right - left + padX * 2, bottom - top), r,
-                style = Stroke(hair, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * hair, 2 * hair))),
-            )
         }
     }
 }
@@ -376,6 +361,8 @@ internal fun ThinkingCard(pending: PendingAnswer) {
         Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(Spacing.x1)) {
             steps.distinct().forEach { tool -> StepRow(stringResource(stepText(tool)), done = true) }
             StepRow(currentText, done = false)
+            // Changes already made show as they happen; Undo comes with the answer.
+            ActionLog(pending.actions, onUndo = null)
         }
     }
 }
@@ -408,7 +395,13 @@ private fun StepRow(text: String, done: Boolean) {
 
 /** Why a question got no answer, warmly, and the one thing to do about it. */
 @Composable
-internal fun ProblemCard(problem: ChatProblem, exchange: ChatExchange, onRetry: (() -> Unit)?, onOpenKeys: () -> Unit) {
+internal fun ProblemCard(
+    problem: ChatProblem,
+    exchange: ChatExchange,
+    onRetry: (() -> Unit)?,
+    onOpenKeys: () -> Unit,
+    onUndo: ((codes.godwill.themis.core.chat.ChatAction) -> Unit)? = null,
+) {
     val t = Themis.tokens
     val (title, body) = problemText(problem)
     val warning = t.semantic.warning
@@ -466,6 +459,10 @@ internal fun ProblemCard(problem: ChatProblem, exchange: ChatExchange, onRetry: 
                 }
             }
         }
+    }
+    if (exchange.actions.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.x1_5))
+        Box(Modifier.padding(start = 36.dp, end = Spacing.x2)) { ActionLog(exchange.actions, onUndo) }
     }
 }
 

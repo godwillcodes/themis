@@ -17,6 +17,9 @@ sealed interface DeepLink {
 
     /** Open the AI digest page (a morning summary; the connected build only). */
     data object Digest : DeepLink
+
+    /** Open Ask Themis (the daily coach's reading; the connected build only). */
+    data object Chat : DeepLink
 }
 
 /**

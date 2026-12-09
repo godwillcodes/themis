@@ -201,8 +201,9 @@ class ChatControllerTest {
         val client = ScriptedClient(ChatTestData.text("You sent the most to JANE EXAMPLE."))
         val c = controller(client)
         c.send("Who did I send the most to? My number is 0700000001.")
-        assertFalse(client.bodies.single().contains("0700000001"), "a number in the question is taken out before it goes")
-        assertEquals("Who did I send the most to? My number is [removed].", c.state.value.open!!.exchanges.single().question, "kept and shown as sent")
+        // Full detail: the question goes and is kept as typed (the owner's choice).
+        assertTrue(client.bodies.single().contains("0700000001"))
+        assertEquals("Who did I send the most to? My number is 0700000001.", c.state.value.open!!.exchanges.single().question, "kept and shown as sent")
         ai.scope = codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY
         c.refresh()
         c.send("And last month?")

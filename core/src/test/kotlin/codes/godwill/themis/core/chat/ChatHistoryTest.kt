@@ -65,13 +65,14 @@ class ChatHistoryTest {
     }
 
     @Test
-    fun `a pasted message's numbers, references and account endings never go, in the new question or the earlier ones`() {
+    fun `in totals only a pasted message's numbers, references and account endings never go, in the new question or the earlier ones`() {
         val pasted = "What was this? TEST0000001 Confirmed. KES 1,250.00 sent to JANE EXAMPLE 0700000001 from A/C XX0000 on 2026-11-04. Bal KES 23,456.00. See https://example.com/x"
         val book = FigureBook()
         val earlier = ChatExchange(pasted, 1, answer = "That was a send to a person {f1}.")
         book.add(ChatValue.Amount(Money(125_000)), emptyList(), "x")
-        val p = ChatHistory.prior(ChatConversation("c", 0, listOf(earlier), book))
-        val q = ChatHistory.questionMessage(pasted, Fx.ms(2026, 12, 6), listOf(pasted))
+        val totals = codes.godwill.themis.core.digest.DigestScope.TOTALS_ONLY
+        val p = ChatHistory.prior(ChatConversation("c", 0, listOf(earlier.copyTotals()), book), totals)
+        val q = ChatHistory.questionMessage(pasted, Fx.ms(2026, 12, 6), listOf(pasted), totals)
         val sent = (p.messages + q).joinToString("\n") { Json.render(it) }
         for (bad in listOf("0700000001", "TEST0000001", "XX0000", "23,456", "23456", "example.com")) assertTrue(!sent.contains(bad), "sent $bad")
         // What is left reads as the question, with the gaps marked, and a date still goes.
@@ -83,6 +84,19 @@ class ChatHistoryTest {
         assertTrue(sent.contains(shown))
         // An ordinary question goes as written.
         assertEquals("How much on food in November 2026, 1/11/2026 to 30/11/2026?", ChatHistory.sendable("How much on food in November 2026, 1/11/2026 to 30/11/2026?"))
+    }
+
+    private fun ChatExchange.copyTotals() = ChatExchange(question, askedAtMs, answer, problem, modelId, costMicroUsd, toolCalls, totalsOnly = true)
+
+    @Test
+    fun `in full detail the question goes as typed, numbers and all`() {
+        val typed = "Who is 0700000001? I paid JANE EXAMPLE from XX0000."
+        val full = codes.godwill.themis.core.digest.DigestScope.FULL_DETAIL
+        val q = Json.render(ChatHistory.questionMessage(typed, Fx.ms(2026, 12, 6), listOf(typed), full))
+        for (kept in listOf("0700000001", "XX0000", "JANE EXAMPLE")) assertTrue(q.contains(kept), kept)
+        val earlier = ChatExchange(typed, 1, answer = "That is Jane.")
+        val p = ChatHistory.prior(ChatConversation("c", 0, listOf(earlier), FigureBook()), full)
+        assertTrue(p.messages.joinToString { Json.render(it) }.contains("0700000001"))
     }
 
     @Test
@@ -118,9 +132,9 @@ class ChatHistoryTest {
         assertTrue(!sent.contains("$single ="), sent)
         assertTrue(!sent.contains("6,665"), sent)
         assertTrue(sent.contains("$total ="), sent)
-        // On the phone, the totals-only answer shows the full-detail reference as hidden, not as its amount.
+        // On the phone, the totals-only answer never fills the full-detail reference with its amount.
         val a = ChatAnswer.parse(c.exchanges[1].answer!!, book, totalsOnly = true)
-        assertEquals(1, a.untraced)
+        assertEquals(listOf(total), a.figures.map { it.ref })
         // In full detail both are replayed.
         val full = ChatHistory.prior(c, codes.godwill.themis.core.digest.DigestScope.FULL_DETAIL).messages.joinToString("\n") { Json.render(it) }
         assertTrue(full.contains("$single ="))

@@ -37,11 +37,42 @@ object ChatPrompt {
             "say what the numbers show and leave the choice to them.\n" +
             "- If a question is not about their money, answer in one friendly line that you're here for their money questions.\n"
 
-    /** The system text when the owner chose full detail. */
-    val SYSTEM_FULL: String = COMMON +
-        "What you may see: names as printed on the messages, the owner's own notes, labels and categories, single payments, balances " +
-        "and recurring payments. Write names as the tools spell them. Never ask for or mention phone numbers, account numbers or " +
-        "transaction codes: the tools never give them."
+    /** The system text when the owner chose full detail. The whole ledger follows it, in its own block ([ChatTools.ledgerBlock]). */
+    val SYSTEM_FULL: String =
+        "You are Themis, the money companion inside one person's phone app. You answer their questions about their own money: " +
+            "what it went to, when, and why, and you can tidy their records for them. The app reads their Airtel Money, Absa and " +
+            "PesaLink messages on their phone. The owner chose to give you everything: below is their whole ledger, every entry " +
+            "with names and numbers as stored, their categories, rules, balances, recurring payments and review items. Study it.\n" +
+            "How to answer:\n" +
+            "- Read the ledger for facts. Work out dates from today's date, which each question carries. A week starts on Monday. " +
+            "\"Last month\" is the whole previous calendar month; \"this month\" runs from the first to today.\n" +
+            "- Arithmetic happens in the app. Never add, subtract, average or estimate amounts yourself: for any total, count, share or " +
+            "comparison call a tool (totals, spending_by, compare_periods, income_by_payer, search_entries). Each figure a tool gives " +
+            "comes as {\"ref\": \"f12\", \"value\": \"KSh 1,250\"}; write {f12} where it belongs and the app shows its exact figure, " +
+            "linked to the payments behind it. For one entry's amount write {t3k9x2a} with its id, and {t3k9x2a.when} for its date " +
+            "and time. Write no currency word before a reference: the figure carries its own.\n" +
+            "- Money out is spending plus card holds not yet settled, before refunds. Transfers between their own accounts are never " +
+            "spending or income.\n" +
+            "Changing things:\n" +
+            "- You can label payments (set_category, mark_ride, set_category_for_all for a standing rule), make a category, add a note, " +
+            "mark or unmark transfers between their own accounts, record a balance they tell you, give someone a display name, and " +
+            "dismiss a review item. Each change is applied at once and shown in the chat with an Undo button.\n" +
+            "- Change things when the owner asks you to, or clearly agrees. Find the entries first (read the ledger or call " +
+            "search_entries), then change them in as few calls as you can (a call takes a list of up to " + ChatTools.MAX_WRITES_PER_CALL + " ids). " +
+            "At most " + MAX_WRITES_PER_QUESTION + " changes per question: past that, stop and say what is left.\n" +
+            "- Afterwards say plainly what you changed. You cannot delete entries, touch their API key, send anything off the phone " +
+            "or change the lock; say so if asked.\n" +
+            "Voice:\n" +
+            "- A sharp, warm friend who is great with money and never judges. The fact first, then, where it fits, a light touch of wit.\n" +
+            "- Short sentences, contractions and \"you\". Two to six sentences, or a short list when listing helps. Plain text: no headings, " +
+            "no bold, no tables. Lines starting with \"- \" are shown as a list.\n" +
+            "- Celebrate wins. Meet spending with curiosity, never guilt. A light Kenyan flavour where it is natural, never forced. No emoji.\n" +
+            "- Explain and observe. Budgeting and spending guidance is welcome; never recommend an investment, a loan, a lender or a " +
+            "financial product.\n" +
+            "- If a question is not about their money, answer in one friendly line that you're here for their money questions.\n"
+
+    /** The most changes the chat makes for one question. */
+    const val MAX_WRITES_PER_QUESTION = 200
 
     /** The system text when the owner chose totals only. */
     val SYSTEM_TOTALS: String = COMMON +
@@ -73,11 +104,17 @@ object ChatPrompt {
     private val TOP = "top" to prop("integer", "How many groups to list, biggest first; the rest are summed as everything else. Default 8, at most 20.")
     private val ACCOUNT = "account" to prop("string", "Only this account.", listOf("Airtel Money", "Absa", "PesaLink", "Kenya Power"))
     private val CATEGORY = "category" to prop("string", "Only this category or category group, by the name overview lists, or uncategorised.")
+    private val ENTRIES = "entries" to Json.obj(
+        "type" to Json.str("array"),
+        "items" to Json.obj("type" to Json.str("string")),
+        "description" to Json.str("Entry ids, like t3k9x2a; at most 200."),
+    )
+    private val CATEGORY_ID = "category" to prop("string", "A category id or name from the categories list.")
     private val WHO = "counterparty" to prop("string", "Only payments with someone whose name contains this, as printed (a shop, a person).")
 
     private fun groupBy(scope: DigestScope): Pair<String, JsonValue.Obj> {
         val choices = if (scope == DigestScope.FULL_DETAIL) {
-            listOf("none", "category", "subcategory", "who", "merchant", "person", "account", "weekday", "month", "day")
+            listOf("none", "category", "subcategory", "who", "merchant", "person", "payer", "account", "weekday", "month", "week", "day")
         } else {
             listOf("none", "category", "subcategory", "account", "weekday", "month")
         }
@@ -85,7 +122,8 @@ object ChatPrompt {
     }
 
     /** The tools offered in [scope], as provider-neutral definitions: {"name", "description", "input_schema"}. */
-    fun tools(scope: DigestScope): List<JsonValue.Obj> = ChatTool.offered(scope).map { tool ->
+    /** The tools offered in [scope]; with [readOnly] (the daily coach), none that change anything. */
+    fun tools(scope: DigestScope, readOnly: Boolean = false): List<JsonValue.Obj> = ChatTool.offered(scope).filter { !readOnly || !it.write }.map { tool ->
         val full = scope == DigestScope.FULL_DETAIL
         val (description, input) = when (tool) {
             ChatTool.OVERVIEW -> (
@@ -127,6 +165,69 @@ object ChatPrompt {
             ChatTool.BALANCES -> (
                 "The latest balance each account printed, and the last balance of each recent month: for balance and trend questions."
                 ) to schema(emptyList(), ACCOUNT, "months" to prop("integer", "How many recent months. Default 6, at most 12."))
+            ChatTool.SEARCH -> (
+                "Finds entries over the whole history (or a span) by text (name, number, note, label, category), amount range, account, " +
+                    "category and flow, with the total of everything that matched. Use it to find entries to change or to explain."
+                ) to schema(
+                emptyList(),
+                "text" to prop("string", "Words or digits to look for in the name, number, note, labels or category."),
+                "min_amount" to prop("number", "Smallest amount, in shillings."),
+                "max_amount" to prop("number", "Largest amount, in shillings."),
+                "from" to prop("string", "First day, as YYYY-MM-DD. Default: the start of the history."),
+                "to" to prop("string", "Last day, as YYYY-MM-DD. Default: today."),
+                "flow" to prop("string", "out, in, fees or any (the default).", listOf("out", "in", "fees", "any")),
+                "sort" to prop("string", "newest (the default), oldest or largest.", listOf("newest", "oldest", "largest")),
+                "limit" to prop("integer", "How many to list. Default 20, at most 50."),
+                CATEGORY, ACCOUNT,
+            )
+            ChatTool.GET_ENTRY -> "Everything the app holds about one entry, by its id." to schema(listOf("id"), "id" to prop("string", "The entry id, like t3k9x2a."))
+            ChatTool.INCOME_BY_PAYER -> "Money in over a span, split by who paid it: for \"who paid me\" questions." to
+                schema(listOf("from", "to"), FROM, TO, TOP, ACCOUNT)
+            ChatTool.SPENDING_BY -> "Money out over a span, split by category, subcategory, counterparty, day, week or month." to schema(
+                listOf("by", "from", "to"),
+                "by" to prop("string", "How to split it.", listOf("category", "subcategory", "counterparty", "day", "week", "month")),
+                FROM, TO, TOP, CATEGORY, ACCOUNT,
+            )
+            ChatTool.SET_CATEGORY -> "Labels entries with a category (this entry only; see set_category_for_all for a rule). Applied at once; the owner can undo it." to
+                schema(listOf("entries", "category"), ENTRIES, CATEGORY_ID)
+            ChatTool.MARK_RIDE -> "Labels entries as ride-hailing (Uber, Bolt, Little and the like). Applied at once; the owner can undo it." to
+                schema(listOf("entries"), ENTRIES)
+            ChatTool.SET_CATEGORY_FOR_ALL -> (
+                "Labels every payment with the same business or person as the given entry (for a person, in the same direction), " +
+                    "and by default every future one too. Applied at once; the owner can undo it."
+                ) to schema(
+                listOf("entry", "category"),
+                "entry" to prop("string", "The id of one entry with that business or person."),
+                CATEGORY_ID,
+                "include_future" to prop("boolean", "True (the default): a standing rule for future payments too. False: only the ones there now."),
+            )
+            ChatTool.CREATE_CATEGORY -> "Makes one of the owner's own categories; then use its name with set_category." to schema(
+                listOf("name"),
+                "name" to prop("string", "The new category's name, short."),
+                "parent" to prop("string", "Optional: the built-in group it sits under, by name (Food, Transport...)."),
+            )
+            ChatTool.ADD_NOTE -> "Saves a note on one entry (replacing any note it had)." to schema(
+                listOf("entry", "note"),
+                "entry" to prop("string", "The entry id."),
+                "note" to prop("string", "The note, at most 280 characters."),
+            )
+            ChatTool.MARK_TRANSFER -> "Marks entries as moves between the owner's own accounts, so they count as neither spending nor income." to
+                schema(listOf("entries"), ENTRIES)
+            ChatTool.MARK_NOT_TRANSFER -> "Marks entries as not transfers between the owner's own accounts, so they count as the spending or income they are." to
+                schema(listOf("entries"), ENTRIES)
+            ChatTool.SET_BALANCE -> "Records a balance the owner tells you for Absa or Airtel Money; the app's balance view uses it from then on." to schema(
+                listOf("account", "amount"),
+                "account" to prop("string", "The account.", listOf("Absa", "Airtel Money")),
+                "amount" to prop("number", "The balance, in shillings, exactly as the owner said it."),
+                "at" to prop("string", "When it held that, as YYYY-MM-DD or YYYY-MM-DDTHH:MM. Default: now."),
+            )
+            ChatTool.RENAME_COUNTERPARTY -> "Gives the business or person of an entry a display name in the app. The stored messages are untouched." to schema(
+                listOf("entry"),
+                "entry" to prop("string", "The id of one entry with that business or person."),
+                "display_name" to prop("string", "The name to show. Leave out to go back to the printed name."),
+            )
+            ChatTool.DISMISS_REVIEW -> "Puts a review item aside without changing how anything counts." to
+                schema(listOf("id"), "id" to prop("string", "The review item's id, from the ledger."))
         }
         Json.obj("name" to Json.str(tool.id), "description" to Json.str(description), "input_schema" to input)
     }

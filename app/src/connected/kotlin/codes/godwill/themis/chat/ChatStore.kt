@@ -1,6 +1,7 @@
 package codes.godwill.themis.chat
 
 import android.content.Context
+import codes.godwill.themis.core.chat.ChatAction
 import codes.godwill.themis.core.chat.ChatAnswer
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatExchange
@@ -124,7 +125,17 @@ class FileChatStore(private val file: File) : ChatStore {
         /** The most entries kept behind one figure, the newest; a longer list is cut on saving. */
         const val MAX_FIGURE_ENTRIES = 1_000
 
-        fun forDevice(context: Context) = FileChatStore(File(context.noBackupFilesDir, ChatStorage.CONVERSATIONS_FILE))
+        private val byPath = HashMap<String, FileChatStore>()
+
+        /**
+         * One store per file in the process, so the chat page and the daily coach's worker share
+         * its lock and neither save drops the other's conversation.
+         */
+        @Synchronized
+        fun forDevice(context: Context): FileChatStore {
+            val f = File(context.noBackupFilesDir, ChatStorage.CONVERSATIONS_FILE)
+            return byPath.getOrPut(f.absolutePath) { FileChatStore(f) }
+        }
 
         internal fun encode(c: ChatConversation): JsonValue = Json.obj(
             "id" to Json.str(c.id),
@@ -138,6 +149,7 @@ class FileChatStore(private val file: File) : ChatStore {
                     x.costMicroUsd?.let { f["cost"] = Json.str(it.toString()) }
                     f["tools"] = Json.num(x.toolCalls.toLong())
                     if (x.totalsOnly) f["totals"] = JsonValue.Bool(true)
+                    if (x.actions.isNotEmpty()) f["actions"] = JsonValue.Arr(x.actions.map(ChatAction::encode))
                     JsonValue.Obj(f)
                 },
             ),
@@ -164,6 +176,7 @@ class FileChatStore(private val file: File) : ChatStore {
                     costMicroUsd = s(x, "cost")?.toLongOrNull(),
                     toolCalls = (x["tools"] as? JsonValue.Num)?.text?.toIntOrNull() ?: 0,
                     totalsOnly = (x["totals"] as? JsonValue.Bool)?.value == true,
+                    actions = (x["actions"] as? JsonValue.Arr)?.items.orEmpty().mapNotNull(ChatAction::decode),
                 )
             }
             if (exchanges.isEmpty()) return null
@@ -187,6 +200,6 @@ class SharedChatPreferences(context: Context) : ChatPreferences {
         set(value) { prefs.edit().putBoolean(KEY_CONSENT, value).commit() }
 
     private companion object {
-        const val KEY_CONSENT = "consented.v1"
+        const val KEY_CONSENT = "consented.v2"
     }
 }

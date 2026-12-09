@@ -97,6 +97,8 @@ data class AppUi(
     val openTab: AppTab? = null,
     /** A morning summary's notification asked for the AI digest page, until the screen has shown it. */
     val openDigest: Boolean = false,
+    /** The daily coach's notification asked for Ask Themis, until the screen has shown it. */
+    val openChat: Boolean = false,
     /** Whether a prompt would be shown now, as last checked by the activity. */
     val notificationsAllowed: Boolean = false,
     val backup: BackupStatusUi = BackupStatusUi.Idle,
@@ -300,6 +302,7 @@ object AppStateBuilder {
             openTab = ui.openTab,
             choices = choices,
             openDigest = ui.openDigest,
+            openChat = ui.openChat,
             balances = BalancesUiMapper.map(Balances.overview(ledger, ui.month, nowMs, data.anchors), nowMs),
             settings = SettingsUi(
                 notificationsAllowed = ui.notificationsAllowed,

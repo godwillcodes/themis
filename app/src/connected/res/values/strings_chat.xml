@@ -33,12 +33,6 @@
     <string name="chat_answer_from">Themis</string>
     <string name="chat_receipts_heading">Behind these figures</string>
     <string name="chat_figure_cd">%1$s, %2$s. Shows the payments behind it.</string>
-    <string name="chat_untraced_chip">hidden</string>
-    <string name="chat_untraced_spoken">a figure Themis couldn’t check</string>
-    <plurals name="chat_untraced_note">
-        <item quantity="one">I hid %d figure I couldn’t match to your data.</item>
-        <item quantity="other">I hid %d figures I couldn’t match to your data.</item>
-    </plurals>
     <plurals name="chat_checks">
         <item quantity="one">%d check on your phone</item>
         <item quantity="other">%d checks on your phone</item>

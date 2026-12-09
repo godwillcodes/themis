@@ -11,11 +11,20 @@ enum class DigestModel(
     val displayName: String,
     val inputMicroUsdPerMillion: Long,
     val outputMicroUsdPerMillion: Long,
+    /**
+     * Reading a cached prompt prefix: a tenth of the input rate on Haiku 5.5, and $0.10 and $0.20
+     * per million on Sonnet 5.5 and Opus 5.5. Writing one costs 1.25 times the input rate (the
+     * five-minute cache). From Anthropic's prompt-caching pricing, checked December 2026.
+     */
+    val cacheReadMicroUsdPerMillion: Long,
 ) {
-    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 100_000, 500_000),
-    SONNET("claude-sonnet-5-5", "Claude Sonnet 5.5", 2_000_000, 10_000_000),
-    OPUS("claude-opus-5-5", "Claude Opus 5.5", 4_000_000, 20_000_000),
+    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 100_000, 500_000, 10_000),
+    SONNET("claude-sonnet-5-5", "Claude Sonnet 5.5", 2_000_000, 10_000_000, 100_000),
+    OPUS("claude-opus-5-5", "Claude Opus 5.5", 4_000_000, 20_000_000, 200_000),
     ;
+
+    /** Writing to the five-minute cache: 1.25 times the input rate, rounded up. */
+    val cacheWriteMicroUsdPerMillion: Long get() = (inputMicroUsdPerMillion * 5 + 3) / 4
 
     companion object {
         /** The owner asked for the cheapest. */
@@ -69,6 +78,11 @@ class CostEstimate(
         /** The cost of a call that used these tokens, from the reply's own usage figures. */
         fun actual(inputTokens: Long, outputTokens: Long, model: DigestModel): Long =
             microUsd(inputTokens, model.inputMicroUsdPerMillion) + microUsd(outputTokens, model.outputMicroUsdPerMillion)
+
+        /** As [actual], with the tokens written to and read from the prompt cache priced at their own rates. */
+        fun actual(inputTokens: Long, outputTokens: Long, cacheWriteTokens: Long, cacheReadTokens: Long, model: DigestModel): Long =
+            actual(inputTokens, outputTokens, model) + microUsd(cacheWriteTokens, model.cacheWriteMicroUsdPerMillion) +
+                microUsd(cacheReadTokens, model.cacheReadMicroUsdPerMillion)
 
         /** [tokens] at [perMillion] micro-dollars per million tokens, rounded up. */
         internal fun microUsd(tokens: Long, perMillion: Long): Long {

@@ -42,6 +42,7 @@ object IntentLinks {
         }
         AndroidPromptPoster.ACTION_INSIGHTS -> IncomingLink.Insights
         codes.godwill.themis.digest.DigestLinks.ACTION_SUMMARIES -> IncomingLink.Summaries
+        codes.godwill.themis.chat.ChatLinks.ACTION_COACH -> IncomingLink.Coach
         else -> null
     }
 }
@@ -58,6 +59,7 @@ object SavedLinks {
     private const val KIND_LABEL = "label"
     private const val KIND_INSIGHTS = "insights"
     private const val KIND_SUMMARIES = "summaries"
+    private const val KIND_COACH = "coach"
 
     fun save(link: IncomingLink?, out: Bundle) {
         when (link) {
@@ -69,6 +71,7 @@ object SavedLinks {
             }
             IncomingLink.Insights -> out.putString(KEY_KIND, KIND_INSIGHTS)
             IncomingLink.Summaries -> out.putString(KEY_KIND, KIND_SUMMARIES)
+            IncomingLink.Coach -> out.putString(KEY_KIND, KIND_COACH)
         }
     }
 
@@ -78,6 +81,7 @@ object SavedLinks {
         }
         KIND_INSIGHTS -> IncomingLink.Insights
         KIND_SUMMARIES -> IncomingLink.Summaries
+        KIND_COACH -> IncomingLink.Coach
         else -> null
     }
 }

@@ -1,0 +1,121 @@
+package codes.godwill.themis.data
+
+import androidx.room.withTransaction
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.Provider
+import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
+import codes.godwill.themis.core.categories.CategoryId
+import codes.godwill.themis.core.categories.CounterpartyId
+import codes.godwill.themis.core.categories.CounterpartyKind
+import codes.godwill.themis.core.categories.MoneyDirection
+import codes.godwill.themis.core.categories.PersonKey
+import codes.godwill.themis.core.categories.PersonMode
+import codes.godwill.themis.core.engine.LedgerEntry
+import codes.godwill.themis.data.db.BalanceAnchorRow
+import codes.godwill.themis.data.db.MerchantAnswerRow
+import codes.godwill.themis.data.db.MetaRow
+import codes.godwill.themis.data.db.PersonAnswerRow
+import codes.godwill.themis.data.db.ThemisDatabase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+/**
+ * The edits the AI chat makes, and what each one replaced so it can be undone. A thin layer over
+ * [LedgerRepository] and [CategoryStore], the repositories the screens use: every change is a new
+ * row in the same append-only tables (the one exception: undoing a balance the chat recorded takes
+ * that one row away). Nothing here deletes an entry, reads a message or touches a key.
+ */
+class ChatEdits(
+    private val db: ThemisDatabase,
+    private val repository: LedgerRepository,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val categories: CategoryStore get() = repository.categories
+
+    // ---- What is there now ----------------------------------------------------------------------
+
+    suspend fun entryNow(key: TransactionKey): LedgerEntry? = categories.currentLedger().entries.firstOrNull { it.key == key || key in it.aliases }
+
+    /** The category the owner (or the chat) set on this entry alone, or null when none. */
+    suspend fun entryOverride(entry: LedgerEntry): String? = categories.currentMemory().let { m ->
+        m.entries[entry.key] ?: entry.aliases.sortedBy { it.value }.firstNotNullOfOrNull { m.entries[it] }
+    }?.value
+
+    suspend fun merchantRule(counterparty: String): String? =
+        categories.currentMemory().merchants[CounterpartyId(counterparty)]?.value
+
+    /** A person's answer in one direction: its mode and category, or null when there is none. */
+    suspend fun personRule(person: String, direction: String): Pair<String, String?>? =
+        categories.currentMemory().people[PersonKey(CounterpartyId(person), MoneyDirection.valueOf(direction))]?.let { it.mode.name to it.category?.value }
+
+    suspend fun note(entry: LedgerEntry): String? = repository.edits().first().forEntry(entry).note
+
+    suspend fun transferMark(entry: LedgerEntry): Boolean? = repository.edits().first().forEntry(entry).markedAsTransfer
+
+    suspend fun dismissed(reviewId: String): Boolean = repository.edits().first().isDismissed(reviewId)
+
+    suspend fun alias(counterparty: String): String? = db.status().meta(ALIAS + counterparty)
+
+    /** Every display name, by counterparty id. */
+    fun aliases(): Flow<Map<String, String>> = db.status().aliases().map { rows -> rows.associate { it.name.removePrefix(ALIAS) to it.value } }
+
+    suspend fun currentAliases(): Map<String, String> = db.status().allAliases().associate { it.name.removePrefix(ALIAS) to it.value }
+
+    // ---- Changes ---------------------------------------------------------------------------------
+
+    /** Sets (or with null, clears) the category of these entries alone. Their "what was this for?" prompts go away. */
+    suspend fun setEntryCategories(keys: List<TransactionKey>, category: String?) {
+        db.withTransaction { keys.forEach { repository.setCategory(it, category) } }
+        if (category != null) repository.labelled(keys)
+    }
+
+    suspend fun setMerchantRule(counterparty: String, category: String?) =
+        db.memory().insert(MerchantAnswerRow(counterparty = counterparty, category = category, madeAtMs = clock()))
+
+    /** "Always this" for a person in one direction; [mode] null with [category] null removes the answer. */
+    suspend fun setPersonRule(person: String, direction: String, mode: String?, category: String?) =
+        db.memory().insert(
+            PersonAnswerRow(person = person, direction = direction, mode = mode ?: PersonMode.ALWAYS_THIS.name, category = category, madeAtMs = clock()),
+        )
+
+    suspend fun setNote(key: TransactionKey, note: String?) = repository.setNote(key, note)
+
+    /** One rebuild for every entry that gets the same mark. */
+    suspend fun setTransferMarks(marks: Map<TransactionKey, Boolean?>) {
+        marks.entries.groupBy({ it.value }, { it.key }).forEach { (mark, keys) -> repository.markTransfers(keys, mark) }
+    }
+
+    /** Records a balance and returns its row id, for the undo. */
+    suspend fun addBalance(account: Provider, amount: Money, atMs: Long): Long {
+        require(account in BALANCE_ACCOUNTS) { "That account carries no balance." }
+        return db.edits().insertAnchor(BalanceAnchorRow(account = account.name, amountMinor = amount.minorUnits, currency = amount.currency, atMs = atMs))
+    }
+
+    suspend fun removeBalance(rowId: Long) = db.edits().deleteAnchor(rowId)
+
+    suspend fun setAlias(counterparty: String, alias: String?) {
+        if (alias.isNullOrBlank()) db.status().deleteMeta(ALIAS + counterparty) else db.status().putMeta(MetaRow(ALIAS + counterparty, alias.trim()))
+    }
+
+    suspend fun setDismissed(reviewId: String, dismissed: Boolean) = repository.dismissReview(reviewId, dismissed)
+
+    suspend fun createCategory(name: String, parent: String?): CategoryStore.OwnResult =
+        repository.createOwnCategory(name, parent?.let { CategoryId(it) })
+
+    suspend fun deleteCategory(id: String): Boolean = repository.deleteOwnCategory(CategoryId(id), null)
+
+    /** True when [category] can be chosen now (built in, or the owner's own and not deleted). */
+    suspend fun choosable(category: String): Boolean = runCatching { categories.currentOwn().choosable(CategoryId(category)) }.getOrDefault(false)
+
+    /** The counterparty an answer for [entry] is kept under, as the picker would keep it; null when it names nobody. */
+    suspend fun counterpartyOf(entry: LedgerEntry): CounterpartyId? =
+        codes.godwill.themis.core.categories.categorise(entry, categories.currentMemory()).counterparty
+
+    fun isPerson(id: CounterpartyId) = id.kind == CounterpartyKind.PERSON
+
+    companion object {
+        const val ALIAS = "alias:"
+    }
+}

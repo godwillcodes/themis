@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ask Themis with every power (wave 3): what the chat can look up and change, its undo, the
+     daily coach. Connected build only. The Themis voice: fact first, warm, never corporate. -->
+<resources>
+    <!-- What the phone is doing for a tool the model called. -->
+    <string name="ai_step_search">Searching your history</string>
+    <string name="ai_step_entry">Opening the payment</string>
+    <string name="ai_step_payers">Working out who paid you</string>
+    <string name="ai_step_spending">Breaking down your spending</string>
+    <string name="ai_step_change">Making the change</string>
+
+    <!-- The changes the chat made, one line each, under its answer. -->
+    <string name="ai_actions_heading">What Themis changed</string>
+    <plurals name="ai_action_label">
+        <item quantity="one">Labelled %1$d payment as %2$s</item>
+        <item quantity="other">Labelled %1$d payments as %2$s</item>
+    </plurals>
+    <plurals name="ai_action_ride">
+        <item quantity="one">Marked %1$d ride</item>
+        <item quantity="other">Marked %1$d rides</item>
+    </plurals>
+    <plurals name="ai_action_rule">
+        <item quantity="one">%2$s from now on, and %1$d payment so far</item>
+        <item quantity="other">%2$s from now on, and %1$d payments so far</item>
+    </plurals>
+    <string name="ai_action_create">Made the category %1$s</string>
+    <string name="ai_action_note">Added a note</string>
+    <plurals name="ai_action_transfer">
+        <item quantity="one">Marked %1$d payment as a transfer</item>
+        <item quantity="other">Marked %1$d payments as transfers</item>
+    </plurals>
+    <plurals name="ai_action_not_transfer">
+        <item quantity="one">Marked %1$d payment as not a transfer</item>
+        <item quantity="other">Marked %1$d payments as not transfers</item>
+    </plurals>
+    <string name="ai_action_balance">Recorded your %1$s balance</string>
+    <string name="ai_action_rename">Now shown as %1$s</string>
+    <string name="ai_action_rename_clear">Back to the printed name</string>
+    <string name="ai_action_dismiss">Put a review item aside</string>
+    <string name="ai_action_undo">Undo</string>
+    <string name="ai_action_undo_spoken">Undo: %1$s</string>
+    <string name="ai_action_undone">Undone</string>
+    <string name="ai_action_working">Changing now</string>
+
+    <!-- Starters that show what the chat can do. -->
+    <string name="ai_starter_rides">Label all my %1$s rides</string>
+    <string name="ai_starter_payers">Who paid me this year?</string>
+    <string name="ai_starter_where_month">Where did my money go in %1$s?</string>
+
+    <!-- Consent, full detail: everything, plainly. -->
+    <string name="ai_consent_goes_question">Your question as you typed it, and the earlier ones in this chat.</string>
+    <string name="ai_consent_goes_full">Your whole history, every time: each payment with its date, account, amount, the name and phone or account number as printed, category, notes and labels, plus your balances, repeat payments and categories. It goes to Anthropic with your key.</string>
+    <string name="ai_consent_changes">Claude can change things for you when you ask: labels, notes, transfers, rules, balances and display names. Each change shows under the answer with Undo. It can’t delete payments, see your key, send anything elsewhere or touch the lock.</string>
+    <string name="ai_consent_stays_full">Your messages’ text and your key. The key goes only to Anthropic, to sign in.</string>
+    <string name="ai_consent_question_totals">Your question and the recent ones in this chat. Paste in a message? Its phone numbers, account endings, codes, links and long numbers come out first.</string>
+
+    <!-- The daily coach. -->
+    <string name="ai_coach_channel">Daily coach</string>
+    <string name="ai_coach_channel_description">Your evening review and morning brief from Ask Themis</string>
+    <string name="ai_coach_ready_evening">Your evening review is ready</string>
+    <string name="ai_coach_ready_morning">Your morning brief is ready</string>
+    <string name="ai_coach_target">Aim for %1$s a day</string>
+    <string name="ai_coach_title">Daily coach</string>
+    <string name="ai_coach_intro">Each evening and morning, Claude reads your whole history and the day’s numbers, then tells you what happened, what it means and what to try next. The numbers are worked out on your phone.</string>
+    <string name="ai_coach_evening_title">Evening review</string>
+    <string name="ai_coach_evening_body">At %1$s: how today went, and a target for tomorrow</string>
+    <string name="ai_coach_morning_title">Morning brief</string>
+    <string name="ai_coach_morning_body">At %1$s: how yesterday went, and a target for today</string>
+    <string name="ai_coach_change_time">Change time</string>
+    <string name="ai_coach_change_time_spoken">Change the time of the %1$s</string>
+    <string name="ai_coach_budget_title">Monthly budget</string>
+    <string name="ai_coach_budget_none">Not set: your daily target comes from a typical month</string>
+    <string name="ai_coach_budget_set">%1$s a month</string>
+    <string name="ai_coach_budget_edit">Set budget</string>
+    <string name="ai_coach_budget_hint">Amount in shillings</string>
+    <string name="ai_coach_budget_clear">Clear</string>
+    <string name="ai_coach_budget_save">Save</string>
+    <string name="ai_coach_budget_cancel">Cancel</string>
+    <string name="ai_coach_needs_consent">The coach starts once you’ve agreed to what Ask Themis sends: ask it a first question.</string>
+    <string name="ai_coach_needs_full">The coach needs Full detail. With Totals only, nothing is sent.</string>
+    <string name="ai_coach_cost">Each reading sends your whole history with your key: about %1$s with %2$s.</string>
+    <string name="ai_consent_coach">The daily coach sends the same each evening and morning to write your review. Turn it off in AI settings.</string>
+</resources>

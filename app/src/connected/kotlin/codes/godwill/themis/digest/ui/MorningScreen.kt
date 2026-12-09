@@ -102,6 +102,8 @@ internal fun MorningPage(state: DigestUiState, controller: DigestController, onB
             DigestSectionTitle(stringResource(R.string.scope_section))
             Spacer(Modifier.height(Spacing.x1))
             ScopeChoice(state.scope, controller::setScope)
+            Spacer(Modifier.height(Spacing.x3))
+            CoachSection(state.scope, state.model, state.keySaved)
             Spacer(Modifier.height(Spacing.x4))
         }
     }

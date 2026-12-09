@@ -1,0 +1,277 @@
+package codes.godwill.themis.core.chat
+
+import codes.godwill.themis.core.Money
+import codes.godwill.themis.core.Provider
+import codes.godwill.themis.core.TransactionKey
+import codes.godwill.themis.core.categories.CategoryTree
+import codes.godwill.themis.core.digest.Json
+import codes.godwill.themis.core.digest.JsonValue
+import codes.godwill.themis.core.engine.LedgerEntry
+import java.security.MessageDigest
+
+/*
+ * The chat's powers in full detail: what the model may change in the app, how each change is
+ * recorded so the owner can see it and undo it, and the extra context (categories, rules, review
+ * items, display names) that full detail sends. Pure: the app applies the changes through its
+ * repositories ([ChatWriter]); nothing here touches storage.
+ */
+
+/** A category the owner can choose: a built-in one or their own. */
+data class CategoryChoice(val id: String, val name: String, val group: String, val own: Boolean = false) {
+    override fun toString(): String = "CategoryChoice($id)"
+}
+
+/** One of the owner's standing answers: every payment with [counterparty] (in [direction], for a person) gets [category]. */
+data class ChatRule(val counterparty: String, val name: String?, val direction: String?, val category: String) {
+    override fun toString(): String = "ChatRule(hidden)"
+}
+
+/** Something the app asks the owner to look at. [id] is what dismiss_review_item takes. */
+data class ChatReviewItem(val id: String, val reason: String, val entries: List<TransactionKey>, val dismissed: Boolean) {
+    override fun toString(): String = "ChatReviewItem($reason)"
+}
+
+/**
+ * Who paid for an income entry. The engine's payer names (IncomeSources, once integrated) plug in
+ * here; until then it is the name the message printed.
+ */
+fun interface PayerSource {
+    fun payerOf(entry: LedgerEntry): String?
+
+    companion object {
+        val ByCounterparty = PayerSource { it.counterpartyName?.trim()?.takeIf { n -> n.isNotEmpty() } }
+    }
+}
+
+/** What full detail sends besides the ledger itself. Read fresh with each question. */
+class ChatExtras(
+    val categories: List<CategoryChoice> = BUILT_IN,
+    val rules: List<ChatRule> = emptyList(),
+    val review: List<ChatReviewItem> = emptyList(),
+    /** Display names the owner (or the chat) gave, by counterparty id. The stored data is untouched. */
+    val aliases: Map<String, String> = emptyMap(),
+    val payers: PayerSource = PayerSource.ByCounterparty,
+) {
+    override fun toString(): String = "ChatExtras(hidden)"
+
+    companion object {
+        val BUILT_IN: List<CategoryChoice> = (CategoryTree.choices + CategoryTree.headingChoices).map { CategoryChoice(it.id.value, it.name, it.groupName) }
+    }
+}
+
+/**
+ * Short, stable ids for ledger entries ("t3k9x2a"), so the model can name one: a hash of the
+ * entry's key (itself a keyed digest or a provider ID, never shown), lengthened where two would
+ * collide. The same entry gets the same id in every question while the set of entries is the same.
+ */
+class EntryIds(entries: List<LedgerEntry>) {
+    private val toId = HashMap<TransactionKey, String>()
+    private val toKey = HashMap<String, TransactionKey>()
+
+    init {
+        val digests = entries.map { it.key }.distinct().sortedBy { it.value }.associateWith { base36(sha(it.value)) }
+        var len = MIN_LEN
+        while (true) {
+            val ids = digests.mapValues { (_, d) -> "t" + d.take(len) }
+            if (ids.values.toSet().size == ids.size || len >= MAX_LEN) {
+                ids.forEach { (k, id) -> toId[k] = id; toKey.putIfAbsent(id, k) }
+                break
+            }
+            len++
+        }
+        // Earlier keys an entry was known by find it too.
+        for (e in entries) for (a in e.aliases) toId.putIfAbsent(a, toId.getValue(e.key))
+    }
+
+    fun idOf(key: TransactionKey): String? = toId[key]
+
+    fun keyOf(id: String): TransactionKey? = toKey[id.trim().lowercase()]
+
+    override fun toString(): String = "EntryIds(${toKey.size})"
+
+    companion object {
+        const val MIN_LEN = 6
+        const val MAX_LEN = 14
+        val PATTERN = Regex("""t[0-9a-z]{$MIN_LEN,$MAX_LEN}""")
+
+        private fun sha(s: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+
+        private fun base36(bytes: ByteArray): String = java.math.BigInteger(1, bytes).toString(36).padStart(50, '0')
+    }
+}
+
+// ---- Changes ------------------------------------------------------------------------------------
+
+/** A change the model asked for, checked: every entry exists, every category is choosable. */
+sealed interface WriteRequest {
+    /** How many things it changes, for the cap on one question. */
+    val size: Int
+
+    data class SetCategory(val entries: List<TransactionKey>, val category: String, val ride: Boolean = false) : WriteRequest {
+        override val size get() = entries.size
+    }
+
+    /** A standing rule: every payment with [counterparty] gets [category]; [includeFuture] false labels only the ones there now. */
+    data class SetCategoryForAll(
+        val counterparty: String,
+        val direction: String?,
+        val entries: List<TransactionKey>,
+        val category: String,
+        val includeFuture: Boolean,
+    ) : WriteRequest {
+        override val size get() = entries.size + (if (includeFuture) 1 else 0)
+    }
+
+    data class CreateCategory(val name: String, val parent: String?) : WriteRequest {
+        override val size get() = 1
+    }
+
+    data class AddNote(val entry: TransactionKey, val note: String) : WriteRequest {
+        override val size get() = 1
+    }
+
+    /** [isTransfer] true: a move between the owner's own accounts; false: not one, whatever the engine thought. */
+    data class MarkTransfer(val entries: List<TransactionKey>, val isTransfer: Boolean) : WriteRequest {
+        override val size get() = entries.size
+    }
+
+    data class SetBalance(val account: Provider, val amount: Money, val atMs: Long) : WriteRequest {
+        override val size get() = 1
+    }
+
+    data class RenameCounterparty(val counterparty: String, val alias: String?) : WriteRequest {
+        override val size get() = 1
+    }
+
+    data class DismissReview(val reviewId: String) : WriteRequest {
+        override val size get() = 1
+    }
+}
+
+/**
+ * How to put one change back. The app records the state before the change; undoing writes it
+ * back through the same repositories (every edit is a new row, so nothing is erased).
+ */
+sealed interface UndoStep {
+    data class EntryCategory(val key: TransactionKey, val previous: String?) : UndoStep
+    data class MerchantRule(val counterparty: String, val previous: String?) : UndoStep
+    data class PersonRule(val person: String, val direction: String, val previousMode: String?, val previousCategory: String?) : UndoStep
+    data class Note(val key: TransactionKey, val previous: String?) : UndoStep
+    data class TransferMark(val key: TransactionKey, val previous: Boolean?) : UndoStep
+    data class BalanceAnchor(val rowId: Long) : UndoStep
+    data class Alias(val counterparty: String, val previous: String?) : UndoStep
+    data class Review(val reviewId: String, val previouslyDismissed: Boolean) : UndoStep
+    data class OwnCategory(val id: String) : UndoStep
+}
+
+/** What one change was, in words the chat shows ("Labelled 12 payments as Ride-hailing"). */
+enum class ActionKind { LABEL, RULE, CREATE_CATEGORY, NOTE, TRANSFER, NOT_TRANSFER, RIDE, BALANCE, RENAME, DISMISS }
+
+/**
+ * One change the chat made, as the owner sees it and can undo it. [count] is how many entries it
+ * touched; [subject] is the category, name or account it was about (shown, never sent).
+ */
+class ChatAction(
+    val id: String,
+    val kind: ActionKind,
+    val count: Int,
+    val subject: String?,
+    val atMs: Long,
+    val entries: List<TransactionKey>,
+    val undo: List<UndoStep>,
+    val undone: Boolean = false,
+) {
+    fun undone() = ChatAction(id, kind, count, subject, atMs, entries, undo, undone = true)
+
+    override fun toString(): String = "ChatAction($kind, count=$count, undone=$undone)"
+
+    companion object {
+        fun encode(a: ChatAction): JsonValue = Json.obj(
+            "id" to Json.str(a.id),
+            "kind" to Json.str(a.kind.name),
+            "count" to Json.num(a.count.toLong()),
+            "subject" to (a.subject?.let { Json.str(it) } ?: JsonValue.Null),
+            "at" to Json.str(a.atMs.toString()),
+            "entries" to JsonValue.Arr(a.entries.map { Json.str(it.value) }),
+            "undo" to JsonValue.Arr(a.undo.map(::encodeStep)),
+            "undone" to JsonValue.Bool(a.undone),
+        )
+
+        /** Null when it cannot be read whole: an action that cannot be undone exactly is not offered for undo. */
+        fun decode(v: JsonValue?): ChatAction? = try {
+            val o = (v as JsonValue.Obj).fields
+            fun s(k: String) = (o[k] as? JsonValue.Str)?.value
+            ChatAction(
+                id = s("id")!!,
+                kind = ActionKind.valueOf(s("kind")!!),
+                count = (o["count"] as JsonValue.Num).text.toInt(),
+                subject = s("subject"),
+                atMs = s("at")!!.toLong(),
+                entries = (o["entries"] as JsonValue.Arr).items.map { TransactionKey.restore((it as JsonValue.Str).value) },
+                undo = (o["undo"] as JsonValue.Arr).items.map(::decodeStep),
+                undone = (o["undone"] as? JsonValue.Bool)?.value == true,
+            )
+        } catch (_: RuntimeException) {
+            null
+        }
+
+        private fun opt(s: String?): JsonValue = s?.let { Json.str(it) } ?: JsonValue.Null
+
+        private fun encodeStep(u: UndoStep): JsonValue = when (u) {
+            is UndoStep.EntryCategory -> Json.obj("t" to Json.str("entry_category"), "key" to Json.str(u.key.value), "prev" to opt(u.previous))
+            is UndoStep.MerchantRule -> Json.obj("t" to Json.str("merchant_rule"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous))
+            is UndoStep.PersonRule -> Json.obj(
+                "t" to Json.str("person_rule"), "cp" to Json.str(u.person), "dir" to Json.str(u.direction),
+                "mode" to opt(u.previousMode), "prev" to opt(u.previousCategory),
+            )
+            is UndoStep.Note -> Json.obj("t" to Json.str("note"), "key" to Json.str(u.key.value), "prev" to opt(u.previous))
+            is UndoStep.TransferMark -> Json.obj("t" to Json.str("transfer"), "key" to Json.str(u.key.value), "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null))
+            is UndoStep.BalanceAnchor -> Json.obj("t" to Json.str("anchor"), "row" to Json.str(u.rowId.toString()))
+            is UndoStep.Alias -> Json.obj("t" to Json.str("alias"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous))
+            is UndoStep.Review -> Json.obj("t" to Json.str("review"), "id" to Json.str(u.reviewId), "prev" to JsonValue.Bool(u.previouslyDismissed))
+            is UndoStep.OwnCategory -> Json.obj("t" to Json.str("own_category"), "id" to Json.str(u.id))
+        }
+
+        private fun decodeStep(v: JsonValue): UndoStep {
+            val o = (v as JsonValue.Obj).fields
+            fun s(k: String) = (o[k] as? JsonValue.Str)?.value
+            fun key() = TransactionKey.restore(s("key")!!)
+            return when (s("t")) {
+                "entry_category" -> UndoStep.EntryCategory(key(), s("prev"))
+                "merchant_rule" -> UndoStep.MerchantRule(s("cp")!!, s("prev"))
+                "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"))
+                "note" -> UndoStep.Note(key(), s("prev"))
+                "transfer" -> UndoStep.TransferMark(key(), (o["prev"] as? JsonValue.Bool)?.value)
+                "anchor" -> UndoStep.BalanceAnchor(s("row")!!.toLong())
+                "alias" -> UndoStep.Alias(s("cp")!!, s("prev"))
+                "review" -> UndoStep.Review(s("id")!!, (o["prev"] as JsonValue.Bool).value)
+                "own_category" -> UndoStep.OwnCategory(s("id")!!)
+                else -> throw IllegalArgumentException("unknown step")
+            }
+        }
+    }
+}
+
+/** What applying a change came to. */
+sealed interface WriteOutcome {
+    class Applied(val action: ChatAction) : WriteOutcome {
+        override fun toString(): String = "Applied($action)"
+    }
+
+    /** Not applied; [reason] goes back to the model as the tool's error. */
+    class Refused(val reason: String) : WriteOutcome {
+        override fun toString(): String = "Refused"
+    }
+}
+
+/**
+ * Applies the chat's changes through the app's repositories, the same ones the screens use, so
+ * every change shows everywhere at once. There is no way here to delete an entry, touch the API
+ * key, send data off the phone or change the lock: those are not changes the chat can ask for.
+ */
+interface ChatWriter {
+    suspend fun apply(request: WriteRequest, actionId: String): WriteOutcome
+
+    /** Puts [action] back. False when it could not be undone (nothing changed then). */
+    suspend fun undo(action: ChatAction): Boolean
+}

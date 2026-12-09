@@ -21,6 +21,16 @@ object ChatStorage {
 
     /** The suffix of the temporary file the conversations are written through. */
     const val TEMP_SUFFIX = ".tmp"
+
+    /** The daily coach's WorkManager runs and notification channel (connected build; the offline build cancels and deletes them). */
+    const val COACH_EVENING_WORK = "themis.coach-evening"
+    const val COACH_MORNING_WORK = "themis.coach-morning"
+    const val COACH_CHANNEL = "daily_coach"
+}
+
+/** The intent action of the daily coach's notification (connected build): opens Ask Themis on the newest reading. */
+object ChatLinks {
+    const val ACTION_COACH = "codes.godwill.themis.action.COACH"
 }
 
 /** The chat as the rest of the app sees it: one page. */
