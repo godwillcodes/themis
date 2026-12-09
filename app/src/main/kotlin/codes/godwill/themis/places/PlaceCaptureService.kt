@@ -221,7 +221,8 @@ class PlaceCaptureService : Service() {
 
     companion object {
         const val CHANNEL = "places"
-        const val NOTIFICATION_ID = 7_301
+        /** Reserved near the top of the id range, like the app's other fixed notifications: prompt ids count up from 1. */
+        const val NOTIFICATION_ID = Int.MAX_VALUE - 5
 
         fun ensureChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
