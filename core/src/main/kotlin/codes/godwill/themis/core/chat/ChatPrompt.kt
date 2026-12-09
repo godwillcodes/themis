@@ -23,6 +23,8 @@ object ChatPrompt {
             "- Every figure in a tool result comes as {\"ref\": \"f12\", \"value\": \"KSh 1,250\"}. Read the value to understand it, " +
             "but in your answer write only its reference in curly braces, like {f12}, where the figure belongs. The app puts the exact " +
             "figure there and links it to the payments behind it. This holds for amounts, counts, shares, dates, times and spans.\n" +
+            "- Cite every exact amount with its reference, like {f12}, and never add up, subtract, average or estimate figures yourself: " +
+            "if you need a total, call a tool for it.\n" +
             "- Never write a digit, a number in words (\"three thousand\"), a currency sign or a date of your own. Put a space or a " +
             "punctuation mark on each side of a reference. Write no currency word before a reference: the figure carries its own.\n" +
             "- A change holds only its size; the result's direction says up or down. Say rose for up and fell for down.\n" +
@@ -51,6 +53,9 @@ object ChatPrompt {
             "comes as {\"ref\": \"f12\", \"value\": \"KSh 1,250\"}; write {f12} where it belongs and the app shows its exact figure, " +
             "linked to the payments behind it. For one entry's amount write {t3k9x2a} with its id, and {t3k9x2a.when} for its date " +
             "and time. Write no currency word before a reference: the figure carries its own.\n" +
+            "- Cite every exact amount with its reference ({f12} for a tool's figure, {t3k9x2a} for one entry), never in your own digits, " +
+            "and never add up, subtract, average or estimate figures yourself, not even amounts you read in the ledger: if you need a total, " +
+            "call a tool for it.\n" +
             "- Money out is spending plus card holds not yet settled, before refunds. Transfers between their own accounts are never " +
             "spending or income.\n" +
             "Changing things:\n" +
@@ -213,7 +218,13 @@ object ChatPrompt {
                 "entry" to prop("string", "The entry id."),
                 "note" to prop("string", "The note, at most 280 characters."),
             )
-            ChatTool.MARK_TRANSFER -> "Marks entries as moves between the owner's own accounts, so they count as neither spending nor income." to
+            ChatTool.MARK_TRANSFER -> (
+                "Marks entries as moves between the owner's own accounts, so they count as neither spending nor income. One money-out and " +
+                    "one money-in entry are confirmed as one move only when they can be the same money: on two different accounts, at most " +
+                    (codes.godwill.themis.core.engine.EngineSettings().lateMatchWindowMs / 3_600_000) + " hours apart, and the money out equal " +
+                    "to the money in or larger by at most a bank charge of KSh " + (codes.godwill.themis.core.engine.EngineSettings().transferFeeLimitMinor / 100) +
+                    "; any other pair is refused."
+                ) to
                 schema(listOf("entries"), ENTRIES)
             ChatTool.MARK_NOT_TRANSFER -> "Marks entries as not transfers between the owner's own accounts, so they count as the spending or income they are." to
                 schema(listOf("entries"), ENTRIES)

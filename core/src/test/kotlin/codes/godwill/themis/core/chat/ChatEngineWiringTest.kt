@@ -97,7 +97,22 @@ class ChatEngineWiringTest {
         val block = ChatTools(d, DigestScope.FULL_DETAIL, FigureBook()).ledgerBlock()
         assertTrue(block.contains("|place (latitude,longitude"))
         val line = block.lines().single { it.contains("-1.29210,36.82190") }
-        assertTrue(line.endsWith("|-1.29210,36.82190 within 8 m"), line)
+        assertTrue(line.endsWith("|-1.29210,36.82190 within 8 m; when the text arrived"), line)
         assertTrue(line.contains("2026-12-03"), line)
+    }
+
+    @Test
+    fun `each place says how it was taken, never that every one is from when the text arrived`() {
+        val sms = Fx.ms(2026, 12, 3, 13)
+        fun block(source: codes.godwill.themis.core.places.PlaceSource, fixAt: Long): String {
+            val place = codes.godwill.themis.core.places.PaymentPlace(-1.2921, 36.8219, 7.4f, "gps", fixAt, sms, source)
+            val d = ChatData(DigestDetail(ledger, categoryOf = { null }), asOf, extras = ChatExtras(places = mapOf(Fx.key("s3") to place)))
+            return ChatTools(d, DigestScope.FULL_DETAIL, FigureBook()).ledgerBlock()
+        }
+        val opened = block(codes.godwill.themis.core.places.PlaceSource.APP_OPEN, sms + 2 * 60_000)
+        assertFalse(opened.contains("where the phone was when the payment's text arrived"), "the header says every place is from when the text arrived")
+        assertTrue(opened.lines().single { it.contains("-1.29210,36.82190") }.endsWith("; taken when Themis was opened, 2 min after the text arrived"))
+        val recent = block(codes.godwill.themis.core.places.PlaceSource.RECENT, sms - 90_000)
+        assertTrue(recent.lines().single { it.contains("-1.29210,36.82190") }.endsWith("; the phone's last fix, 1 min before the text arrived"))
     }
 }

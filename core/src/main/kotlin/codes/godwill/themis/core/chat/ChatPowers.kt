@@ -175,7 +175,18 @@ sealed interface UndoStep {
     data class MerchantRule(val counterparty: String, val previous: String?, val applied: String?) : UndoStep {
         override fun toString(): String = "UndoStep.MerchantRule(hidden)"
     }
-    data class PersonRule(val person: String, val direction: String, val previousMode: String?, val previousCategory: String?, val applied: String?) : UndoStep {
+    /**
+     * [applied] is the category the change set; [appliedMode], when known, the mode it set too (mark_ride
+     * sets "ask each time" with no category), so Undo can tell the chat's answer from the owner's.
+     */
+    data class PersonRule(
+        val person: String,
+        val direction: String,
+        val previousMode: String?,
+        val previousCategory: String?,
+        val applied: String?,
+        val appliedMode: String? = null,
+    ) : UndoStep {
         override fun toString(): String = "UndoStep.PersonRule(hidden)"
     }
     data class Note(val key: TransactionKey, val previous: String?, val applied: String?) : UndoStep {
@@ -184,8 +195,12 @@ sealed interface UndoStep {
     data class TransferMark(val key: TransactionKey, val previous: Boolean?, val applied: Boolean?) : UndoStep {
         override fun toString(): String = "UndoStep.TransferMark(hidden)"
     }
-    /** The chat confirmed [out] and [into] as one transfer (the engine's own pairing path); undo takes the answer back. */
-    data class TransferLink(val out: TransactionKey, val into: TransactionKey) : UndoStep {
+    /**
+     * The chat confirmed [out] and [into] as one transfer (the engine's own pairing path). [previous]
+     * is the owner's answer on the pair before (true confirmed, false not a transfer, null none):
+     * undo puts it back, while the chat's confirmation is still the latest answer.
+     */
+    data class TransferLink(val out: TransactionKey, val into: TransactionKey, val previous: Boolean? = null, val applied: Boolean = true) : UndoStep {
         override fun toString(): String = "UndoStep.TransferLink(hidden)"
     }
     data class BalanceAnchor(val rowId: Long) : UndoStep {
@@ -201,6 +216,25 @@ sealed interface UndoStep {
         override fun toString(): String = "UndoStep.OwnCategory(hidden)"
     }
 }
+
+/**
+ * What one step changed, as keys two steps share when they changed the same thing: an entry's
+ * category, a rule, a note, an entry's transfer standing, a display name, a review item, a
+ * category the chat made, a balance. Used so an older change is not undone over a newer one.
+ */
+val UndoStep.targets: Set<String>
+    get() = when (this) {
+        is UndoStep.EntryCategory -> setOf("category:" + key.value)
+        is UndoStep.MerchantRule -> setOf("merchant:$counterparty")
+        is UndoStep.PersonRule -> setOf("person:$person:$direction")
+        is UndoStep.Note -> setOf("note:" + key.value)
+        is UndoStep.TransferMark -> setOf("transfer:" + key.value)
+        is UndoStep.TransferLink -> setOf("transfer:" + out.value, "transfer:" + into.value)
+        is UndoStep.BalanceAnchor -> setOf("anchor:$rowId")
+        is UndoStep.Alias -> setOf("alias:$counterparty")
+        is UndoStep.Review -> setOf("review:$reviewId")
+        is UndoStep.OwnCategory -> setOf("own:$id")
+    }
 
 /** What one change was, in words the chat shows ("Labelled 12 payments as Ride-hailing"). */
 enum class ActionKind { LABEL, RULE, CREATE_CATEGORY, NOTE, TRANSFER, NOT_TRANSFER, RIDE, BALANCE, RENAME, DISMISS }
@@ -220,6 +254,9 @@ class ChatAction(
     val undone: Boolean = false,
 ) {
     fun undone() = ChatAction(id, kind, count, subject, atMs, entries, undo, undone = true)
+
+    /** Everything this change touched ([UndoStep.targets]). */
+    val targets: Set<String> get() = undo.flatMapTo(HashSet()) { it.targets }
 
     override fun toString(): String = "ChatAction($kind, count=$count, undone=$undone)"
 
@@ -260,11 +297,14 @@ class ChatAction(
             is UndoStep.MerchantRule -> Json.obj("t" to Json.str("merchant_rule"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.PersonRule -> Json.obj(
                 "t" to Json.str("person_rule"), "cp" to Json.str(u.person), "dir" to Json.str(u.direction),
-                "mode" to opt(u.previousMode), "prev" to opt(u.previousCategory), "set" to opt(u.applied),
+                "mode" to opt(u.previousMode), "prev" to opt(u.previousCategory), "set" to opt(u.applied), "set_mode" to opt(u.appliedMode),
             )
             is UndoStep.Note -> Json.obj("t" to Json.str("note"), "key" to Json.str(u.key.value), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.TransferMark -> Json.obj("t" to Json.str("transfer"), "key" to Json.str(u.key.value), "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null), "set" to (u.applied?.let { JsonValue.Bool(it) } ?: JsonValue.Null))
-            is UndoStep.TransferLink -> Json.obj("t" to Json.str("transfer_link"), "out" to Json.str(u.out.value), "into" to Json.str(u.into.value))
+            is UndoStep.TransferLink -> Json.obj(
+                "t" to Json.str("transfer_link"), "out" to Json.str(u.out.value), "into" to Json.str(u.into.value),
+                "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null), "set" to JsonValue.Bool(u.applied),
+            )
             is UndoStep.BalanceAnchor -> Json.obj("t" to Json.str("anchor"), "row" to Json.str(u.rowId.toString()))
             is UndoStep.Alias -> Json.obj("t" to Json.str("alias"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.Review -> Json.obj("t" to Json.str("review"), "id" to Json.str(u.reviewId), "prev" to JsonValue.Bool(u.previouslyDismissed))
@@ -278,10 +318,10 @@ class ChatAction(
             return when (s("t")) {
                 "entry_category" -> UndoStep.EntryCategory(key(), s("prev"), s("set"))
                 "merchant_rule" -> UndoStep.MerchantRule(s("cp")!!, s("prev"), s("set"))
-                "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"), s("set"))
+                "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"), s("set"), s("set_mode"))
                 "note" -> UndoStep.Note(key(), s("prev"), s("set"))
                 "transfer" -> UndoStep.TransferMark(key(), (o["prev"] as? JsonValue.Bool)?.value, (o["set"] as? JsonValue.Bool)?.value)
-                "transfer_link" -> UndoStep.TransferLink(TransactionKey.restore(s("out")!!), TransactionKey.restore(s("into")!!))
+                "transfer_link" -> UndoStep.TransferLink(TransactionKey.restore(s("out")!!), TransactionKey.restore(s("into")!!), (o["prev"] as? JsonValue.Bool)?.value, (o["set"] as? JsonValue.Bool)?.value ?: true)
                 "anchor" -> UndoStep.BalanceAnchor(s("row")!!.toLong())
                 "alias" -> UndoStep.Alias(s("cp")!!, s("prev"), s("set"))
                 "review" -> UndoStep.Review(s("id")!!, (o["prev"] as JsonValue.Bool).value)
@@ -298,8 +338,12 @@ sealed interface WriteOutcome {
         override fun toString(): String = "Applied($action)"
     }
 
-    /** Not applied; [reason] goes back to the model as the tool's error. */
-    class Refused(val reason: String) : WriteOutcome {
+    /**
+     * Not applied; [reason] goes back to the model as the tool's error. [noTransfer]: entries the
+     * question may no longer mark as transfers (a pair refused as one move), so the refusal cannot
+     * be undone one entry at a time.
+     */
+    class Refused(val reason: String, val noTransfer: List<TransactionKey> = emptyList()) : WriteOutcome {
         override fun toString(): String = "Refused"
     }
 }
@@ -314,4 +358,29 @@ interface ChatWriter {
 
     /** Puts [action] back. False when it could not be undone (nothing changed then). */
     suspend fun undo(action: ChatAction): Boolean
+}
+
+/** The order changes are undone in. */
+object ChatUndoOrder {
+    /**
+     * A change made after [action] (in [conversationId]), not undone, that touched something [action]
+     * touched; null when there is none. Undoing [action] first would put back a value the newer
+     * change replaced and leave the owner with neither. In one conversation later means later in
+     * it; across conversations, a later time.
+     */
+    fun newerOverlap(conversations: List<ChatConversation>, conversationId: String, action: ChatAction): ChatAction? {
+        val mine = action.targets
+        if (mine.isEmpty()) return null
+        for (c in conversations) {
+            val list = c.exchanges.flatMap { it.actions }
+            val later = if (c.id == conversationId) {
+                val at = list.indexOfFirst { it.id == action.id }
+                if (at < 0) list.filter { it.atMs > action.atMs } else list.drop(at + 1)
+            } else {
+                list.filter { it.atMs > action.atMs }
+            }
+            later.firstOrNull { !it.undone && it.id != action.id && it.targets.any { t -> t in mine } }?.let { return it }
+        }
+        return null
+    }
 }

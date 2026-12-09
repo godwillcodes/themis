@@ -129,6 +129,36 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
     /** Short ids for the entries, as the ledger block and every result name them. */
     val ids: EntryIds = EntryIds(entries)
 
+    /**
+     * What this question has changed so far, so its later calls see it: categories the chat made
+     * (usable at once) and review items it dismissed (not dismissed twice). The ledger block stays
+     * as it was sent; this only steers the checks in [plan].
+     */
+    private val madeCategories = ArrayList<CategoryChoice>()
+    private val dismissedNow = HashSet<String>()
+    private val noTransfer = HashSet<TransactionKey>()
+
+    /** Entries refused as one move in this question: no later call in it marks them as transfers. */
+    fun refusedTransfers(keys: Collection<TransactionKey>) {
+        noTransfer += keys
+    }
+
+    /** The categories the model may choose now: the owner's, and any this question made. */
+    private val choices: List<CategoryChoice> get() = data.extras.categories + madeCategories
+
+    /** Records a change the app applied, for the question's later checks. */
+    fun record(request: WriteRequest, action: ChatAction) {
+        when (request) {
+            is WriteRequest.CreateCategory -> action.undo.filterIsInstance<UndoStep.OwnCategory>().firstOrNull()?.let { made ->
+                val name = action.subject?.takeIf { it.isNotBlank() } ?: request.name.trim()
+                val group = request.parent?.let { p -> CategoryTree.groups.firstOrNull { it.id.value == p }?.name } ?: name
+                madeCategories += CategoryChoice(made.id, name, group, own = true)
+            }
+            is WriteRequest.DismissReview -> dismissedNow += request.reviewId
+            else -> Unit
+        }
+    }
+
     /** Runs tool [name] with [input]. Never throws for anything the model sends; a bad input is an error result. */
     fun run(name: String, input: JsonValue?): ToolOutcome {
         val tool = ChatTool.byId(name)
@@ -866,7 +896,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                             CategoryTree.groups.firstOrNull { it.id.value.equals(p, true) || it.name.equals(p, true) }?.id?.value
                                 ?: throw BadInput("parent must be one of the built-in groups: " + CategoryTree.groups.joinToString(", ") { it.name } + ".")
                         }
-                        if (data.extras.categories.any { it.name.equals(n.trim(), true) }) throw BadInput("A category called that already exists; use it.")
+                        if (choices.any { it.name.equals(n.trim(), true) }) throw BadInput("A category called that already exists; use it.")
                         WriteRequest.CreateCategory(n, parent)
                     }
                     ChatTool.ADD_NOTE -> {
@@ -875,7 +905,13 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                         if (note.length > DigestText.NOTE_CHARS) throw BadInput("A note may be at most ${DigestText.NOTE_CHARS} characters.")
                         WriteRequest.AddNote(e.key, note)
                     }
-                    ChatTool.MARK_TRANSFER -> WriteRequest.MarkTransfer(entriesArg(args, "entries").map { it.key }, true)
+                    ChatTool.MARK_TRANSFER -> {
+                        val keys = entriesArg(args, "entries").map { it.key }
+                        if (keys.any { it in noTransfer }) {
+                            throw BadInput("Those entries were refused as one move earlier in this question; they cannot be marked as transfers now. Tell the owner why.")
+                        }
+                        WriteRequest.MarkTransfer(keys, true)
+                    }
                     ChatTool.MARK_NOT_TRANSFER -> WriteRequest.MarkTransfer(entriesArg(args, "entries").map { it.key }, false)
                     ChatTool.SET_BALANCE -> {
                         val account = str(args, "account")?.let(::accountOf) ?: throw BadInput("account is needed.")
@@ -905,7 +941,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
                     ChatTool.DISMISS_REVIEW -> {
                         val id = str(args, "id") ?: throw BadInput("id is needed: a review item id from the ledger.")
                         val item = data.extras.review.firstOrNull { it.id == id } ?: throw BadInput("No review item has that id.")
-                        if (item.dismissed) throw BadInput("That review item is already dismissed.")
+                        if (item.dismissed || item.id in dismissedNow) throw BadInput("That review item is already dismissed.")
                         WriteRequest.DismissReview(item.id)
                     }
                     else -> throw BadInput("There is no tool called that here.")
@@ -918,8 +954,8 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
 
     private fun categoryArg(args: Map<String, JsonValue>): String {
         val c = str(args, "category") ?: throw BadInput("category is needed: an id or a name from the categories list.")
-        return data.extras.categories.firstOrNull { it.id.equals(c, true) }?.id
-            ?: data.extras.categories.filter { it.name.equals(c, true) }.let { m ->
+        return choices.firstOrNull { it.id.equals(c, true) }?.id
+            ?: choices.filter { it.name.equals(c, true) }.let { m ->
                 when (m.size) {
                     1 -> m.first().id
                     0 -> throw BadInput("No category called $c. Use an id from the categories list, or create_category first.")
@@ -976,16 +1012,16 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         sb.append("Entry ids (t...) are what the tools take. Cite one entry's amount as {id} and its date and time as {id.when}.\n\n")
         sb.append("## Accounts\n").append(entries.map { accountName(it.account) }.distinct().sorted().joinToString(", ")).append("\n\n")
         sb.append("## Categories (id | name | group)\n")
-        for (c in data.extras.categories) sb.append(c.id).append(" | ").append(c.name).append(" | ").append(c.group).append(if (c.own) " | own\n" else "\n")
+        for (c in data.extras.categories) sb.append(cell(c.id)).append(" | ").append(cell(c.name)).append(" | ").append(cell(c.group)).append(if (c.own) " | own\n" else "\n")
         if (data.extras.rules.isNotEmpty()) {
             sb.append("\n## The owner's rules (who | direction | category)\n")
-            for (r in data.extras.rules) sb.append(r.name?.let { plain(it, MAX_RAW_NAME) } ?: "?").append(" | ").append(r.direction?.lowercase(Locale.ROOT) ?: "any").append(" | ").append(r.category).append('\n')
+            for (r in data.extras.rules) sb.append(r.name?.let { cell(it) } ?: "?").append(" | ").append(r.direction?.lowercase(Locale.ROOT) ?: "any").append(" | ").append(cell(r.category)).append('\n')
         }
         if (data.extras.aliases.isNotEmpty()) {
             sb.append("\n## Display names the owner gave\n")
             val printed = entries.mapNotNull { e -> CounterpartyId.of(e)?.let { it.value to e.counterpartyName } }.toMap()
             for ((cp, alias) in data.extras.aliases.entries.sortedBy { it.value }) {
-                sb.append(printed[cp]?.let { plain(it, MAX_RAW_NAME) } ?: "?").append(" -> ").append(alias).append('\n')
+                sb.append(printed[cp]?.let { cell(it) } ?: "?").append(" -> ").append(cell(alias)).append('\n')
             }
         }
         val tail = StringBuilder()
@@ -995,7 +1031,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         sb.append("\n## Entries, newest first\n")
         // The place column is there only when the owner keeps places, so a ledger without them sends the same bytes as before.
         sb.append("id|date time|account|in/out|kind|counts as|amount|fee|name|number|category|note|labels|balance after")
-            .append(if (data.extras.places.isEmpty()) "\n" else "|place (latitude,longitude, within metres; where the phone was when the payment's text arrived)\n")
+            .append(if (data.extras.places.isEmpty()) "\n" else "|place (latitude,longitude, within metres; and how the spot was taken)\n")
         val budget = maxChars - sb.length - tail.length - 200
         var used = 0
         var listed = 0
@@ -1039,10 +1075,24 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
         ).let { cells -> if (data.extras.places.isEmpty()) cells else cells + placeText(e) }.joinToString("|") { it ?: "" } + "\n"
     }
 
-    /** A payment's place as stored on the phone: coordinates to 5 places (about a metre) and the fix's accuracy. */
+    /**
+     * A payment's place as stored on the phone: coordinates to 5 places (about a metre), the fix's
+     * accuracy, and how it was taken: when the text arrived, the phone's last fix from just before,
+     * or when Themis was opened after the text (minutes worked out here, from the stored times).
+     */
     private fun placeText(e: LedgerEntry): String? = (data.extras.places[e.key] ?: e.aliases.firstNotNullOfOrNull { data.extras.places[it] })?.let { p ->
-        String.format(Locale.ROOT, "%.5f,%.5f", p.latitude, p.longitude) + (p.accuracyM?.let { " within " + kotlin.math.ceil(it.toDouble()).toLong() + " m" } ?: "")
+        val minutes = Math.abs(p.offsetMs) / 60_000
+        val span = if (minutes == 0L) "under a minute" else "$minutes min"
+        val how = when (p.source) {
+            codes.godwill.themis.core.places.PlaceSource.FRESH -> "when the text arrived"
+            codes.godwill.themis.core.places.PlaceSource.RECENT -> "the phone's last fix, $span before the text arrived"
+            codes.godwill.themis.core.places.PlaceSource.APP_OPEN -> "taken when Themis was opened, $span after the text arrived"
+        }
+        String.format(Locale.ROOT, "%.5f,%.5f", p.latitude, p.longitude) + (p.accuracyM?.let { " within " + kotlin.math.ceil(it.toDouble()).toLong() + " m" } ?: "") + "; " + how
     }
+
+    /** Text the owner (or the chat) set, as one cell of the ledger block: one line, no column marks, at most [MAX_RAW_NAME] characters. */
+    private fun cell(s: String): String = plain(s, MAX_RAW_NAME).replace('|', '/')
 
     private fun balanceTable(sb: StringBuilder) {
         val withBalance = entries.filter { it.balanceAfter?.currency == currency }
