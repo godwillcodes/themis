@@ -136,7 +136,8 @@ object InsightUiMapper {
                 subjectName(InsightValue.Subject(dimension, id))
             }
             useful(useful)
-            return InsightsUi(all.month, all.daysOfHistory, headlineUi, sections, figures, useful)
+            val charts = all.series?.let { s -> InsightChartsMapper(all, s, subjectName, ::register).build() }
+            return InsightsUi(all.month, all.daysOfHistory, headlineUi, sections, figures, useful, charts)
         }
 
         /**

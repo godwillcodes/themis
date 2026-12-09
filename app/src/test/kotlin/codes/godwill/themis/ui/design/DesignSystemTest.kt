@@ -104,7 +104,7 @@ class DesignSystemTest {
         assertEquals(ShellLayout.PaneGap, flat.gap)
         // Half open like a book: the hinge is the gap, and nothing crosses it.
         val book = ShellLayout.of(791.dp, 820.dp, Hinge(388.dp, 0.dp, 404.dp, 820.dp, vertical = true, separating = true, halfOpened = true))
-        assertEquals(ShellLayout.TwoPane(listWidth = 388.dp - ShellLayout.RailWidth, gap = 16.dp), book)
+        assertEquals(ShellLayout.TwoPane(listWidth = 388.dp - ShellLayout.RailWidth, gap = 16.dp, split = true), book)
         // Tabletop: top half, the hinge, bottom half.
         val table = ShellLayout.of(820.dp, 791.dp, Hinge(0.dp, 388.dp, 820.dp, 404.dp, vertical = false, separating = true, halfOpened = true))
         assertEquals(ShellLayout.Tabletop(topHeight = 388.dp, gap = 16.dp), table)

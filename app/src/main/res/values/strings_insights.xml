@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The insights charts. Themis voice: fact first, then the wink; plain verbs on controls. -->
+<resources>
+    <!-- The month header -->
+    <string name="charts_header_sub">%1$s · Insights</string>
+
+    <!-- The sentence at the top. %1$s is a percentage like "18%". -->
+    <string name="charts_headline_less_now">You\'ve spent %1$s less than this time last month. Nice.</string>
+    <string name="charts_headline_more_now">You\'ve spent %1$s more than this time last month.</string>
+    <string name="charts_headline_more_leader_now">You\'ve spent %1$s more than this time last month. %2$s is leading the way.</string>
+    <string name="charts_headline_same_now">Right on last month\'s pace, give or take a coffee.</string>
+    <string name="charts_headline_up_from_nothing_now">You\'ve spent more than this time last month, when nothing had gone out yet.</string>
+    <string name="charts_headline_less_past">You spent %1$s less than the month before. Nice.</string>
+    <string name="charts_headline_more_past">You spent %1$s more than the month before.</string>
+    <string name="charts_headline_more_leader_past">You spent %1$s more than the month before. %2$s led the way.</string>
+    <string name="charts_headline_same_past">About the same as the month before, give or take a coffee.</string>
+    <string name="charts_headline_up_from_nothing_past">You spent more than the month before, when nothing went out.</string>
+    <plurals name="charts_headline_new">
+        <item quantity="one">Day one with Themis. Here\'s how your month is shaping up.</item>
+        <item quantity="other">%d days in with Themis. Here\'s how your month is shaping up.</item>
+    </plurals>
+    <string name="charts_headline_new_leader">%1$s is leading so far. The picture sharpens every day.</string>
+    <string name="charts_headline_nothing_now">Nothing spent yet this month. Your wallet\'s having a quiet one.</string>
+    <string name="charts_headline_nothing_past">Nothing went out that month, going by your messages.</string>
+    <string name="charts_headline_refunded_now">More has come back than gone out so far this month. Refunds are winning.</string>
+    <string name="charts_headline_refunded_past">More came back than went out that month, thanks to refunds.</string>
+    <plurals name="charts_headline_new_past">
+        <item quantity="one">Your first month with Themis, from one day of messages.</item>
+        <item quantity="other">Your first month with Themis, from %d days of messages.</item>
+    </plurals>
+    <string name="charts_headline_new_leader_past">%1$s took the most.</string>
+
+    <!-- How much, how fast -->
+    <string name="charts_spent_label_now">Spent so far, after refunds</string>
+    <string name="charts_spent_label_past">Spent, after refunds</string>
+    <string name="charts_spent_previous_now">Same days last month: %1$s</string>
+    <string name="charts_spent_previous_past">The month before: %1$s</string>
+    <string name="charts_regulars_title">Your regulars</string>
+    <string name="charts_regulars_stated">Where you go most often, over all your history</string>
+    <string name="charts_fees_chip">+ %1$s in fees</string>
+    <string name="charts_pace_title">How fast it went</string>
+    <string name="charts_pace_stated">Running total by day, against last month</string>
+    <string name="charts_pace_stated_alone">Running total by day</string>
+    <string name="charts_pace_so_far">%1$s so far</string>
+    <string name="charts_pace_no_previous">Last month\'s line shows once Themis has all of it to compare.</string>
+    <string name="charts_pace_spoken">Running total of spending in %1$s: %2$s by day %3$d.</string>
+    <string name="charts_pace_spoken_previous">Running total of spending in %1$s: %2$s by day %3$d. By the end of day %3$d last month it was %4$s, and %5$s in all.</string>
+
+    <!-- What moved -->
+    <string name="charts_movers_title">What moved</string>
+    <string name="charts_movers_stated">Against the same days last month</string>
+    <string name="charts_mover_from_to">%1$s → %2$s</string>
+    <string name="charts_mover_more_spoken">%1$s, up %2$s: %3$s this month against %4$s last month.</string>
+    <string name="charts_mover_less_spoken">%1$s, down %2$s: %3$s this month against %4$s last month.</string>
+    <string name="charts_movers_spoken">What moved most against last month: %1$s.</string>
+    <string name="charts_notes_headline">Worth knowing</string>
+
+    <!-- Where it went -->
+    <string name="charts_where_title">Where it went</string>
+    <plurals name="charts_where_stated">
+        <item quantity="one">%2$s, one category</item>
+        <item quantity="other">%2$s across %1$d categories</item>
+    </plurals>
+    <string name="charts_where_spoken">Where it went: %1$s.</string>
+    <string name="charts_bar_spoken">%1$s, %2$s, %3$s of the total</string>
+    <plurals name="charts_everything_else">
+        <item quantity="one">One more category</item>
+        <item quantity="other">%d more categories</item>
+    </plurals>
+    <plurals name="charts_everyone_else">
+        <item quantity="one">One more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
+    <string name="charts_unnamed_category">No category yet</string>
+    <string name="charts_unnamed_payee">No name on the message</string>
+
+    <!-- When -->
+    <string name="charts_week_title">Which days it went</string>
+    <string name="charts_week_stated">This month by day of the week</string>
+    <string name="charts_week_spoken">Spending this month by day of the week: %1$s.</string>
+    <string name="charts_calendar_title">Your month, day by day</string>
+    <string name="charts_calendar_stated">The stronger the shade, the more that day cost. %1$s was the biggest: %2$s.</string>
+    <string name="charts_calendar_stated_none">The stronger the shade, the more that day cost.</string>
+    <string name="charts_calendar_spoken">Calendar of spending in %1$s. %2$d days with spending; the biggest was %3$s with %4$s.</string>
+    <string name="charts_calendar_spoken_none">Calendar of spending in %1$s. Nothing spent yet.</string>
+    <string name="charts_heat_less">Less</string>
+    <string name="charts_heat_more">More</string>
+    <string name="charts_hours_title">What time of day</string>
+    <string name="charts_hours_stated">All your history, by the hour</string>
+    <string name="charts_hours_spoken">Spending by hour of the day, over all your history. The busiest hours: %1$s.</string>
+
+    <!-- Who -->
+    <string name="charts_who_title">Who got it</string>
+    <string name="charts_who_stated">%1$s to shops and people, fees aside</string>
+    <string name="charts_who_spoken">Who got the most this month: %1$s.</string>
+
+    <!-- Money in and out -->
+    <string name="charts_flow_title">Money in, money out</string>
+    <string name="charts_flow_stated">By month. Moves between your own accounts left out.</string>
+    <string name="charts_flow_in_short">in</string>
+    <string name="charts_flow_out_short">out</string>
+    <string name="charts_flow_left_short">left</string>
+    <string name="charts_flow_tooltip_in">Money in, %1$s</string>
+    <string name="charts_flow_tooltip_out">Out, %1$s</string>
+    <string name="charts_flow_tooltip_left">Left: %1$s</string>
+    <string name="charts_trends_spoken">%1$s: %2$s this month, usually %3$s a month</string>
+    <string name="charts_trends_spoken_new">%1$s: %2$s this month</string>
+    <string name="charts_flow_partial">* Your messages start partway through this month.</string>
+    <string name="charts_flow_spoken">Money in and out by month: %1$s.</string>
+    <string name="charts_flow_month_spoken">%1$s: in %2$s, out %3$s, left %4$s</string>
+
+    <!-- Trends -->
+    <string name="charts_trends_title">How your top spends trend</string>
+    <plurals name="charts_trends_stated">
+        <item quantity="one">The last month. Each chart has its own scale.</item>
+        <item quantity="other">The last %d months. Each chart has its own scale.</item>
+    </plurals>
+    <string name="charts_trend_average">Usually %1$s a month</string>
+    <string name="charts_trend_so_far">This month so far</string>
+    <string name="charts_trend_month">This month</string>
+    <string name="charts_trend_no_average">no usual yet</string>
+    <string name="charts_trend_spoken">%1$s by month: %2$s. Usually %3$s a month.</string>
+
+    <!-- Fees -->
+    <string name="charts_fees_title">Fees</string>
+    <string name="charts_fees_stated">%1$s in printed fees this month</string>
+    <string name="charts_fees_none">No printed fees this month. Sawa.</string>
+
+    <!-- Coming up, worth a look -->
+    <string name="charts_coming_title">Coming up</string>
+    <string name="charts_look_title">Worth a look</string>
+    <string name="charts_complete_title">How complete is this?</string>
+
+    <!-- Growing -->
+    <string name="charts_more_soon_title">More charts on the way</string>
+    <string name="charts_more_soon_flows">Money in against money out shows once your messages cover a second month.</string>
+    <string name="charts_more_soon_trends">Trends for your top spends show from your third month.</string>
+
+    <!-- Tables -->
+    <string name="charts_see_table">See as a table</string>
+    <string name="charts_see_chart">See as a chart</string>
+    <string name="charts_col_amount">Amount</string>
+    <string name="charts_col_share">Share</string>
+    <string name="charts_col_day">Day</string>
+    <string name="charts_col_running">So far</string>
+    <string name="charts_col_month">Month</string>
+    <string name="charts_col_in">In</string>
+    <string name="charts_col_out">Out</string>
+    <string name="charts_col_left">Left</string>
+    <string name="charts_col_change">Change</string>
+    <string name="charts_col_category">Category</string>
+    <string name="charts_col_who">Who</string>
+    <string name="charts_col_hour">Hour</string>
+    <plurals name="charts_show_entries">
+        <item quantity="one">Show 1 entry</item>
+        <item quantity="other">Show %d entries</item>
+    </plurals>
+</resources>

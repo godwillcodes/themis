@@ -35,9 +35,10 @@ sealed interface ShellLayout {
     /**
      * Navigation rail, then the list pane [listWidth] wide, a [gap], then the detail pane: the
      * inner screen. With a separating vertical hinge the gap is the hinge itself, so nothing
-     * is drawn across the fold.
+     * is drawn across the fold, and [split] is true: a page that would otherwise take both panes
+     * keeps to the list pane instead.
      */
-    data class TwoPane(val listWidth: Dp, val gap: Dp) : ShellLayout
+    data class TwoPane(val listWidth: Dp, val gap: Dp, val split: Boolean = false) : ShellLayout
 
     /**
      * Half open on a horizontal fold, standing like a laptop: the summary and charts on the top
@@ -65,7 +66,7 @@ sealed interface ShellLayout {
             }
             if (width < TwoPaneMinWidth) return Compact
             if (hinge != null && hinge.vertical && hinge.separating && hinge.left > RailWidth + 240.dp && width - hinge.right > 240.dp) {
-                return TwoPane(listWidth = hinge.left - RailWidth, gap = hinge.right - hinge.left)
+                return TwoPane(listWidth = hinge.left - RailWidth, gap = hinge.right - hinge.left, split = true)
             }
             // A flat inner screen: the list gets a readable measure, the detail the rest.
             val content = width - RailWidth - PaneGap

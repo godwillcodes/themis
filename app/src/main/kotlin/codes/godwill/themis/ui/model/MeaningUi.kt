@@ -286,6 +286,8 @@ data class InsightsUi(
     val figures: Map<String, EntryFigureUi>,
     /** The "what to do with this month" pieces (pace, coming up, fee routes, heads-up). */
     val useful: UsefulUi = UsefulUi.EMPTY,
+    /** The charts, drawn from the core's series; null when the insights were built without one. */
+    val charts: InsightChartsUi? = null,
 ) {
     fun observation(id: String): ObservationUi? =
         headline.firstOrNull { it.id == id } ?: sections.firstNotNullOfOrNull { s -> s.observations.firstOrNull { it.id == id } }
