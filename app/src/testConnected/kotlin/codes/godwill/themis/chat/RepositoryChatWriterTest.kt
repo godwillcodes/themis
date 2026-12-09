@@ -13,6 +13,7 @@ import codes.godwill.themis.core.chat.WriteOutcome
 import codes.godwill.themis.core.chat.WriteRequest
 import codes.godwill.themis.core.engine.LedgerEntry
 import codes.godwill.themis.data.db.load
+import codes.godwill.themis.data.db.ownerDecisions
 import codes.godwill.themis.ingest.ScanResult
 import codes.godwill.themis.ingest.ScanTrigger
 import codes.godwill.themis.testing.Fixtures
@@ -229,7 +230,7 @@ class RepositoryChatWriterTest {
     @Test
     fun `mark_transfer on one out and one in confirms the pair as the review screen does, a charge stays a fee, and Undo hands it back to the engine`() {
         // KSh 5,030 out of Absa (the bank's charge inside) and KSh 5,000 into Airtel Money from someone the engine cannot tie to the owner.
-        h.provider.add("AbsaBank", Fixtures.absaCard("KES5,030.00", "EXAMPLE BANK AGENT Nairobi KE"), t0 + 5 * 86_400_000)
+        h.provider.add("AbsaBank", accountDebit("KES5,030.00"), t0 + 5 * 86_400_000)
         h.provider.add("AirtelMoney", "TEST0000045. You have received Ksh 5,000 from JOHN EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 5 * 86_400_000 + 60_000)
         scan()
         val out = entries().single { it.amount == Money(5_030_00) }.key
@@ -248,7 +249,91 @@ class RepositoryChatWriterTest {
         assertEquals(codes.godwill.themis.core.engine.Treatment.INCOME, back.single { it.key == into || into in it.aliases }.treatment)
     }
 
+    /** An Absa account debit (absa.account_debit), the kind that moves money to Airtel Money. */
+    private fun accountDebit(amount: String) =
+        "Dear Customer a Debit has been made for $amount on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries"
+
+    /** KSh 5,030 out of Absa (the bank's charge inside) and, a minute later, KSh 5,000 into Airtel Money from JOHN EXAMPLE. */
+    private fun chargePair(): Pair<TransactionKey, TransactionKey> {
+        h.provider.add("AbsaBank", accountDebit("KES5,030.00"), t0 + 5 * 86_400_000)
+        h.provider.add("AirtelMoney", "TEST0000045. You have received Ksh 5,000 from JOHN EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 5 * 86_400_000 + 60_000)
+        scan()
+        return entries().single { it.amount == Money(5_030_00) }.key to entries().single { it.amount == Money(5_000_00) && it.counterpartyName == "JOHN EXAMPLE" }.key
+    }
+
+    private fun transferAnswers() = runBlocking { h.database.edits().ownerDecisions() }
+
+    @Test
+    fun `mark_transfer never pairs a debit with a receipt that cannot be the same money`() {
+        // KSh 50,000 out of Absa; three days later KSh 100 into Airtel Money from JANE EXAMPLE.
+        h.provider.add("AbsaBank", accountDebit("KES50,000.00"), t0 + 5 * 86_400_000)
+        h.provider.add("AirtelMoney", "TEST0000046. You have received Ksh 100 from JANE EXAMPLE on 09/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 8 * 86_400_000)
+        // KSh 100 out of Absa, and a minute later KSh 5,000 in: more arrived than left.
+        h.provider.add("AbsaBank", accountDebit("KES100.00"), t0 + 10 * 86_400_000)
+        h.provider.add("AirtelMoney", "TEST0000047. You have received Ksh 5,000 from JOHN EXAMPLE on 11/02/26 1:03 PM. Bal: Ksh 11,000.", t0 + 10 * 86_400_000 + 60_000)
+        scan()
+        val big = entries().single { it.amount == Money(50_000_00) }.key
+        val small = entries().single { it.amount == Money(100_00) && it.counterpartyName == "JANE EXAMPLE" }.key
+        val before = h.database.dumpEdits()
+        val refused = assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(big, small), true), "far") })
+        assertTrue(refused.reason.isNotBlank())
+        val out = entries().single { it.amount == Money(100_00) && it.account == Provider.ABSA }.key
+        val into = entries().single { it.amount == Money(5_000_00) && it.counterpartyName == "JOHN EXAMPLE" }.key
+        assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(out, into), true), "more-in") })
+        assertEquals(before, h.database.dumpEdits(), "the pair was confirmed, or marked entry by entry")
+        assertTrue(transferAnswers().confirmedTransfers.isEmpty())
+    }
+
+    @Test
+    fun `Undo of a pair the chat confirmed puts back the owner's earlier answer, and leaves a later one`() {
+        val (out, into) = chargePair()
+        runBlocking { h.repository.confirmTransferLink(out, into, false) }
+        val a = apply(WriteRequest.MarkTransfer(listOf(out, into), true))
+        assertTrue((out to into) in transferAnswers().confirmedTransfers)
+        undo(a)
+        assertTrue((out to into) in transferAnswers().rejectedTransfers, "the owner's own Not a transfer was wiped by the Undo")
+
+        // The owner answered again after the chat: Undo leaves that answer alone.
+        runBlocking { h.repository.confirmTransferLink(out, into, true) }
+        runBlocking { h.repository.withdrawTransferLink(out, into) }
+        val b = apply(WriteRequest.MarkTransfer(listOf(out, into), true))
+        runBlocking { h.repository.confirmTransferLink(out, into, false) }
+        undo(b)
+        assertTrue((out to into) in transferAnswers().rejectedTransfers)
+    }
+
+    @Test
+    fun `Undo of mark_ride takes away the ask-each-time answer it gave the person`() {
+        val jane = entries().single { it.counterpartyName == "JANE EXAMPLE" }.key
+        val a = apply(WriteRequest.SetCategory(listOf(jane), "transport.ride_hailing", ride = true))
+        assertTrue(runBlocking { h.repository.categories.currentMemory() }.people.isNotEmpty())
+        undo(a)
+        assertTrue(runBlocking { h.repository.categories.currentMemory() }.people.isEmpty(), "a person rule outlived the Undo")
+        assertNull(runBlocking { h.graph.chatEdits.entryOverride(entries().first { it.key == jane }) })
+    }
+
     /** The owner's edit tables, as text. */
     private fun codes.godwill.themis.data.db.ThemisDatabase.dumpEdits() =
         dump().filterKeys { it.startsWith("edit_") || it == "balance_anchor" || it.startsWith("memory") || it == "meta" }
+
+    @Test
+    fun `mark_not_transfer on a pair confirmed as one move undoes the pair, and Undo confirms it again`() {
+        val (out, into) = chargePair()
+        apply(WriteRequest.MarkTransfer(listOf(out, into), true))
+        val not = apply(WriteRequest.MarkTransfer(listOf(out, into), false))
+        val l = entries()
+        assertTrue(l.none { (it.key == out || out in it.aliases || it.key == into || into in it.aliases) && it.treatment == codes.godwill.themis.core.engine.Treatment.TRANSFER }, "the pair stayed a transfer")
+        assertTrue((out to into) in transferAnswers().rejectedTransfers)
+        undo(not)
+        assertTrue((out to into) in transferAnswers().confirmedTransfers)
+    }
+
+    @Test
+    fun `money out and money in marked together as more than one pair are refused`() {
+        val (out, into) = chargePair()
+        val third = keysOf("EXAMPLE TRADERS").single()
+        val before = h.database.dumpEdits()
+        assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(out, into, third), true), "three") })
+        assertEquals(before, h.database.dumpEdits())
+    }
 }

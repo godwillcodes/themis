@@ -29,6 +29,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
+import codes.godwill.themis.chat.UndoNotice
+import codes.godwill.themis.chat.UndoRefusal
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import codes.godwill.themis.core.chat.ActionKind
 import codes.godwill.themis.core.chat.ChatAction
 import codes.godwill.themis.ui.theme.Skin
@@ -43,7 +47,7 @@ import codes.godwill.themis.ui.theme.ThemisIcons
  * under the working card while the changes happen.
  */
 @Composable
-internal fun ActionLog(actions: List<ChatAction>, onUndo: ((ChatAction) -> Unit)?) {
+internal fun ActionLog(actions: List<ChatAction>, onUndo: ((ChatAction) -> Unit)?, notice: UndoNotice? = null) {
     if (actions.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val t = Themis.tokens
@@ -61,7 +65,10 @@ internal fun ActionLog(actions: List<ChatAction>, onUndo: ((ChatAction) -> Unit)
             modifier = Modifier.semantics { heading() },
         )
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            actions.forEach { ActionRow(it, onUndo) }
+            actions.forEach { a ->
+                ActionRow(a, onUndo)
+                if (notice != null && notice.actionId == a.id && !a.undone) UndoRefused(notice.reason)
+            }
         }
     }
 }
@@ -102,6 +109,17 @@ private fun ActionRow(action: ChatAction, onUndo: ((ChatAction) -> Unit)?) {
             else -> Spacer(Modifier.width(Spacing.x1))
         }
     }
+}
+
+/** Why an Undo did nothing, under its line, read out as it appears. */
+@Composable
+private fun UndoRefused(reason: UndoRefusal) {
+    Text(
+        stringResource(if (reason == UndoRefusal.NEWER_CHANGE) R.string.chat_undo_newer_first else R.string.chat_undo_failed),
+        style = MaterialTheme.typography.bodySmall,
+        color = Themis.tokens.semantic.warning.fg,
+        modifier = Modifier.padding(start = 20.dp + Spacing.x1_5, end = Spacing.x1, bottom = Spacing.x1).semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /** "Labelled 12 payments as Ride-hailing": what one change did, in the owner's words. */

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- An Undo that did nothing, shown under the change's line. -->
+    <string name="chat_undo_newer_first">A newer change touched this too. Undo that one first.</string>
+    <string name="chat_undo_failed">That didn’t undo. If something newer uses it, undo that first, then give it another go.</string>
+    <!-- The app closed while the chat was changing things. -->
+    <string name="chat_error_interrupted_title">Cut short</string>
+    <string name="chat_error_interrupted_body">Themis closed before Claude finished. The changes it had already made are below, each with Undo.</string>
+</resources>

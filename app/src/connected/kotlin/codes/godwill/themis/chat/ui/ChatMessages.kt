@@ -163,6 +163,7 @@ internal fun AnswerCard(
     onFigure: (ChatFigure) -> Unit,
     notKept: Boolean,
     onUndo: ((codes.godwill.themis.core.chat.ChatAction) -> Unit)? = null,
+    undoNotice: codes.godwill.themis.chat.UndoNotice? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(end = Spacing.x2)) {
         AnswerFrom()
@@ -172,7 +173,7 @@ internal fun AnswerCard(
             // Amounts only: a date or a count opens the same payments as the amount beside it.
             val receipts = answer.figures.filter { it.entries.isNotEmpty() && it.value is codes.godwill.themis.core.chat.ChatValue.Amount }
             if (receipts.isNotEmpty()) Receipts(receipts, onFigure)
-            ActionLog(exchange.actions, onUndo)
+            ActionLog(exchange.actions, onUndo, undoNotice)
             MetaLine(exchange)
             if (notKept) {
                 Text(stringResource(R.string.chat_not_kept), style = MaterialTheme.typography.bodySmall, color = Themis.tokens.semantic.warning.fg)
@@ -401,6 +402,7 @@ internal fun ProblemCard(
     onRetry: (() -> Unit)?,
     onOpenKeys: () -> Unit,
     onUndo: ((codes.godwill.themis.core.chat.ChatAction) -> Unit)? = null,
+    undoNotice: codes.godwill.themis.chat.UndoNotice? = null,
 ) {
     val t = Themis.tokens
     val (title, body) = problemText(problem)
@@ -462,7 +464,7 @@ internal fun ProblemCard(
     }
     if (exchange.actions.isNotEmpty()) {
         Spacer(Modifier.height(Spacing.x1_5))
-        Box(Modifier.padding(start = 36.dp, end = Spacing.x2)) { ActionLog(exchange.actions, onUndo) }
+        Box(Modifier.padding(start = 36.dp, end = Spacing.x2)) { ActionLog(exchange.actions, onUndo, undoNotice) }
     }
 }
 

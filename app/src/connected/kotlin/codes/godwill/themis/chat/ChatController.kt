@@ -12,6 +12,7 @@ import codes.godwill.themis.core.chat.ChatFigure
 import codes.godwill.themis.core.chat.ChatHistory
 import codes.godwill.themis.core.chat.ChatStarters
 import codes.godwill.themis.core.chat.ChatTool
+import codes.godwill.themis.core.chat.ChatUndoOrder
 import codes.godwill.themis.core.chat.FigureBook
 import codes.godwill.themis.core.chat.StarterSeed
 import codes.godwill.themis.core.EventKind
@@ -79,9 +80,23 @@ data class ChatUiState(
     val draftVersion: Int = 0,
     /** The last answer could not be saved on the phone: it is on screen, but will not be there next time. */
     val notKept: Boolean = false,
+    /** The last Undo pressed did nothing, and why; cleared by the next Undo or question. */
+    val undoNotice: UndoNotice? = null,
 ) {
     override fun toString(): String = "ChatUiState(hidden)"
 }
+
+/** Why an Undo did nothing. */
+enum class UndoRefusal {
+    /** A newer change, not undone, touched the same thing: that one must be undone first. */
+    NEWER_CHANGE,
+
+    /** The change could not be found or put back (its record was not saved, or it was in use). */
+    FAILED,
+}
+
+/** An Undo of [actionId] that did nothing, and why. */
+data class UndoNotice(val actionId: String, val reason: UndoRefusal)
 
 /** What the chat page can ask for. [ChatController] is the real one; screenshot tests pass a stand-in. */
 interface ChatActions {
@@ -230,26 +245,48 @@ class ChatController(
         val conversation = if (replacingFailed) ChatConversation(base.id, base.createdAtMs, base.exchanges.dropLast(1), base.book) else base
         // Changes a failed attempt already made stay applied: their record (and Undo) moves to the retry.
         val carried = if (replacingFailed) base.exchanges.lastOrNull()?.actions.orEmpty() else emptyList()
-        mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList(), carried)) }
+        mutable.update { it.copy(open = conversation, pending = PendingAnswer(conversation.id, q, emptyList(), carried), undoNotice = null) }
         val started = generation
         val made = java.util.Collections.synchronizedList(ArrayList<ChatAction>())
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
         work = scope.launch {
             val askedAt = clock()
+            // Each change is kept on the phone as it is made, so its record and Undo survive the app
+            // closing before the answer comes: as an interrupted exchange, replaced by the answer.
+            fun keep(action: ChatAction) {
+                made += action
+                val interrupted = ChatExchange(
+                    q, askedAt, problem = ChatProblem.INTERRUPTED.name, modelId = s.model.id, totalsOnly = s.scope == DigestScope.TOTALS_ONLY,
+                    actions = carried + synchronized(made) { made.toList() },
+                )
+                val draft = ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + interrupted, conversation.book)
+                scope.launch(NonCancellable) {
+                    runCatching {
+                        storeLock.withLock {
+                            if (!done.get() && started == generation) {
+                                withContext(io) { store.save(keepUndone(draft, runCatching { store.all().firstOrNull { it.id == draft.id } }.getOrNull())) }
+                            }
+                        }
+                    }
+                }
+            }
             val asked = try {
-                run(conversation, q, Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), s.model, s.scope), s.keys.activeId) { made += it }
+                run(conversation, q, Asked(TurnResult.Failed(ChatProblem.NO_KEY, null, 0), s.model, s.scope), s.keys.activeId) { keep(it) }
             } catch (cancelled: CancellationException) {
                 val applied = carried + synchronized(made) { made.toList() }
                 if (applied.isEmpty()) {
                     // Stopped before anything changed: nothing is kept, and the question goes back to the composer.
+                    done.set(true)
                     mutable.update { it.copy(pending = null, returnedDraft = typed, draftVersion = it.draftVersion + 1) }
                 } else {
                     // Stopped after the chat changed things: those stay, so their record and Undo are kept.
                     val stopped = ChatExchange(q, askedAt, problem = ChatProblem.STOPPED.name, modelId = s.model.id, totalsOnly = s.scope == DigestScope.TOTALS_ONLY, actions = applied)
-                    withContext(NonCancellable) { finish(ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + stopped, conversation.book), started) }
+                    withContext(NonCancellable) { finish(ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + stopped, conversation.book), started, done) }
                 }
                 throw cancelled
             }
             if (asked.needsConsent) {
+                done.set(true)
                 // Nothing was sent: the consent for this detail is shown, holding the question.
                 mutable.update { it.copy(pending = null, consented = false, consentFor = typed, open = base.takeIf { b -> b.exchanges.isNotEmpty() }) }
                 return@launch
@@ -263,11 +300,12 @@ class ChatController(
             }
             val updated = ChatConversation(conversation.id, conversation.createdAtMs, conversation.exchanges + exchange, conversation.book)
             // The answer has come (and been paid for): it is kept and shown even if Stop is pressed now.
-            withContext(NonCancellable) { finish(updated, started) }
+            withContext(NonCancellable) { finish(updated, started, done) }
         }
     }
 
-    private suspend fun finish(updated: ChatConversation, started: Int) {
+    /** Saves [updated], the question's last word. [done] stops any change still being kept from overwriting it. */
+    private suspend fun finish(updated: ChatConversation, started: Int, done: java.util.concurrent.atomic.AtomicBoolean) {
         if (started != generation) {
             // Everything was deleted while this was being answered: nothing comes back.
             mutable.update { it.copy(pending = null) }
@@ -276,6 +314,7 @@ class ChatController(
         var updated = updated
         val kept = try {
             storeLock.withLock {
+                done.set(true)
                 if (started == generation) {
                     withContext(io) {
                         // An Undo pressed while this was being answered is kept: the stored copy says which.
@@ -454,20 +493,33 @@ class ChatController(
 
     /**
      * Undoes the change [actionId] of conversation [conversationId]: through the writer, then the
-     * action is kept marked undone. An action already undone, or not found, is left alone.
+     * action is kept marked undone. The record is read from the phone, or, when the answer could not
+     * be saved, from the conversation on screen. An action already undone is left alone. Undo is
+     * refused while a newer change, not undone, touched the same thing ([ChatUndoOrder]): undoing the
+     * older first would bring back a value neither change left. A refusal or a failure is shown.
      */
     override fun undo(conversationId: String, actionId: String) {
         val w = writer ?: return
+        mutable.update { it.copy(undoNotice = null) }
         scope.launch {
+            fun refuse(reason: UndoRefusal) = mutable.update { it.copy(undoNotice = UndoNotice(actionId, reason)) }
             storeLock.withLock {
-                val conversation = try {
-                    withContext(io) { store.all().firstOrNull { it.id == conversationId } }
+                val stored = try {
+                    withContext(io) { store.all() }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    null
-                } ?: return@withLock
-                val action = conversation.exchanges.flatMap { it.actions }.firstOrNull { it.id == actionId && !it.undone } ?: return@withLock
+                    // Without the kept conversations a newer change elsewhere cannot be ruled out: nothing is undone.
+                    return@withLock refuse(UndoRefusal.FAILED)
+                }
+                val onScreen = mutable.value.open?.takeIf { it.id == conversationId }
+                val fromStore = stored?.firstOrNull { it.id == conversationId }?.takeIf { c -> c.exchanges.any { x -> x.actions.any { it.id == actionId } } }
+                val conversation = fromStore ?: onScreen ?: return@withLock refuse(UndoRefusal.FAILED)
+                val action = conversation.exchanges.flatMap { it.actions }.firstOrNull { it.id == actionId }
+                    ?: return@withLock refuse(UndoRefusal.FAILED)
+                if (action.undone) return@withLock
+                val all = stored.filter { it.id != conversation.id } + conversation
+                if (ChatUndoOrder.newerOverlap(all, conversation.id, action) != null) return@withLock refuse(UndoRefusal.NEWER_CHANGE)
                 val ok = try {
                     withContext(io) { w.undo(action) }
                 } catch (cancelled: CancellationException) {
@@ -475,17 +527,21 @@ class ChatController(
                 } catch (_: Exception) {
                     false
                 }
-                if (!ok) return@withLock
-                val updated = ChatConversation(
-                    conversation.id, conversation.createdAtMs,
-                    conversation.exchanges.map { x -> if (x.actions.none { it.id == actionId }) x else x.withActions(x.actions.map { if (it.id == actionId) it.undone() else it }) },
-                    conversation.book,
-                )
+                if (!ok) return@withLock refuse(UndoRefusal.FAILED)
+                val updated = markUndone(conversation, actionId)
                 runCatching { withContext(io) { store.save(updated) } }
-                mutable.update { st -> st.copy(open = if (st.open?.id == updated.id) updated else st.open) }
+                // Only the undone mark changes on screen: the conversation shown may be newer than the
+                // kept copy (an answer still coming, kept so far as an interrupted exchange).
+                mutable.update { st -> st.copy(open = st.open?.let { o -> if (o.id == conversationId) markUndone(o, actionId) else o }) }
             }
         }
     }
+
+    private fun markUndone(c: ChatConversation, actionId: String) = ChatConversation(
+        c.id, c.createdAtMs,
+        c.exchanges.map { x -> if (x.actions.none { it.id == actionId }) x else x.withActions(x.actions.map { if (it.id == actionId) it.undone() else it }) },
+        c.book,
+    )
 
     /** The answer of [exchange], checked and filled from the conversation's figures. */
     override fun answerOf(conversation: ChatConversation, exchange: ChatExchange): ChatAnswer? = exchange.answer?.let { ChatAnswer.parse(it, conversation.book, exchange.totalsOnly) }

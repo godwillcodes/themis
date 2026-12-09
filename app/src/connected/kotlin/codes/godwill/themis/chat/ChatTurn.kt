@@ -20,6 +20,10 @@ import codes.godwill.themis.digest.CostEstimate
 import codes.godwill.themis.digest.DigestModel
 import codes.godwill.themis.digest.DigestProblem
 import codes.godwill.themis.core.digest.DigestScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** Why a question got no answer. Stored by name with the exchange; carries no text from anywhere. */
 enum class ChatProblem {
@@ -29,6 +33,9 @@ enum class ChatProblem {
 
     /** Stop was pressed after the chat had already changed something: the changes are kept, with their Undo. */
     STOPPED,
+
+    /** The app closed while the chat was changing things: the changes made are kept, with their Undo. */
+    INTERRUPTED,
     ;
 
     companion object {
@@ -143,6 +150,8 @@ class ChatTurn(
     ): TurnResult {
         for (round in 1..MAX_ROUNDS) {
             val body = ChatRequest.body(model, scope, messages, toolsAllowed = round < MAX_ROUNDS, ledger = ledger, system = system, readOnly = readOnly)
+            // Stopped while a change was being written: no further request goes.
+            currentCoroutineContext().ensureActive()
             val reply = client.send(body, key)
             if (reply is ChatCallResult.Failed) return TurnResult.Failed(ChatProblem.of(reply.problem), t.cost().takeIf { round > 1 }, t.calls, t.actions.toList())
             reply as ChatCallResult.Reply
@@ -197,14 +206,22 @@ class ChatTurn(
                     "and what is left, and they can ask again to carry on.",
             )
         }
-        return when (val outcome = w.apply(request, newActionId())) {
-            is WriteOutcome.Applied -> {
-                t.writes += request.size
-                t.actions += outcome.action
-                onAction(outcome.action)
-                tools.applied(outcome.action)
+        // Once a change starts it finishes and is recorded, Stop or not: a change applied with no
+        // record would have no Undo. Stop takes effect at the next request.
+        return withContext(NonCancellable) {
+            when (val outcome = w.apply(request, newActionId())) {
+                is WriteOutcome.Applied -> {
+                    t.writes += request.size
+                    t.actions += outcome.action
+                    onAction(outcome.action)
+                    tools.record(request, outcome.action)
+                    tools.applied(outcome.action)
+                }
+                is WriteOutcome.Refused -> {
+                    tools.refusedTransfers(outcome.noTransfer)
+                    tools.refused(outcome.reason)
+                }
             }
-            is WriteOutcome.Refused -> tools.refused(outcome.reason)
         }
     }
 

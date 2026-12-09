@@ -163,6 +163,12 @@ class AiShots {
         compose.everyLook("ai_changes") { Screen(base(c)) }
     }
 
+    /** Undo pressed on an older change while a newer one to the same payments stands: told what to do, under its line. */
+    @Test fun undoRefused() {
+        val c = powers()
+        compose.everyLook("ai_undo_refused") { Screen(base(c).copy(undoNotice = codes.godwill.themis.chat.UndoNotice("a1", codes.godwill.themis.chat.UndoRefusal.NEWER_CHANGE))) }
+    }
+
     @Test fun working() {
         val pending = PendingAnswer(
             "p1", "Label all my Uber rides", listOf(ChatTool.SEARCH, ChatTool.MARK_RIDE),

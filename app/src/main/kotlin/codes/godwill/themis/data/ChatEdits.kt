@@ -17,6 +17,7 @@ import codes.godwill.themis.data.db.MerchantAnswerRow
 import codes.godwill.themis.data.db.MetaRow
 import codes.godwill.themis.data.db.PersonAnswerRow
 import codes.godwill.themis.data.db.ThemisDatabase
+import codes.godwill.themis.data.db.ownerDecisions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -123,29 +124,55 @@ class ChatEdits(
 
     suspend fun withdrawTransferPair(out: TransactionKey, into: TransactionKey) = repository.withdrawTransferLink(out, into)
 
+    /** Gives [confirmed] as the answer on the pair again (an Undo putting back the owner's earlier answer). */
+    suspend fun answerTransferPair(out: TransactionKey, into: TransactionKey, confirmed: Boolean) = repository.confirmTransferLink(out, into, confirmed)
+
+    /** The latest answer on the pair, in either order: true one transfer, false not a transfer, null none. */
+    suspend fun transferAnswer(out: TransactionKey, into: TransactionKey): Boolean? {
+        val d = db.edits().ownerDecisions()
+        return when {
+            (out to into) in d.confirmedTransfers || (into to out) in d.confirmedTransfers -> true
+            (out to into) in d.rejectedTransfers || (into to out) in d.rejectedTransfers -> false
+            else -> null
+        }
+    }
+
     /**
      * "That was a ride", stored the way the ride question's Yes stores it (in the app and on the
      * notification): for a person with no standing answer, the payment gets ride-hailing and the
      * person is asked each time from now on (a driver is rarely the same twice). A person with a
      * standing answer keeps it, and a business or nameless payment gets the category on its own.
-     * Either way the payment's "what was this for?" prompt goes.
+     * Either way the payment's "what was this for?" prompt goes. All in one transaction: a Stop or
+     * a crash never leaves half the rides labelled. Returns the people who got "ask each time"
+     * from this (they had no answer before), so an Undo can take that answer away again.
      */
-    suspend fun markRides(keys: List<TransactionKey>) {
-        val memory = categories.currentMemory()
-        val ledger = categories.currentLedger()
-        val byKey = HashMap<TransactionKey, LedgerEntry>().also { m -> ledger.entries.forEach { e -> m[e.key] = e; e.aliases.forEach { m.putIfAbsent(it, e) } } }
-        val single = ArrayList<TransactionKey>()
-        for (key in keys) {
-            val e = byKey[key]
-            val person = e?.let { codes.godwill.themis.core.categories.categorise(it, memory).counterparty }?.takeIf { it.kind == CounterpartyKind.PERSON }
-            val stored = person?.let { memory.people[PersonKey(it, MoneyDirection.of(e))]?.mode }
-            if (person != null && (stored == null || stored == PersonMode.ASK_EACH_TIME)) {
-                repository.answerCategory(key, codes.godwill.themis.core.categories.RIDE_HAILING, PersonMode.ASK_EACH_TIME, null)
-            } else {
-                single += key
+    suspend fun markRides(keys: List<TransactionKey>): List<PersonKey> {
+        val labelled = LinkedHashSet<TransactionKey>()
+        val asked = LinkedHashSet<PersonKey>()
+        db.withTransaction {
+            val memory = categories.currentMemory()
+            val ledger = categories.currentLedger()
+            val byKey = HashMap<TransactionKey, LedgerEntry>().also { m -> ledger.entries.forEach { e -> m[e.key] = e; e.aliases.forEach { m.putIfAbsent(it, e) } } }
+            val single = ArrayList<TransactionKey>()
+            for (key in keys) {
+                val e = byKey[key]
+                val person = e?.let { codes.godwill.themis.core.categories.categorise(it, memory).counterparty }?.takeIf { it.kind == CounterpartyKind.PERSON }
+                val personKey = person?.let { PersonKey(it, MoneyDirection.of(e)) }
+                val stored = personKey?.let { memory.people[it]?.mode }
+                if (e != null && personKey != null && (stored == null || stored == PersonMode.ASK_EACH_TIME)) {
+                    categories.answer(e, codes.godwill.themis.core.categories.RIDE_HAILING, PersonMode.ASK_EACH_TIME, null)
+                    labelled += e.key
+                    labelled += e.aliases
+                    if (stored == null) asked += personKey
+                } else {
+                    single += key
+                }
             }
+            single.forEach { repository.setCategory(it, codes.godwill.themis.core.categories.RIDE_HAILING.value) }
+            labelled += single
         }
-        if (single.isNotEmpty()) setEntryCategories(single, codes.godwill.themis.core.categories.RIDE_HAILING.value)
+        if (labelled.isNotEmpty()) repository.labelled(labelled)
+        return asked.toList()
     }
 
     /** Records a balance and returns its row id, for the undo. */

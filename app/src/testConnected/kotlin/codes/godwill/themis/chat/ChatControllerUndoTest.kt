@@ -19,6 +19,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import codes.godwill.themis.core.chat.UndoStep
 import codes.godwill.themis.core.chat.ChatConversation
 import codes.godwill.themis.core.chat.ChatExchange
 import java.nio.file.Files
@@ -47,7 +49,7 @@ class ChatControllerUndoTest {
     }
     private val label = ChatTestData.tools(Triple("toolu_1", "set_category", """{"entries":["$id"],"category":"food.groceries"}"""))
 
-    private fun controller(client: ChatClient, w: Writer) = ChatController(
+    private fun controller(client: ChatClient, w: ChatWriter, store: ChatStore = this.store) = ChatController(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), source = { ChatTestData.data(it) }, keys = OneKeyVault(),
         client = client, store = store, preferences = InMemoryChatPreferences(true),
         ai = InMemoryDigestPreferences(scope = DigestScope.FULL_DETAIL), clock = { DigestTestData.asOf }, io = Dispatchers.Unconfined, writer = w,
@@ -151,5 +153,124 @@ class ChatControllerUndoTest {
         assertTrue(client.bodies.isEmpty(), "full detail went with only the totals-only agreement")
         assertEquals("Where did it go?", c.state.value.consentFor)
         assertEquals(null, c.state.value.pending)
+    }
+
+    /** Labels each entry it is asked to, recording an undo step per entry, so two changes to one entry overlap. */
+    private class StepWriter : ChatWriter {
+        val undone = mutableListOf<String>()
+        override suspend fun apply(request: WriteRequest, actionId: String): WriteOutcome {
+            val r = request as WriteRequest.SetCategory
+            return WriteOutcome.Applied(ChatAction(actionId, ActionKind.LABEL, r.size, r.category, 1L, r.entries, r.entries.map { UndoStep.EntryCategory(it, null, r.category) }))
+        }
+        override suspend fun undo(action: ChatAction): Boolean { undone += action.id; return true }
+    }
+
+    @Test fun `stop while a change is being written keeps the change with its undo`() {
+        val w = object : ChatWriter {
+            override suspend fun apply(request: WriteRequest, actionId: String): WriteOutcome {
+                delay(1_000)
+                return WriteOutcome.Applied(ChatAction(actionId, ActionKind.LABEL, request.size, "Groceries", 1L, (request as WriteRequest.SetCategory).entries, emptyList()))
+            }
+            override suspend fun undo(action: ChatAction) = true
+        }
+        val c = controller(ScriptedClient(label, ChatTestData.text("Done.")), w)
+        c.send("Label it")
+        c.stop()
+        val until = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < until && store.all().singleOrNull()?.exchanges?.singleOrNull() == null) Thread.sleep(20)
+        val kept = store.all().singleOrNull()?.exchanges?.singleOrNull()
+        assertEquals(ChatProblem.STOPPED.name, kept?.problem, "a change written as Stop was pressed was kept with no record or Undo")
+        assertEquals(1, kept!!.actions.size)
+    }
+
+    @Test fun `an older change is not undone while a newer one to the same payment stands`() {
+        val w = StepWriter()
+        val eatingOut = ChatTestData.tools(Triple("toolu_2", "set_category", """{"entries":["$id"],"category":"food.eating_out"}"""))
+        val c = controller(ScriptedClient(label, ChatTestData.text("Done."), eatingOut, ChatTestData.text("Changed.")), w)
+        c.send("Label it")
+        c.send("No, eating out")
+        val conversation = store.all().single()
+        val (older, newer) = conversation.exchanges.flatMap { it.actions }
+        c.undo(conversation.id, older.id)
+        assertTrue(w.undone.isEmpty(), "the older change was undone over the newer one, leaving the middle value")
+        assertEquals(UndoNotice(older.id, UndoRefusal.NEWER_CHANGE), c.state.value.undoNotice, "the owner was not told to undo the newer change first")
+        c.undo(conversation.id, newer.id)
+        c.undo(conversation.id, older.id)
+        assertEquals(listOf(newer.id, older.id), w.undone)
+    }
+
+    @Test fun `Undo still works when the answer could not be saved`() {
+        val failing = object : ChatStore {
+            override fun all(): List<ChatConversation> = emptyList()
+            override fun save(conversation: ChatConversation) = throw java.io.IOException("full")
+            override fun remove(id: String) = Unit
+            override fun clear() = Unit
+        }
+        val w = StepWriter()
+        val c = controller(ScriptedClient(label, ChatTestData.text("Done.")), w, failing)
+        c.send("Label it")
+        val open = c.state.value.open!!
+        val action = open.exchanges.single().actions.single()
+        c.undo(open.id, action.id)
+        assertEquals(listOf(action.id), w.undone, "Undo did nothing because the answer was never saved")
+        assertTrue(c.state.value.open!!.exchanges.single().actions.single().undone)
+    }
+
+    @Test fun `an Undo that finds nothing to put back says so`() {
+        val w = StepWriter()
+        val c = controller(ScriptedClient(label, ChatTestData.text("Done.")), w)
+        c.undo("no-such-conversation", "no-such-action")
+        assertTrue(w.undone.isEmpty())
+        assertEquals(UndoNotice("no-such-action", UndoRefusal.FAILED), c.state.value.undoNotice)
+    }
+
+    @Test fun `a change is kept as it is made, and the answer replaces that copy`() {
+        val w = StepWriter()
+        val client = ScriptedClient(label, ChatTestData.text("Done."))
+        val c = controller(client, w)
+        c.send("Label it")
+        val first = store.all().single()
+        val older = first.exchanges.single().actions.single()
+        // The next question writes, then waits on its second request.
+        val eatingOut = ChatTestData.tools(Triple("toolu_2", "set_category", """{"entries":["$id"],"category":"food.eating_out"}"""))
+        val second = ScriptedClient(eatingOut, ChatTestData.text("Changed."))
+        val gated = object : ChatClient {
+            var calls = 0
+            val gate = CompletableDeferred<Unit>()
+            override suspend fun send(body: String, key: ApiKey): ChatCallResult {
+                if (++calls == 2) gate.await()
+                return second.send(body, key)
+            }
+        }
+        val c2 = controller(gated, w)
+        c2.openConversation(first.id)
+        c2.send("And eating out?")
+        val kept = store.all().single().exchanges
+        assertEquals(ChatProblem.INTERRUPTED.name, kept.last().problem, "the change made mid-answer was not kept")
+        assertEquals(1, kept.last().actions.size)
+        // An Undo while the answer is still coming marks only that line on screen: no interrupted card appears there.
+        c2.undo(first.id, older.id)
+        assertTrue(c2.state.value.open!!.exchanges.none { it.problem == ChatProblem.INTERRUPTED.name })
+        gated.gate.complete(Unit)
+        val done = store.all().single().exchanges
+        assertEquals("Changed.", done.last().answer)
+        assertTrue(done.none { it.problem == ChatProblem.INTERRUPTED.name })
+    }
+
+    @Test fun `Undo refuses when the kept conversations cannot be read`() {
+        val w = StepWriter()
+        val c = controller(ScriptedClient(label, ChatTestData.text("Done.")), w)
+        c.send("Label it")
+        val open = c.state.value.open!!
+        val broken = object : ChatStore {
+            override fun all(): List<ChatConversation> = throw java.io.IOException("unreadable")
+            override fun save(conversation: ChatConversation) = Unit
+            override fun remove(id: String) = Unit
+            override fun clear() = Unit
+        }
+        val c2 = controller(ScriptedClient(ChatTestData.text("x")), w, broken)
+        c2.undo(open.id, open.exchanges.single().actions.single().id)
+        assertTrue(w.undone.isEmpty())
+        assertEquals(UndoRefusal.FAILED, c2.state.value.undoNotice?.reason)
     }
 }

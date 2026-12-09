@@ -272,4 +272,66 @@ class ChatTurnTest {
         val two = assertIs<TurnResult.Answered>(ChatTurn(ScriptedClient(reply("tool_use", 50_000), reply("end_turn", 50_000)), DigestModel.HAIKU, DigestScope.FULL_DETAIL, key).ask(conversation(), "Hi", ChatTestData.data()))
         assertEquals(2 * (100L + 50L + 5_000L + 500L), two.costMicroUsd)
     }
+
+    @Test fun `a category made earlier in the question can be used at once, and a review item cannot be dismissed twice`() = runBlocking {
+        val id = idOf(DigestTestData.PERSON)
+        val base = ChatTestData.data()
+        val data = codes.godwill.themis.core.chat.ChatData(
+            base.detail, base.asOfMs,
+            extras = codes.godwill.themis.core.chat.ChatExtras(review = listOf(codes.godwill.themis.core.chat.ChatReviewItem("r1", "UNCONFIRMED_TRANSFER", emptyList(), dismissed = false))),
+        )
+        val client = ScriptedClient(
+            ChatTestData.tools(Triple("toolu_1", "create_category", """{"name":"Gym"}""")),
+            ChatTestData.tools(Triple("toolu_2", "set_category", """{"entries":["$id"],"category":"Gym"}""")),
+            ChatTestData.tools(Triple("toolu_3", "dismiss_review_item", """{"id":"r1"}""")),
+            ChatTestData.tools(Triple("toolu_4", "dismiss_review_item", """{"id":"r1"}""")),
+            ChatTestData.text("Done."),
+        )
+        val applied = mutableListOf<codes.godwill.themis.core.chat.WriteRequest>()
+        val writer = object : codes.godwill.themis.core.chat.ChatWriter {
+            override suspend fun apply(request: codes.godwill.themis.core.chat.WriteRequest, actionId: String): codes.godwill.themis.core.chat.WriteOutcome {
+                applied += request
+                val undo = if (request is codes.godwill.themis.core.chat.WriteRequest.CreateCategory) listOf(codes.godwill.themis.core.chat.UndoStep.OwnCategory("own.gym")) else emptyList()
+                val kind = when (request) {
+                    is codes.godwill.themis.core.chat.WriteRequest.CreateCategory -> codes.godwill.themis.core.chat.ActionKind.CREATE_CATEGORY
+                    is codes.godwill.themis.core.chat.WriteRequest.DismissReview -> codes.godwill.themis.core.chat.ActionKind.DISMISS
+                    else -> codes.godwill.themis.core.chat.ActionKind.LABEL
+                }
+                return codes.godwill.themis.core.chat.WriteOutcome.Applied(codes.godwill.themis.core.chat.ChatAction(actionId, kind, 1, "Gym", 1L, emptyList(), undo))
+            }
+            override suspend fun undo(action: codes.godwill.themis.core.chat.ChatAction) = true
+        }
+        ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key, writer).ask(conversation(), "Make a Gym category and use it", data)
+        fun result(body: Int) = (messages(client.bodies[body]).last()["content"] as JsonValue.Arr).items.single() as JsonValue.Obj
+        assertNull(result(2).fields["is_error"], "the new category was refused: " + (result(2).fields["content"] as JsonValue.Str).value)
+        assertEquals("own.gym", (applied[1] as codes.godwill.themis.core.chat.WriteRequest.SetCategory).category)
+        assertNull(result(3).fields["is_error"])
+        assertEquals(JsonValue.Bool(true), result(4).fields["is_error"], "one review item was dismissed twice")
+        assertEquals(3, applied.size)
+    }
+
+    @Test fun `a pair refused as one move cannot be marked one entry at a time later in the question`() = runBlocking {
+        val data = ChatTestData.data()
+        val ids = codes.godwill.themis.core.chat.ChatTools(data, DigestScope.FULL_DETAIL, FigureBook()).ids
+        val two = data.detail.ledger.entries.take(2)
+        val (a, b) = two.map { ids.idOf(it.key)!! }
+        val client = ScriptedClient(
+            ChatTestData.tools(Triple("toolu_1", "mark_transfer", """{"entries":["$a","$b"]}""")),
+            ChatTestData.tools(Triple("toolu_2", "mark_transfer", """{"entries":["$a"]}"""), Triple("toolu_3", "mark_transfer", """{"entries":["$b"]}""")),
+            ChatTestData.text("Couldn't."),
+        )
+        val applied = mutableListOf<codes.godwill.themis.core.chat.WriteRequest>()
+        val writer = object : codes.godwill.themis.core.chat.ChatWriter {
+            override suspend fun apply(request: codes.godwill.themis.core.chat.WriteRequest, actionId: String): codes.godwill.themis.core.chat.WriteOutcome {
+                applied += request
+                val r = request as codes.godwill.themis.core.chat.WriteRequest.MarkTransfer
+                return if (r.entries.size == 2) codes.godwill.themis.core.chat.WriteOutcome.Refused("not one move", noTransfer = r.entries)
+                else codes.godwill.themis.core.chat.WriteOutcome.Applied(codes.godwill.themis.core.chat.ChatAction(actionId, codes.godwill.themis.core.chat.ActionKind.TRANSFER, 1, null, 1L, r.entries, emptyList()))
+            }
+            override suspend fun undo(action: codes.godwill.themis.core.chat.ChatAction) = true
+        }
+        val result = ChatTurn(client, DigestModel.HAIKU, DigestScope.FULL_DETAIL, key, writer).ask(conversation(), "Those are transfers", data)
+        assertEquals(1, applied.size, "a refused pair was marked one entry at a time")
+        assertTrue(result.actions.isEmpty())
+    }
 }

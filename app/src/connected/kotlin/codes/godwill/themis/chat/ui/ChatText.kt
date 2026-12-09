@@ -119,6 +119,7 @@ internal fun problemText(p: ChatProblem): Pair<Int, Int> = when (p) {
     ChatProblem.TIMED_OUT -> R.string.chat_error_timed_out_title to R.string.chat_error_timed_out_body
     ChatProblem.CUT_SHORT -> R.string.chat_error_cut_short_title to R.string.chat_error_cut_short_body
     ChatProblem.STOPPED -> R.string.ai_error_stopped_title to R.string.ai_error_stopped_body
+    ChatProblem.INTERRUPTED -> R.string.chat_error_interrupted_title to R.string.chat_error_interrupted_body
     ChatProblem.DECLINED -> R.string.chat_error_declined_title to R.string.chat_error_declined_body
     ChatProblem.BAD_RESPONSE, ChatProblem.NOT_KEPT -> R.string.chat_error_bad_response_title to R.string.chat_error_bad_response_body
 }

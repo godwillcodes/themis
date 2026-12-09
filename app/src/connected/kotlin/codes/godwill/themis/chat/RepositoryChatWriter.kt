@@ -5,12 +5,15 @@ import codes.godwill.themis.core.categories.CounterpartyId
 import codes.godwill.themis.core.categories.CounterpartyKind
 import codes.godwill.themis.core.categories.MoneyDirection
 import codes.godwill.themis.core.categories.OwnCategories
+import codes.godwill.themis.core.categories.PersonMode
 import codes.godwill.themis.core.chat.ActionKind
 import codes.godwill.themis.core.chat.ChatAction
 import codes.godwill.themis.core.chat.ChatWriter
 import codes.godwill.themis.core.chat.UndoStep
 import codes.godwill.themis.core.chat.WriteOutcome
 import codes.godwill.themis.core.chat.WriteRequest
+import codes.godwill.themis.core.engine.EngineSettings
+import codes.godwill.themis.core.engine.TransferPairs
 import codes.godwill.themis.data.CategoryStore
 import codes.godwill.themis.data.ChatEdits
 
@@ -36,9 +39,16 @@ class RepositoryChatWriter(
                 val state = edits.now()
                 val found = request.entries.map { it to state.entry(it) }
                 if (found.any { it.second == null }) return WriteOutcome.Refused("Some of those entries are no longer in the ledger. Search again.")
-                val undo = found.map { (k, e) -> UndoStep.EntryCategory(k, state.override(e!!), request.category) }
+                val undo = ArrayList<UndoStep>(found.map { (k, e) -> UndoStep.EntryCategory(k, state.override(e!!), request.category) })
                 // A ride is stored as the ride question's Yes stores it, so the app and the notification agree.
-                if (request.ride) edits.markRides(request.entries) else edits.setEntryCategories(request.entries, request.category)
+                // A person it gave "ask each time" (they had no answer) loses that answer again on Undo.
+                if (request.ride) {
+                    edits.markRides(request.entries).forEach { p ->
+                        undo += UndoStep.PersonRule(p.person.value, p.direction.name, null, null, null, appliedMode = PersonMode.ASK_EACH_TIME.name)
+                    }
+                } else {
+                    edits.setEntryCategories(request.entries, request.category)
+                }
                 action(if (request.ride) ActionKind.RIDE else ActionKind.LABEL, request.entries, categoryName(request.category), undo)
             }
             is WriteRequest.SetCategoryForAll -> {
@@ -91,11 +101,25 @@ class RepositoryChatWriter(
                 val entries = found.map { it.second!! }
                 val outs = entries.filter { MoneyDirection.of(it) == MoneyDirection.OUT }
                 val ins = entries.filter { MoneyDirection.of(it) == MoneyDirection.IN }
-                if (request.isTransfer && entries.size == 2 && outs.size == 1 && ins.size == 1 && outs[0].amount.currency == ins[0].amount.currency &&
-                    entries.all { edits.transferMark(it) == null }
-                ) {
-                    edits.confirmTransferPair(outs[0].key, ins[0].key)
-                    return action(ActionKind.TRANSFER, request.entries, null, listOf(UndoStep.TransferLink(outs[0].key, ins[0].key)))
+                if (request.isTransfer && outs.isNotEmpty() && ins.isNotEmpty() && entries.size != 2) {
+                    // Money out and money in together are a pair to check, never a batch of one-sided marks.
+                    return WriteOutcome.Refused(
+                        "Money out and money in marked together must be one pair: one money-out and one money-in entry, in a call of their own, so it can be checked. Nothing was changed.",
+                    )
+                }
+                if (!request.isTransfer && entries.size == 2 && outs.size == 1 && ins.size == 1 && edits.transferAnswer(outs[0].key, ins[0].key) == true) {
+                    // A pair confirmed as one move is undone as a pair, the review screen's Not a transfer: marks alone would not undo it.
+                    edits.answerTransferPair(outs[0].key, ins[0].key, false)
+                    return action(ActionKind.NOT_TRANSFER, request.entries, null, listOf(UndoStep.TransferLink(outs[0].key, ins[0].key, previous = true, applied = false)))
+                }
+                if (request.isTransfer && entries.size == 2 && outs.size == 1 && ins.size == 1) {
+                    // Only a pair that can be the same money: the rule the engine holds every confirmed pair to.
+                    TransferPairs.problem(outs[0], ins[0])?.let { return WriteOutcome.Refused(pairRefusal(it), noTransfer = request.entries) }
+                    if (entries.all { edits.transferMark(it) == null }) {
+                        val previous = edits.transferAnswer(outs[0].key, ins[0].key)
+                        edits.confirmTransferPair(outs[0].key, ins[0].key)
+                        return action(ActionKind.TRANSFER, request.entries, null, listOf(UndoStep.TransferLink(outs[0].key, ins[0].key, previous)))
+                    }
                 }
                 val undo = found.map { (k, e) -> UndoStep.TransferMark(k, edits.transferMark(e!!), request.isTransfer) }
                 edits.setTransferMarks(request.entries.associateWith { request.isTransfer })
@@ -136,7 +160,7 @@ class RepositoryChatWriter(
                     if (e == null || state.override(e) == step.applied) edits.setEntryCategories(listOf(step.key), step.previous)
                 }
                 is UndoStep.MerchantRule -> if (state.merchantRule(step.counterparty) == step.applied) edits.setMerchantRule(step.counterparty, step.previous)
-                is UndoStep.PersonRule -> if (state.personRule(step.person, step.direction)?.second == step.applied) {
+                is UndoStep.PersonRule -> if (state.personRule(step.person, step.direction).let { r -> r?.second == step.applied && (step.appliedMode == null || r?.first == step.appliedMode) }) {
                     edits.setPersonRule(step.person, step.direction, step.previousMode, step.previousCategory)
                 }
                 is UndoStep.Note -> {
@@ -147,7 +171,13 @@ class RepositoryChatWriter(
                     val e = state.entry(step.key)
                     if (e == null || edits.transferMark(e) == step.applied) marks[step.key] = step.previous
                 }
-                is UndoStep.TransferLink -> edits.withdrawTransferPair(step.out, step.into)
+                // Only while the chat's confirmation is still the latest answer: the owner's earlier one comes back.
+                is UndoStep.TransferLink -> if (edits.transferAnswer(step.out, step.into) == step.applied && step.previous != step.applied) {
+                    when (val previous = step.previous) {
+                        null -> edits.withdrawTransferPair(step.out, step.into)
+                        else -> edits.answerTransferPair(step.out, step.into, previous)
+                    }
+                }
                 is UndoStep.BalanceAnchor -> edits.removeBalance(step.rowId)
                 is UndoStep.Alias -> if (edits.alias(step.counterparty) == step.applied) edits.setAlias(step.counterparty, step.previous)
                 is UndoStep.Review -> edits.setDismissed(step.reviewId, step.previouslyDismissed)
@@ -156,6 +186,18 @@ class RepositoryChatWriter(
         }
         if (marks.isNotEmpty()) edits.setTransferMarks(marks)
         return true
+    }
+
+    /** What the model reads when a pair cannot be one move: why, and what it may do instead. */
+    private fun pairRefusal(problem: TransferPairs.Problem): String {
+        val why = when (problem) {
+            TransferPairs.Problem.NOT_A_TRANSFER_KIND -> "one of them is a kind of payment that never moves money between the owner's accounts"
+            TransferPairs.Problem.SAME_ACCOUNT -> "both are on the same account"
+            TransferPairs.Problem.TOO_FAR_APART -> "they are more than ${EngineSettings().lateMatchWindowMs / 3_600_000} hours apart"
+            TransferPairs.Problem.AMOUNTS_DIFFER ->
+                "the money out must equal the money in, or be larger by at most a bank charge of KSh ${EngineSettings().transferFeeLimitMinor / 100}"
+        }
+        return "Those two cannot be one move between the owner's accounts: $why. Nothing was changed, and they stay as they count now. Tell the owner why."
     }
 
     private fun accountWord(p: codes.godwill.themis.core.Provider) = when (p) {
