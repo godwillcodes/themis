@@ -67,8 +67,8 @@ data class DailyUpdate(
 
     companion object {
         const val CURRENCY = "KES"
-        const val USUAL_DAYS = 28
-        const val MIN_USUAL_DAYS = 7
+        const val USUAL_DAYS = UsualDay.DAYS
+        const val MIN_USUAL_DAYS = UsualDay.MIN_DAYS
 
         /**
          * Within this many percent either way (of the figure compared with) reads as "about the
@@ -109,15 +109,8 @@ fun dailyUpdate(ledger: Ledger, nowMs: Long): DailyUpdate {
     val biggest = todayLines.maxWithOrNull(compareBy<codes.godwill.themis.core.engine.FigureLine> { it.amount.minorUnits }.thenByDescending { it.key.value })
         ?.let { line -> DailyUpdate.Biggest(line.key, line.amount, byKey[line.key]?.counterpartyName?.trim()?.takeIf { it.isNotEmpty() }) }
 
-    // The usual day: whole days before today that the ledger covers, at most the last 28.
-    val firstDay = ledger.entries.minOfOrNull { it.occurredAtMs }?.let { first ->
-        val day = Instant.ofEpochMilli(first).atZone(NAIROBI).toLocalDate()
-        if (first == start(day)) day else day.plusDays(1)
-    }
-    val usual = firstDay?.let { first ->
-        val days = (1..DailyUpdate.USUAL_DAYS).map { today.minusDays(it.toLong()) }.filter { !it.isBefore(first) }
-        if (days.size < DailyUpdate.MIN_USUAL_DAYS) null else median(days.map { d -> out(start(d), start(d.plusDays(1))).minorUnits }, currency)
-    }
+    // The usual day: the shared rule (the daily coach reads the same one).
+    val usual = UsualDay.of(ledger, today, currency)?.amount
 
     val monthStart = start(today.withDayOfMonth(1))
     val monthSoFar = out(monthStart, until)

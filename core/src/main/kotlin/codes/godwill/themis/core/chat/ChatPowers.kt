@@ -32,14 +32,16 @@ data class ChatReviewItem(val id: String, val reason: String, val entries: List<
 }
 
 /**
- * Who paid for an income entry. The engine's payer names (IncomeSources, once integrated) plug in
- * here; until then it is the name the message printed.
+ * Who paid for an income entry. [Engine] is the engine's own rule ([IncomeSources.payerOf]: only money
+ * paid in has a payer, the name exactly as printed), the one the insights' "Where your money came
+ * from" uses, so the chat and the screens name the same payers.
  */
 fun interface PayerSource {
     fun payerOf(entry: LedgerEntry): String?
 
     companion object {
         val ByCounterparty = PayerSource { it.counterpartyName?.trim()?.takeIf { n -> n.isNotEmpty() } }
+        val Engine = PayerSource { codes.godwill.themis.core.income.IncomeSources.payerOf(it) }
     }
 }
 
@@ -50,7 +52,9 @@ class ChatExtras(
     val review: List<ChatReviewItem> = emptyList(),
     /** Display names the owner (or the chat) gave, by counterparty id. The stored data is untouched. */
     val aliases: Map<String, String> = emptyMap(),
-    val payers: PayerSource = PayerSource.ByCounterparty,
+    val payers: PayerSource = PayerSource.Engine,
+    /** The balance check's answers per account (core BalanceCheck): when last answered, and any "Ask me later". */
+    val balanceChecks: List<codes.godwill.themis.core.balances.BalanceCheckRecord> = emptyList(),
 ) {
     override fun toString(): String = "ChatExtras(hidden)"
 
@@ -178,6 +182,10 @@ sealed interface UndoStep {
     data class TransferMark(val key: TransactionKey, val previous: Boolean?, val applied: Boolean?) : UndoStep {
         override fun toString(): String = "UndoStep.TransferMark(hidden)"
     }
+    /** The chat confirmed [out] and [into] as one transfer (the engine's own pairing path); undo takes the answer back. */
+    data class TransferLink(val out: TransactionKey, val into: TransactionKey) : UndoStep {
+        override fun toString(): String = "UndoStep.TransferLink(hidden)"
+    }
     data class BalanceAnchor(val rowId: Long) : UndoStep {
         override fun toString(): String = "UndoStep.BalanceAnchor(hidden)"
     }
@@ -254,6 +262,7 @@ class ChatAction(
             )
             is UndoStep.Note -> Json.obj("t" to Json.str("note"), "key" to Json.str(u.key.value), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.TransferMark -> Json.obj("t" to Json.str("transfer"), "key" to Json.str(u.key.value), "prev" to (u.previous?.let { JsonValue.Bool(it) } ?: JsonValue.Null), "set" to (u.applied?.let { JsonValue.Bool(it) } ?: JsonValue.Null))
+            is UndoStep.TransferLink -> Json.obj("t" to Json.str("transfer_link"), "out" to Json.str(u.out.value), "into" to Json.str(u.into.value))
             is UndoStep.BalanceAnchor -> Json.obj("t" to Json.str("anchor"), "row" to Json.str(u.rowId.toString()))
             is UndoStep.Alias -> Json.obj("t" to Json.str("alias"), "cp" to Json.str(u.counterparty), "prev" to opt(u.previous), "set" to opt(u.applied))
             is UndoStep.Review -> Json.obj("t" to Json.str("review"), "id" to Json.str(u.reviewId), "prev" to JsonValue.Bool(u.previouslyDismissed))
@@ -270,6 +279,7 @@ class ChatAction(
                 "person_rule" -> UndoStep.PersonRule(s("cp")!!, s("dir")!!, s("mode"), s("prev"), s("set"))
                 "note" -> UndoStep.Note(key(), s("prev"), s("set"))
                 "transfer" -> UndoStep.TransferMark(key(), (o["prev"] as? JsonValue.Bool)?.value, (o["set"] as? JsonValue.Bool)?.value)
+                "transfer_link" -> UndoStep.TransferLink(TransactionKey.restore(s("out")!!), TransactionKey.restore(s("into")!!))
                 "anchor" -> UndoStep.BalanceAnchor(s("row")!!.toLong())
                 "alias" -> UndoStep.Alias(s("cp")!!, s("prev"), s("set"))
                 "review" -> UndoStep.Review(s("id")!!, (o["prev"] as JsonValue.Bool).value)

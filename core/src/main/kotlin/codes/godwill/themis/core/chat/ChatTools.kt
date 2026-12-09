@@ -404,6 +404,10 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
      */
     private fun groupKey(by: GroupBy, e: LedgerEntry): String = when (by) {
         GroupBy.WHO, GroupBy.MERCHANT, GroupBy.PERSON -> CounterpartyId.of(e)?.value?.let { groupOf(by, e) + "\u0000" + it } ?: groupOf(by, e)
+        // One payer however the messages spell it ("Acme Limited", "ACME LIMITED."), as IncomeSources groups them.
+        // The name sent is the grouping key itself: capitals, letters and digits only, any title dropped.
+        GroupBy.PAYER -> data.extras.payers.payerOf(e)?.let(codes.godwill.themis.core.income.IncomeSources::payerKey)?.takeIf { it.isNotEmpty() }
+            ?.let { plain(it, MAX_RAW_NAME) + "\u0000payer" } ?: groupOf(by, e)
         else -> groupOf(by, e)
     }
 
@@ -1023,7 +1027,8 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             treatmentShort(e.treatment),
             plainAmount(e.amount),
             e.fee?.takeIf { it.minorUnits != 0L }?.let(::plainAmount),
-            cell(nameOf(e)) + (if (e.treatment == Treatment.INCOME) data.extras.payers.payerOf(e)?.takeIf { it != e.counterpartyName }?.let { " (payer " + cell(it) + ")" }.orEmpty() else ""),
+            // Every income says who paid it, or plainly that its messages name nobody (never a guess).
+            cell(nameOf(e)) + (if (e.treatment == Treatment.INCOME) data.extras.payers.payerOf(e)?.let { " (payer " + cell(it) + ")" } ?: " (no payer named)" else ""),
             cell(e.counterpartyNumber),
             data.detail.categoryOf(e) ?: "",
             cell(noteOf(e)),
@@ -1034,7 +1039,7 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
 
     private fun balanceTable(sb: StringBuilder) {
         val withBalance = entries.filter { it.balanceAfter?.currency == currency }
-        if (withBalance.isEmpty() && data.detail.anchors.isEmpty()) return
+        if (withBalance.isEmpty() && data.detail.anchors.isEmpty() && data.extras.balanceChecks.isEmpty()) return
         sb.append("\n## Balances: the last one each account printed in each month\n")
         for ((acct, list) in withBalance.groupBy { it.account }.toSortedMap()) {
             val byMonth = list.groupBy { YearMonth.from(DigestPeriod.dateOf(it.occurredAtMs)) }.toSortedMap()
@@ -1042,8 +1047,15 @@ class ChatTools(private val data: ChatData, private val scope: DigestScope, priv
             sb.append(byMonth.entries.joinToString("; ") { (m, l) -> m.toString() + " " + plainAmount(l.last().balanceAfter!!) }).append('\n')
         }
         for (a in data.detail.anchors.sortedBy { it.atMs }) {
-            sb.append("The owner said ").append(accountName(a.account)).append(" held ").append(plainAmount(a.amount))
-                .append(" on ").append(DigestPeriod.dateOf(a.atMs)).append('\n')
+            // "Confirmed": the owner answered Right to the balance check on the worked-out figure; "said": typed it.
+            sb.append(if (a.confirmed) "The owner confirmed " else "The owner said ").append(accountName(a.account)).append(" held ").append(plainAmount(a.amount))
+                .append(" on ").append(DigestPeriod.dateOf(a.atMs)).append(if (a.confirmed) " (the worked-out figure, answered Right to the balance check)" else "").append('\n')
+        }
+        for (r in data.extras.balanceChecks.sortedBy { it.account.name }) {
+            sb.append("Balance check, ").append(accountName(r.account)).append(": ")
+            sb.append(r.lastAnsweredAtMs?.let { "last answered " + DigestPeriod.dateOf(it) } ?: "never answered")
+            r.snoozedUntilMs?.takeIf { it > data.asOfMs }?.let { sb.append("; the owner asked to be asked later, not before ").append(DigestPeriod.dateOf(it)) }
+            sb.append('\n')
         }
     }
 

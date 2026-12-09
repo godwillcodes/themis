@@ -115,6 +115,39 @@ class ChatEdits(
         marks.entries.groupBy({ it.value }, { it.key }).forEach { (mark, keys) -> repository.markTransfers(keys, mark) }
     }
 
+    /**
+     * Confirms [out] and [into] as one move between the owner's accounts, the way the review screen
+     * does (an owner-confirmed pair: a debit larger than what arrived keeps the difference as a fee).
+     */
+    suspend fun confirmTransferPair(out: TransactionKey, into: TransactionKey) = repository.confirmTransferLink(out, into, true)
+
+    suspend fun withdrawTransferPair(out: TransactionKey, into: TransactionKey) = repository.withdrawTransferLink(out, into)
+
+    /**
+     * "That was a ride", stored the way the ride question's Yes stores it (in the app and on the
+     * notification): for a person with no standing answer, the payment gets ride-hailing and the
+     * person is asked each time from now on (a driver is rarely the same twice). A person with a
+     * standing answer keeps it, and a business or nameless payment gets the category on its own.
+     * Either way the payment's "what was this for?" prompt goes.
+     */
+    suspend fun markRides(keys: List<TransactionKey>) {
+        val memory = categories.currentMemory()
+        val ledger = categories.currentLedger()
+        val byKey = HashMap<TransactionKey, LedgerEntry>().also { m -> ledger.entries.forEach { e -> m[e.key] = e; e.aliases.forEach { m.putIfAbsent(it, e) } } }
+        val single = ArrayList<TransactionKey>()
+        for (key in keys) {
+            val e = byKey[key]
+            val person = e?.let { codes.godwill.themis.core.categories.categorise(it, memory).counterparty }?.takeIf { it.kind == CounterpartyKind.PERSON }
+            val stored = person?.let { memory.people[PersonKey(it, MoneyDirection.of(e))]?.mode }
+            if (person != null && (stored == null || stored == PersonMode.ASK_EACH_TIME)) {
+                repository.answerCategory(key, codes.godwill.themis.core.categories.RIDE_HAILING, PersonMode.ASK_EACH_TIME, null)
+            } else {
+                single += key
+            }
+        }
+        if (single.isNotEmpty()) setEntryCategories(single, codes.godwill.themis.core.categories.RIDE_HAILING.value)
+    }
+
     /** Records a balance and returns its row id, for the undo. */
     suspend fun addBalance(account: Provider, amount: Money, atMs: Long): Long {
         require(account in BALANCE_ACCOUNTS) { "That account carries no balance." }

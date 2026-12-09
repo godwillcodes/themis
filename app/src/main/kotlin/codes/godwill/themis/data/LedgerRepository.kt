@@ -422,6 +422,12 @@ class LedgerRepository(
     suspend fun confirmTransferLink(out: TransactionKey, into: TransactionKey, confirmed: Boolean): ScanResult =
         confirmTransferLinks(listOf(out to into), confirmed)
 
+    /** Takes back the owner's answer on [out] and [into] (an Undo): the engine pairs them, or not, on its own again. */
+    suspend fun withdrawTransferLink(out: TransactionKey, into: TransactionKey): ScanResult {
+        db.edits().insert(LinkEditRow(kind = LinkKind.TRANSFER_CLEAR.name, fromKey = out.value, toKey = into.value, confirmed = false, madeAtMs = clock()))
+        return ingestor.rebuildLedger(ScanTrigger.OWNER_EDIT)
+    }
+
     /** Several answers at once (for example "none of these" on an ambiguous group), with one rebuild. */
     suspend fun confirmTransferLinks(pairs: List<Pair<TransactionKey, TransactionKey>>, confirmed: Boolean): ScanResult {
         val now = clock()

@@ -301,7 +301,13 @@ data class LinkEditRow(
     override fun toString(): String = "LinkEditRow(hidden)"
 }
 
-enum class LinkKind { REFUND, TRANSFER }
+enum class LinkKind {
+    REFUND,
+    TRANSFER,
+
+    /** Takes back the owner's answer on a transfer pair (an Undo), so the engine decides it again. */
+    TRANSFER_CLEAR,
+}
 
 /** The owner's reason for a balance gap, keyed by the engine's GapId, or cleared (null). */
 @Entity(tableName = "edit_gap_reason", indices = [Index("gap_id")])

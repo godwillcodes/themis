@@ -113,7 +113,7 @@ class CoachWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val outcome = CoachWork.runner(applicationContext).run(kind)
         val retry = outcome is CoachOutcome.Failed && outcome.problem.retryable() && runAttemptCount + 1 < CoachWork.MAX_ATTEMPTS
         if (retry) return Result.retry()
-        if (outcome is CoachOutcome.Done) CoachNotifier.post(applicationContext, outcome.plan, outcome.headline)
+        if (outcome is CoachOutcome.Done) CoachNotifier.postOrHold(applicationContext, outcome.plan, outcome.headline)
         runCatching { CoachWork.pin(applicationContext, id, kind) }
         return Result.success()
     }
@@ -153,23 +153,61 @@ object CoachNotifier {
         override fun toString(): String = "Shown(hidden)"
     }
 
-    fun shown(context: Context, plan: CoachPlan, headline: String, redact: Boolean): Shown {
-        val ready = context.getString(if (plan.kind == CoachKind.EVENING) R.string.ai_coach_ready_evening else R.string.ai_coach_ready_morning)
+    fun shown(context: Context, plan: CoachPlan, headline: String, redact: Boolean): Shown =
+        shown(context, plan.kind, plan.targetNext, plan.currency, headline, redact)
+
+    private fun shown(context: Context, kind: CoachKind, targetNext: Long?, currency: String, headline: String, redact: Boolean): Shown {
+        val ready = context.getString(if (kind == CoachKind.EVENING) R.string.ai_coach_ready_evening else R.string.ai_coach_ready_morning)
         if (redact) return Shown(ready, null)
-        val target = plan.targetNext?.let { context.getString(R.string.ai_coach_target, MoneyFormat.format(UiMoney(it, plan.currency))) }
+        val target = targetNext?.let { context.getString(R.string.ai_coach_target, MoneyFormat.format(UiMoney(it, currency))) }
         return Shown(headline.ifBlank { ready }, target)
     }
 
-    fun post(context: Context, plan: CoachPlan, headline: String, redact: Boolean = NotificationPrivacy.redact(context)) {
+    /**
+     * When the reading's notification must wait: the end of the owner's quiet hours (the same ones
+     * every other notification keeps) when [nowMs] is inside them, else null. Pure, for the tests.
+     */
+    fun heldUntil(nowMs: Long, quiet: codes.godwill.themis.notify.QuietHours?): Long? =
+        quiet?.takeIf { it.contains(nowMs) }?.endAfter(nowMs)
+
+    /**
+     * Posts the reading now, or, inside quiet hours, holds it: a one-off work posts it when they end
+     * (the reading itself is already in Ask Themis). Returns the moment it is held until, or null.
+     */
+    fun postOrHold(context: Context, plan: CoachPlan, headline: String, nowMs: Long = System.currentTimeMillis()): Long? {
+        val quiet = (context.applicationContext as? codes.godwill.themis.data.GraphOwner)?.graph?.notificationSettings?.quietHours()
+        val until = heldUntil(nowMs, quiet)
+        if (until == null) {
+            post(context, plan.kind, plan.targetNext, plan.currency, headline)
+            return null
+        }
+        val data = androidx.work.Data.Builder()
+            .putString(CoachHeldWorker.KIND, plan.kind.id)
+            .putString(CoachHeldWorker.HEADLINE, headline)
+            .putString(CoachHeldWorker.CURRENCY, plan.currency)
+            .apply { plan.targetNext?.let { putLong(CoachHeldWorker.TARGET, it) } }
+            .build()
+        val request = androidx.work.OneTimeWorkRequestBuilder<CoachHeldWorker>()
+            .setInitialDelay(until - nowMs, TimeUnit.MILLISECONDS)
+            .setInputData(data)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(CoachHeldWorker.NAME, androidx.work.ExistingWorkPolicy.REPLACE, request)
+        return until
+    }
+
+    fun post(context: Context, plan: CoachPlan, headline: String, redact: Boolean = NotificationPrivacy.redact(context)) =
+        post(context, plan.kind, plan.targetNext, plan.currency, headline, redact)
+
+    internal fun post(context: Context, kind: CoachKind, targetNext: Long?, currency: String, headline: String, redact: Boolean = NotificationPrivacy.redact(context)) {
         if (!MorningNotifier.permitted(context)) return
         ensureChannel(context)
-        val s = shown(context, plan, headline, redact)
+        val s = shown(context, kind, targetNext, currency, headline, redact)
         val open = PendingIntent.getActivity(
             context, ID,
             Intent(context, MainActivity::class.java).setAction(ACTION_COACH).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val ready = context.getString(if (plan.kind == CoachKind.EVENING) R.string.ai_coach_ready_evening else R.string.ai_coach_ready_morning)
+        val ready = context.getString(if (kind == CoachKind.EVENING) R.string.ai_coach_ready_evening else R.string.ai_coach_ready_morning)
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(AndroidPromptPoster.SMALL_ICON).setContentTitle(ready).setLocalOnly(true).build()
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(AndroidPromptPoster.SMALL_ICON)
@@ -186,5 +224,25 @@ object CoachNotifier {
         } catch (_: SecurityException) {
             // The permission was taken away between the check and the post: nothing is shown.
         }
+    }
+}
+
+/** Posts a coach reading held through quiet hours, once they end. The app lock is read at posting time. */
+class CoachHeldWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val kind = CoachWork.kindOf(inputData.getString(KIND)) ?: return Result.success()
+        val headline = inputData.getString(HEADLINE).orEmpty()
+        val currency = inputData.getString(CURRENCY) ?: return Result.success()
+        val target = if (inputData.hasKeyWithValueOfType(TARGET, java.lang.Long::class.java)) inputData.getLong(TARGET, 0L) else null
+        CoachNotifier.post(applicationContext, kind, target, currency, headline)
+        return Result.success()
+    }
+
+    companion object {
+        const val NAME = "themis.coach-held"
+        const val KIND = "kind"
+        const val HEADLINE = "headline"
+        const val CURRENCY = "currency"
+        const val TARGET = "target"
     }
 }

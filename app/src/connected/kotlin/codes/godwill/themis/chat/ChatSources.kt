@@ -51,7 +51,9 @@ object ChatSources {
         val review = graph.repository.reviewItems().first().filterIsInstance<ReviewEntry.Ledger>().map { r ->
             ChatReviewItem(r.item.id.value, r.item.reason.name, r.item.entries, r.resolvedByOwner)
         }
-        return ChatExtras(categories = categories, rules = rules, review = review, aliases = graph.chatEdits.currentAliases())
+        return ChatExtras(categories = categories, rules = rules, review = review, aliases = graph.chatEdits.currentAliases(), payers = codes.godwill.themis.core.chat.PayerSource.Engine,
+            balanceChecks = graph.repository.balanceChecks().first(),
+        )
     }
 
     suspend fun load(context: Context, nowMs: Long): ChatData? {
@@ -74,7 +76,10 @@ object ChatSources {
                 edit.note?.let { notes[e.key] = it }
                 if (edit.labels.isNotEmpty()) labels[e.key] = edit.labels
             }
-            val detail = DigestDetail(ledger, categoryOf = { categories[it.key] }, notes = notes, labels = labels, categoryNames = repository.digestCategoryNames())
+            val detail = DigestDetail(ledger, categoryOf = { categories[it.key] }, notes = notes, labels = labels, categoryNames = repository.digestCategoryNames(),
+                // The balances the owner typed or confirmed, so the chat's balances are the cards' balances.
+                anchors = repository.balanceAnchors().first(),
+            )
             // Recurring payments come from the insights; a chat without them still answers everything else.
             val recurring = if (ledger.entries.isEmpty()) {
                 null

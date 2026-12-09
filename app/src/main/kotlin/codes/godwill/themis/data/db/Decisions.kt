@@ -19,7 +19,7 @@ suspend fun EditDao.ownerDecisions(): OwnerDecisions =
  *
  *  - A transfer link answers for its two entries in either order: confirmed, they are one
  *    transfer (from_key is the money-out side, to_key the money-in side); not confirmed, they
- *    are never paired.
+ *    are never paired. A clear row takes the pair's answer back (Undo), so the engine decides it.
  *  - A refund link answers for its (refund, debit) pair. A refund keeps at most one confirmed
  *    debit, the latest confirmed.
  *  - A transfer mark of true makes the entry a one-sided transfer. False says it is not a
@@ -46,6 +46,8 @@ fun ownerDecisions(
                 transferAnswers.remove(pair)
                 transferAnswers[pair] = row
             }
+            // The answer on the pair is taken back: neither confirmed nor refused.
+            LinkKind.TRANSFER_CLEAR.name -> transferAnswers.remove(setOf(row.fromKey, row.toKey))
             LinkKind.REFUND.name -> {
                 val pair = row.fromKey to row.toKey
                 refundAnswers.remove(pair)

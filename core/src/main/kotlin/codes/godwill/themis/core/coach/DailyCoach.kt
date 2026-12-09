@@ -68,8 +68,11 @@ class CoachPlan(
     val upcoming: Long,
     val upcomingKeys: List<TransactionKey>,
     val daysLeft: Int,
-    /** The median day of the 28 before [day], zero days included. */
-    val usualDay: Long,
+    /**
+     * A usual day before [day] ([codes.godwill.themis.core.daily.UsualDay], the daily update's rule):
+     * the median of the 28 before, zero days included; null with under a week of history.
+     */
+    val usualDay: Long?,
     val usualKeys: List<TransactionKey>,
     /** This month to [day] against last month over the same days. */
     val lastMonthSameDays: Long,
@@ -82,7 +85,7 @@ class CoachPlan(
 
 object DailyCoach {
     const val TYPICAL_MONTHS = 3
-    const val USUAL_DAYS = 28
+    const val USUAL_DAYS = codes.godwill.themis.core.daily.UsualDay.DAYS
 
     /**
      * The plan for [kind] at [data]'s moment. The evening reviews today and aims tomorrow; the
@@ -134,9 +137,10 @@ object DailyCoach {
         val remainingAfter = allowance?.let { it - sum(throughDay) - upcomingAfterDay.first }
         val overBy = remainingAfter?.takeIf { it < 0 }?.let { -it }
 
-        val usualWindow = (1..USUAL_DAYS).map { day.minusDays(it.toLong()) }
-        val usualDays = usualWindow.map { sum(on(it)) }.sorted()
-        val usual = (usualDays[USUAL_DAYS / 2 - 1] + usualDays[USUAL_DAYS / 2] + 1) / 2
+        // The same usual day as the daily spending update (one shared rule), so the two never disagree.
+        val usual = codes.godwill.themis.core.daily.UsualDay.of(
+            codes.godwill.themis.core.engine.Ledger(entries, emptyList(), emptyList(), emptyList(), emptyList()), day, currency,
+        )
 
         val last = month.minusMonths(1)
         val lastSame = between(last.atDay(1), last.atDay(minOf(day.dayOfMonth, last.lengthOfMonth())))
@@ -152,7 +156,7 @@ object DailyCoach {
             overBy = overBy,
             upcoming = upcomingAfterDay.first, upcomingKeys = upcomingAfterDay.second,
             daysLeft = daysLeftFromDay - 1,
-            usualDay = usual, usualKeys = usualWindow.flatMap { d -> on(d).map { it.key } },
+            usualDay = usual?.amount?.minorUnits, usualKeys = usual?.keys.orEmpty(),
             lastMonthSameDays = sum(lastSame), lastMonthKeys = lastSame.map { it.key },
             unlabelled = unlabelled.size, unlabelledKeys = unlabelled.map { it.key },
         )
@@ -217,7 +221,7 @@ object DailyCoach {
             "day_reviewed" to book.json(book.add(ChatValue.When(dayName), emptyList(), "the day reviewed")),
             "spent_that_day" to amount(plan.spentOnDay, plan.dayKeys, "spent, $dayName"),
             "spent_this_month" to amount(plan.monthToDate, plan.monthKeys, "spent this month"),
-            "usual_day" to amount(plan.usualDay, plan.usualKeys, "a usual day: the median of the last 28"),
+            "usual_day" to (plan.usualDay?.let { amount(it, plan.usualKeys, "a usual day: the median of the last 28") } ?: Json.str("not yet: under a week of history")),
             "last_month_same_days" to amount(plan.lastMonthSameDays, plan.lastMonthKeys, "last month over the same days"),
             "pace" to Json.str(
                 when {

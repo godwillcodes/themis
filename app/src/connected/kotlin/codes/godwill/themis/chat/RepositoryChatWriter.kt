@@ -3,6 +3,7 @@ package codes.godwill.themis.chat
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.categories.CounterpartyId
 import codes.godwill.themis.core.categories.CounterpartyKind
+import codes.godwill.themis.core.categories.MoneyDirection
 import codes.godwill.themis.core.categories.OwnCategories
 import codes.godwill.themis.core.chat.ActionKind
 import codes.godwill.themis.core.chat.ChatAction
@@ -36,7 +37,8 @@ class RepositoryChatWriter(
                 val found = request.entries.map { it to state.entry(it) }
                 if (found.any { it.second == null }) return WriteOutcome.Refused("Some of those entries are no longer in the ledger. Search again.")
                 val undo = found.map { (k, e) -> UndoStep.EntryCategory(k, state.override(e!!), request.category) }
-                edits.setEntryCategories(request.entries, request.category)
+                // A ride is stored as the ride question's Yes stores it, so the app and the notification agree.
+                if (request.ride) edits.markRides(request.entries) else edits.setEntryCategories(request.entries, request.category)
                 action(if (request.ride) ActionKind.RIDE else ActionKind.LABEL, request.entries, categoryName(request.category), undo)
             }
             is WriteRequest.SetCategoryForAll -> {
@@ -84,6 +86,17 @@ class RepositoryChatWriter(
                 val state = edits.now()
                 val found = request.entries.map { it to state.entry(it) }
                 if (found.any { it.second == null }) return WriteOutcome.Refused("Some of those entries are no longer in the ledger. Search again.")
+                // Two entries, one out and one in, in one currency: one move, confirmed as a pair through the
+                // engine's own decision (the review screen's path), so a bank charge inside the debit stays a fee.
+                val entries = found.map { it.second!! }
+                val outs = entries.filter { MoneyDirection.of(it) == MoneyDirection.OUT }
+                val ins = entries.filter { MoneyDirection.of(it) == MoneyDirection.IN }
+                if (request.isTransfer && entries.size == 2 && outs.size == 1 && ins.size == 1 && outs[0].amount.currency == ins[0].amount.currency &&
+                    entries.all { edits.transferMark(it) == null }
+                ) {
+                    edits.confirmTransferPair(outs[0].key, ins[0].key)
+                    return action(ActionKind.TRANSFER, request.entries, null, listOf(UndoStep.TransferLink(outs[0].key, ins[0].key)))
+                }
                 val undo = found.map { (k, e) -> UndoStep.TransferMark(k, edits.transferMark(e!!), request.isTransfer) }
                 edits.setTransferMarks(request.entries.associateWith { request.isTransfer })
                 action(if (request.isTransfer) ActionKind.TRANSFER else ActionKind.NOT_TRANSFER, request.entries, null, undo)
@@ -134,6 +147,7 @@ class RepositoryChatWriter(
                     val e = state.entry(step.key)
                     if (e == null || edits.transferMark(e) == step.applied) marks[step.key] = step.previous
                 }
+                is UndoStep.TransferLink -> edits.withdrawTransferPair(step.out, step.into)
                 is UndoStep.BalanceAnchor -> edits.removeBalance(step.rowId)
                 is UndoStep.Alias -> if (edits.alias(step.counterparty) == step.applied) edits.setAlias(step.counterparty, step.previous)
                 is UndoStep.Review -> edits.setDismissed(step.reviewId, step.previouslyDismissed)

@@ -205,6 +205,49 @@ class RepositoryChatWriterTest {
         assertFalse(runBlocking { writer.undo(a.undone()) })
     }
 
+    @Test
+    fun `mark_ride stores what the ride question Yes stores, ride-hailing and ask each time for that person`() {
+        val jane = entries().single { it.counterpartyName == "JANE EXAMPLE" }.key
+        val a = apply(WriteRequest.SetCategory(listOf(jane), "transport.ride_hailing", ride = true))
+        assertEquals(ActionKind.RIDE, a.kind)
+        assertEquals(CategoryId("transport.ride_hailing"), category(jane))
+        // The same as onRide in the app and "Yes, a ride" on the notification.
+        assertEquals(codes.godwill.themis.core.categories.PersonMode.ASK_EACH_TIME, runBlocking { h.repository.personModeFor(jane).first() })
+        undo(a)
+        assertNull(runBlocking { h.graph.chatEdits.entryOverride(entries().first { it.key == jane }) })
+    }
+
+    @Test
+    fun `mark_ride on a person with a standing answer keeps that answer and labels the one payment`() {
+        val jane = entries().single { it.counterpartyName == "JANE EXAMPLE" }.key
+        runBlocking { h.repository.answerCategory(jane, CategoryId("people.family"), codes.godwill.themis.core.categories.PersonMode.ALWAYS_THIS, null) }
+        apply(WriteRequest.SetCategory(listOf(jane), "transport.ride_hailing", ride = true))
+        assertEquals(CategoryId("transport.ride_hailing"), category(jane))
+        assertEquals(codes.godwill.themis.core.categories.PersonMode.ALWAYS_THIS, runBlocking { h.repository.personModeFor(jane).first() })
+    }
+
+    @Test
+    fun `mark_transfer on one out and one in confirms the pair as the review screen does, a charge stays a fee, and Undo hands it back to the engine`() {
+        // KSh 5,030 out of Absa (the bank's charge inside) and KSh 5,000 into Airtel Money from someone the engine cannot tie to the owner.
+        h.provider.add("AbsaBank", Fixtures.absaCard("KES5,030.00", "EXAMPLE BANK AGENT Nairobi KE"), t0 + 5 * 86_400_000)
+        h.provider.add("AirtelMoney", "TEST0000045. You have received Ksh 5,000 from JOHN EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 5 * 86_400_000 + 60_000)
+        scan()
+        val out = entries().single { it.amount == Money(5_030_00) }.key
+        val into = entries().single { it.amount == Money(5_000_00) && it.counterpartyName == "JOHN EXAMPLE" }.key
+        val a = apply(WriteRequest.MarkTransfer(listOf(out, into), true))
+        assertEquals(ActionKind.TRANSFER, a.kind)
+        val paired = entries()
+        val o = paired.single { it.key == out || out in it.aliases }
+        assertEquals(codes.godwill.themis.core.engine.Treatment.TRANSFER, o.treatment)
+        assertEquals(codes.godwill.themis.core.engine.Treatment.TRANSFER, paired.single { it.key == into || into in it.aliases }.treatment)
+        assertEquals(Money(30_00), o.fee, "the bank's charge stays a fee")
+        // No single-entry marks: the decision is the pair's.
+        assertNull(edits(out).markedAsTransfer)
+        undo(a)
+        val back = entries()
+        assertEquals(codes.godwill.themis.core.engine.Treatment.INCOME, back.single { it.key == into || into in it.aliases }.treatment)
+    }
+
     /** The owner's edit tables, as text. */
     private fun codes.godwill.themis.data.db.ThemisDatabase.dumpEdits() =
         dump().filterKeys { it.startsWith("edit_") || it == "balance_anchor" || it.startsWith("memory") || it == "meta" }
