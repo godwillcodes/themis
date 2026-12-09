@@ -23,6 +23,8 @@ data class AllInsights(
     val completeness: Completeness,
     /** What to do with this month: pay cycle, pace, coming up, fee routes and more. Null only when built by hand. */
     val useful: UsefulInsights? = null,
+    /** The day-by-day and month-by-month series the charts are drawn from. Null only when built by hand. */
+    val series: Series? = null,
 ) : HasFigures {
     /** Each calculation by its name, in question order. */
     fun sections(): Map<String, HasFigures> = linkedMapOf(
@@ -32,7 +34,7 @@ data class AllInsights(
     )
 
     /** Every figure, the useful pieces' included, so the rows behind any of them can be loaded. */
-    override fun figures(): List<Figure> = sections().values.flatMap { it.figures() } + (useful?.figures().orEmpty())
+    override fun figures(): List<Figure> = sections().values.flatMap { it.figures() } + (useful?.figures().orEmpty()) + (series?.figures().orEmpty())
 
     override fun toString(): String = "AllInsights(hidden)"
 }
@@ -60,6 +62,7 @@ object Insights {
             purposes = purposes(ctx),
             completeness = completeness(ctx),
             useful = useful(ctx, recurring),
+            series = series(ctx),
         )
     }
 }

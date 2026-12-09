@@ -210,8 +210,8 @@ class MoneyShots {
     @Test fun insightsCharts() = looks.forEach { l ->
         shot("insights_charts_${l.tag()}", dark = l.second, skin = l.first) {
             val ins = SampleMeaning.insights
-            // month, headline title, the headline cards, then the sections: open on the first with a chart.
-            val first = 2 + ins.headline.size.coerceAtLeast(1) + ins.sections.indexOfFirst { it.charts.isNotEmpty() }.coerceAtLeast(0)
+            // The month and the hero card, then the story's charts: open on the first chart card.
+            val first = 2
             InsightsScreen(
                 ins, SampleMeaning.today, {}, {}, {},
                 listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = first),

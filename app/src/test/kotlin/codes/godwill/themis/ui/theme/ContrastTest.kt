@@ -151,6 +151,35 @@ class ContrastTest {
         assertTrue("Skin look contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
+    @Test fun `the insights charts - money in, fees, last month's line and the gridded axis read on every card and track`() {
+        val failures = ThemisPalette.all.flatMap { (skin, dark, p) ->
+            val look = SkinLook.of(skin, dark, p.scheme)
+            fun v(c: androidx.compose.ui.graphics.Color) = c.toArgb().toLong() and 0xFFFFFFFFL
+            val name = "${skin.name.lowercase()}-${if (dark) "dark" else "light"}"
+            val grounds = listOf("card" to v(look.card), "cardRaised" to v(look.cardRaised), "chartTrack" to v(look.chartTrack))
+            grounds.flatMap { (g, bg) ->
+                listOf(
+                    // Money in (the flow chart's in bars, a smaller mover) and fees (stacked on out).
+                    Pair("$name moneyIn on $g", p.swatch(SemanticRole.MONEY_IN).fg, bg, Contrast.AA_NON_TEXT),
+                    Pair("$name fee on $g", p.swatch(SemanticRole.FEE).fg, bg, Contrast.AA_NON_TEXT),
+                    // Last month's dashed line, the "everything else" bar.
+                    Pair("$name comparison (outline) on $g", p.scheme.outline, bg, Contrast.AA_NON_TEXT),
+                    // Axis figures and direct labels.
+                    Pair("$name chart label on $g", p.scheme.onSurfaceVariant, bg, Contrast.AA_TEXT),
+                )
+            } + (0..codes.godwill.themis.ui.model.HeatScale.LEVELS).map { level ->
+                // The day number on every shade of the calendar, as the calendar draws it: its colour
+                // laid over the cell at the colour's own opacity.
+                val charts = codes.godwill.themis.ui.components.charts.HEAT_ALPHA
+                val ground = if (level == 0) look.chartTrack else codes.godwill.themis.ui.components.charts.blend(look.chartTrack, look.chartAccent, charts[level])
+                val ink = codes.godwill.themis.ui.components.charts.dayNumberColor(ground, future = false, label = androidx.compose.ui.graphics.Color(p.scheme.onSurfaceVariant))
+                val seen = codes.godwill.themis.ui.components.charts.blend(ground, ink.copy(alpha = 1f), ink.alpha)
+                Pair("$name day number on heat $level", v(seen), v(ground), Contrast.AA_TEXT)
+            }
+        }.filter { Contrast.ratio(it.fg, it.bg) < it.min }.map { "%s: %.2f < %.1f".format(it.name, Contrast.ratio(it.fg, it.bg), it.min) }
+        assertTrue("Insights chart contrast failures:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
     @Test fun `a chart highlights exactly one bar, the first of the busiest`() {
         assertEquals(1, codes.godwill.themis.ui.components.busiestIndex(listOf(5L, 9L, 9L, 0L)))
         assertEquals(0, codes.godwill.themis.ui.components.busiestIndex(listOf(5L, 5L, 5L)))

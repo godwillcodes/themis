@@ -145,6 +145,34 @@ class PrivateToStringTest {
         assertHidden("MeaningData", codes.godwill.themis.ui.state.MeaningData())
     }
 
+    @Test fun `insights chart models print no labels, names or amounts`() {
+        val item = ChartItemUi(name, amount, txKey, 98765432)
+        val bar = RankedBarUi(item, 9_876, id = label)
+        val ranked = RankedChartUi(listOf(bar), amount)
+        val flow = MonthFlowUi(YearMonth.of(2026, 2), item, item, item, partial = false, current = true, outAll = item)
+        val headline = InsightHeadlineUi(HeadlineTone.MORE, 98765432, amount, amount, 98765432, name)
+        val pace = PaceChartUi(YearMonth.of(2026, 2), 28, listOf(item), YearMonth.of(2026, 1), listOf(98765432L), amount)
+        val calendar = CalendarUi(YearMonth.of(2026, 2), 1, listOf(item), listOf(4), amount)
+        val trend = TrendUi(name, label, listOf(item), amount)
+        val mover = MoverUi(name, label, amount, amount, txKey)
+        val row = codes.godwill.themis.ui.components.charts.TableRowUi(name, listOf("98765432"), name, txKey, 98765432)
+        val table = codes.godwill.themis.ui.components.charts.ChartTableUi(listOf(label), listOf(row))
+        val charts = InsightChartsUi(YearMonth.of(2026, 2), headline, item, item, pace, ranked, listOf(mover), listOf(item), calendar, listOf(item), ranked, listOf(flow), listOf(trend))
+        assertHidden("ChartItemUi", item)
+        assertHidden("RankedBarUi", bar)
+        assertHidden("RankedChartUi", ranked)
+        assertHidden("MonthFlowUi", flow)
+        assertHidden("InsightHeadlineUi", headline)
+        assertHidden("PaceChartUi", pace)
+        assertHidden("CalendarUi", calendar)
+        assertHidden("TrendUi", trend)
+        assertHidden("MoverUi", mover)
+        assertHidden("TableRowUi", row)
+        assertHidden("ChartTableUi", table)
+        assertHidden("InsightChartsUi", charts)
+        assertHidden("ChartScale", codes.godwill.themis.ui.components.charts.ChartScale(98765432L, 98765432L, 98765432L))
+    }
+
     @Test fun `phase 10 models print nothing they hold`() {
         val stamp = codes.godwill.themis.data.db.MessageStamp(name, "EVENT", 98765432L, "EVIDENCE_SENT")
         val sender = SenderReadingUi(

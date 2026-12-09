@@ -518,7 +518,7 @@ private fun AdaptiveShell(panes: Panes, tab: AppTab, selected: String?, reviewCo
                 Row(Modifier.fillMaxSize()) {
                     ThemisRail(tab, reviewCount, onTab = onTab, onAsk = onAsk, asking = asking)
                     // Settings is a list and detail of its own: it takes both panes.
-                    if (panes.WidePage()) return@Row
+                    if (panes.WidePage(split = layout.split)) return@Row
                     Box(
                         Modifier
                             .width(layout.listWidth)
@@ -759,11 +759,11 @@ private class Panes(
 
     /**
      * A page that lays itself out across both panes on a wide screen (settings, with message
-     * reading as one of its sections, the first-run pass, and the AI digest in the connected
-     * build). False when the page is not one of those.
+     * reading as one of its sections, the first-run pass, insights, and the AI digest in the
+     * connected build). False when the page is not one of those.
      */
     @Composable
-    fun WidePage(): Boolean {
+    fun WidePage(split: Boolean = false): Boolean {
         // The first-run pass is one focused column: it takes the whole width, centred, rather
         // than a narrow list beside an empty detail.
         if (page == PAGE_FIRST_RUN && state.firstRun != null) {
@@ -808,6 +808,19 @@ private class Panes(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
                     .consumeWindowInsets(WindowInsets.safeDrawing),
             ) { digest.Page(onBack = { onPage(PAGE_SETTINGS) }) }
+            return true
+        }
+        // Insights is a page of charts, not a list to pick from: on the flat unfolded screen it
+        // takes both panes and lays its cards out in two columns. An amount opened from it opens
+        // its entries in the list pane, as from any tab. Half open with the fold between the
+        // panes, it keeps to the list pane, so no chart crosses the fold.
+        if (insightsTakesBothPanes(tab, page, selected != null, split)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .consumeWindowInsets(WindowInsets.safeDrawing),
+            ) { List() }
             return true
         }
         if (page != PAGE_SETTINGS && page != PAGE_MESSAGE_READING) return false
@@ -987,3 +1000,7 @@ private const val PAGE_DIGEST = "digest"
 private const val PAGE_CHAT = "chat"
 private const val PAGE_CHAT_KEYS = "chat_keys"
 private const val PAGE_FIGURE = "figure:"
+
+/** True when Insights lays itself across both panes: its own page, nothing opened, no fold between the panes. */
+internal fun insightsTakesBothPanes(tab: AppTab, page: String?, somethingSelected: Boolean, split: Boolean): Boolean =
+    tab == AppTab.INSIGHTS && page == null && !somethingSelected && !split
