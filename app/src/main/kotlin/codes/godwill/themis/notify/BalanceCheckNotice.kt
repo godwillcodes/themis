@@ -21,7 +21,8 @@ import codes.godwill.themis.core.NAIROBI
 import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.balances.BALANCE_ACCOUNTS
 import codes.godwill.themis.core.balances.BalanceAnchor
-import codes.godwill.themis.core.balances.BalanceConfidence
+import codes.godwill.themis.core.balances.BalanceCheck
+import codes.godwill.themis.core.balances.BalanceCheckRecord
 import codes.godwill.themis.core.balances.Balances
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.data.GraphOwner
@@ -37,55 +38,52 @@ data class BalanceQuestion(val account: Provider, val amount: Money) {
 }
 
 /**
- * Which balances to check with the owner. A small seam on purpose: the app asks the current
- * balances ([CurrentBalancesCheck]); a richer rule in the core can take its place by changing
- * [BalanceCheckSource.DEFAULT] alone.
+ * Which balances to check with the owner. The default is the engine's own rule (core
+ * [BalanceCheck.dueAll]), the same one the home card uses, from the same inputs: the in-app card and
+ * this notification can never disagree about whether to ask, or about the figure.
  */
-fun interface BalanceCheckSource {
+interface BalanceCheckSource {
     /** The accounts due a check at [nowMs], with the figure to ask about. Pure. */
-    fun due(ledger: Ledger, anchors: List<BalanceAnchor>, nowMs: Long): List<BalanceQuestion>
+    fun due(ledger: Ledger, anchors: List<BalanceAnchor>, records: List<BalanceCheckRecord>, nowMs: Long): List<BalanceQuestion>
 
-    /** The figure the app holds for [account] now, to check a "Right" against before it is stored. */
-    fun current(ledger: Ledger, anchors: List<BalanceAnchor>, account: Provider, nowMs: Long): Money? =
-        Balances.view(ledger, account, YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(NAIROBI)), nowMs, anchors).current.amount
+    /** The figure the app holds for [account] now (the one the balance card shows), to check a "Right" against. */
+    fun current(ledger: Ledger, anchors: List<BalanceAnchor>, account: Provider, nowMs: Long): Money?
 
     companion object {
-        val DEFAULT: BalanceCheckSource = CurrentBalancesCheck
+        val DEFAULT: BalanceCheckSource = EngineBalanceCheck
     }
 }
 
 /**
- * From [Balances.view]: an account is due when its balance is worked out rather than just printed
- * (carried forward by later movements, or quiet for a week) and the printed or owner's figure it
- * starts from is [CONFIRM_AFTER_MS] old or more. A balance a message printed within the week is
- * the bank's own word and needs no check.
+ * Core [BalanceCheck]: asked when the figure is worked out (not printed or just confirmed) and the
+ * owner has never confirmed it, confirmed it more than [BalanceCheck.RECHECK_AFTER_DAYS] days ago, or
+ * the printed balances stopped adding up since; never twice for one account on one day, and not while
+ * "Ask me later" ([BalanceCheck.SNOOZE_DAYS] days) holds. Answers are the meta rows the repository keeps
+ * (balance_check.<ACCOUNT>.answered/.snoozed), shared with the card.
  */
-object CurrentBalancesCheck : BalanceCheckSource {
-    const val CONFIRM_AFTER_MS = 7L * 24 * 60 * 60 * 1000
+object EngineBalanceCheck : BalanceCheckSource {
+    private fun overview(ledger: Ledger, anchors: List<BalanceAnchor>, nowMs: Long) =
+        Balances.overview(ledger, YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(NAIROBI)), nowMs, anchors)
 
-    override fun due(ledger: Ledger, anchors: List<BalanceAnchor>, nowMs: Long): List<BalanceQuestion> {
-        val month = YearMonth.from(Instant.ofEpochMilli(nowMs).atZone(NAIROBI))
-        return BALANCE_ACCOUNTS.mapNotNull { account ->
-            val c = Balances.view(ledger, account, month, nowMs, anchors).current
-            val amount = c.amount ?: return@mapNotNull null
-            val since = c.anchoredAtMs ?: return@mapNotNull null
-            val workedOut = c.confidence == BalanceConfidence.DERIVED || c.confidence == BalanceConfidence.STALE
-            if (workedOut && nowMs - since >= CONFIRM_AFTER_MS && amount.minorUnits >= 0) BalanceQuestion(account, amount) else null
-        }
-    }
+    override fun due(ledger: Ledger, anchors: List<BalanceAnchor>, records: List<BalanceCheckRecord>, nowMs: Long): List<BalanceQuestion> =
+        BalanceCheck.dueAll(ledger, overview(ledger, anchors, nowMs), anchors, records, nowMs)
+            .filter { it.account in BALANCE_ACCOUNTS && it.amount.minorUnits >= 0 }
+            .map { BalanceQuestion(it.account, it.amount) }
+
+    override fun current(ledger: Ledger, anchors: List<BalanceAnchor>, account: Provider, nowMs: Long): Money? =
+        overview(ledger, anchors, nowMs).accounts.firstOrNull { it.current.account == account }?.current?.amount
 }
 
 /**
- * The balance check: "Is your Absa balance about KSh 12,400?" with Right and Not quite. At most
- * once a week per account ([ASK_EVERY_MS]), never in quiet hours, and only while the owner has it
- * on. Right stores the figure as the owner's balance (an anchor), after checking the app still
+ * The balance check: "Is your Absa balance about KSh 12,400?" with Right and Not quite. Asks
+ * what the engine says is due ([BalanceCheckSource.DEFAULT], the home card's rule), at most once a
+ * day per account, never in quiet hours, and only while the owner has it on. Right stores the figure as the owner's balance (an anchor), after checking the app still
  * holds that figure; Not quite opens the app on the account's balance, ready to type the right
  * one. Nothing shows on the lock screen; with the app lock on it is "Quick balance check?" with no
  * buttons (a Right would confirm a figure unseen). Local only.
  */
 object BalanceCheckNotice {
     const val WORK_NAME = "themis.balance-check"
-    const val ASK_EVERY_MS = 7L * 24 * 60 * 60 * 1000
 
     /** The time of day the daily look happens, Nairobi time: late morning, after the morning's texts. */
     val AT: LocalTime = LocalTime.of(11, 0)
@@ -106,13 +104,16 @@ object BalanceCheckNotice {
     }
 
     /**
-     * Which of [due] to ask about at [nowMs]: those not asked about in the last week. Nothing in
-     * quiet hours. Pure, for the tests.
+     * Which of [due] to ask about at [nowMs]: those not already asked about today (Nairobi). Nothing
+     * in quiet hours. Pure, for the tests.
      */
     fun toAsk(due: List<BalanceQuestion>, askedAt: (Provider) -> Long?, nowMs: Long, quiet: QuietHours): List<BalanceQuestion> {
         if (quiet.contains(nowMs)) return emptyList()
-        return due.filter { q -> askedAt(q.account)?.let { nowMs - it >= ASK_EVERY_MS } ?: true }
+        return due.filter { q -> askedAt(q.account)?.let { !sameDay(it, nowMs) || it > nowMs } ?: true }
     }
+
+    private fun sameDay(a: Long, b: Long): Boolean =
+        Instant.ofEpochMilli(a).atZone(NAIROBI).toLocalDate() == Instant.ofEpochMilli(b).atZone(NAIROBI).toLocalDate()
 
     /** One look: asks about every account due, and records when. Returns how many were asked. */
     suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis(), source: BalanceCheckSource = BalanceCheckSource.DEFAULT): Int {
@@ -121,7 +122,8 @@ object BalanceCheckNotice {
         if (!settings.balanceCheckEnabled() || !permitted(context.applicationContext)) return 0
         val ledger = graph.categories.currentLedger()
         val anchors = graph.repository.balanceAnchors().first()
-        val ask = toAsk(source.due(ledger, anchors, nowMs), { settings.balanceAskedAt(it.name) }, nowMs, settings.quietHours())
+        val records = graph.repository.balanceChecks().first()
+        val ask = toAsk(source.due(ledger, anchors, records, nowMs), { settings.balanceAskedAt(it.name) }, nowMs, settings.quietHours())
         ask.forEach { q ->
             post(context, q)
             settings.setBalanceAskedAt(q.account.name, nowMs)
@@ -130,8 +132,9 @@ object BalanceCheckNotice {
     }
 
     /**
-     * "Right": stores [amount] as the owner's balance for [account] when the app still holds that
-     * figure now. When it has moved since (a payment came in between), the question is asked
+     * "Right": stores [amount] as the owner's confirmed balance for [account] (the same path as the
+     * card's Right, which also marks the check answered for today, so the card goes too) when the app
+     * still holds that figure now. When it has moved since (a payment came in between), the question is asked
      * again, silently, with the new figure. Returns true when stored.
      */
     suspend fun right(context: Context, account: Provider, amount: Money, nowMs: Long = System.currentTimeMillis(), source: BalanceCheckSource = BalanceCheckSource.DEFAULT): Boolean {
@@ -141,7 +144,7 @@ object BalanceCheckNotice {
         val now = source.current(ledger, graph.repository.balanceAnchors().first(), account, nowMs)
         val manager = NotificationManagerCompat.from(context.applicationContext)
         if (now == amount) {
-            graph.repository.setBalanceAnchor(account, amount)
+            graph.repository.confirmBalance(account, amount)
             manager.cancel(notificationId(account))
             return true
         }

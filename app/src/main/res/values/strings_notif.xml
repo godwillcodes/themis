@@ -64,7 +64,7 @@
     <string name="settings_daily_at_spoken">The daily update arrives at %1$s. Change</string>
     <string name="settings_daily_pick">Daily update at</string>
     <string name="settings_balance_check_title">Balance check</string>
-    <string name="settings_balance_check_body">Once a week at most, asks if a worked-out balance looks right.</string>
+    <string name="settings_balance_check_body">When a worked-out balance hasn’t been checked for a week, asks if it looks right. Once a day at most, the same question as on home.</string>
 
     <!-- In the app: the ride question on a transaction -->
     <string name="ride_card_title">Was this a ride?</string>

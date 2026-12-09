@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Insights: where your money came from (ui/screens/InsightsScreen.kt, IncomeCard) -->
+    <string name="charts_income_title">Where your money came from</string>
+    <string name="charts_income_stated">%1$s in. Moves between your own accounts left out.</string>
+    <string name="charts_income_spoken">Who paid you this month: %1$s.</string>
+    <string name="charts_col_from">From</string>
+</resources>

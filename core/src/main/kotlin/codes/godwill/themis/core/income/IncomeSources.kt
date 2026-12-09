@@ -97,6 +97,12 @@ object IncomeSources {
     fun between(ledger: Ledger, fromMs: Long, untilMs: Long, currency: String = "KES"): IncomeSourcesView =
         of(ledger, totalsBetween(ledger, fromMs, untilMs)[currency]?.moneyIn?.lines?.map { it.key to it.amount }.orEmpty(), currency)
 
+    /**
+     * Income by payer for lines already taken from a money-in figure (the insights' month flow, say),
+     * so the view adds up to exactly that figure. Every line must be an INCOME entry of [ledger].
+     */
+    fun ofLines(ledger: Ledger, lines: List<Pair<TransactionKey, Money>>, currency: String): IncomeSourcesView = of(ledger, lines, currency)
+
     private fun of(ledger: Ledger, lines: List<Pair<TransactionKey, Money>>, currency: String): IncomeSourcesView {
         val byKey = ledger.entries.associateBy { it.key }
         val named = LinkedHashMap<String, MutableList<Pair<LedgerEntry, Money>>>()

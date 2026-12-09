@@ -221,6 +221,8 @@ data class InsightChartsUi(
     val payees: RankedChartUi?,
     val flows: List<MonthFlowUi>,
     val trends: List<TrendUi>,
+    /** This month's money in by who paid it, transfers between own accounts left out; adds up to money in. */
+    val incomes: RankedChartUi? = null,
 ) {
     override fun toString(): String = "InsightChartsUi($month)"
 }

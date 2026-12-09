@@ -82,6 +82,10 @@ internal object SampleStory {
                 }
             }
             if (d == LocalDate.of(2026, 9, 18) || d == LocalDate.of(2026, 11, 14)) add(d, 15, 0, EventKind.ACCOUNT_CREDIT, Treatment.INCOME, 45_000, "SUNRISE SOLAR LTD")
+            // December so far: a client payment, a credit whose texts name nobody, and a friend paying back.
+            if (d == LocalDate.of(2026, 12, 2)) add(d, 14, 0, EventKind.ACCOUNT_CREDIT, Treatment.INCOME, 60_000, "SUNRISE SOLAR LTD")
+            if (d == LocalDate.of(2026, 12, 4)) add(d, 11, 0, EventKind.ACCOUNT_CREDIT, Treatment.INCOME, 12_000, null)
+            if (d == LocalDate.of(2026, 12, 6)) add(d, 18, 0, EventKind.RECEIPT, Treatment.INCOME, 3_500, "MARY EXAMPLE", Provider.AIRTEL_MONEY)
             // Sends to a friend, with fees.
             if (d.dayOfMonth == 15 && mo >= 8) add(d, 20, 15, EventKind.SEND_TO_PERSON, Treatment.SPENDING, 2_500, "JOHN EXAMPLE", Provider.AIRTEL_MONEY, fee = 33, number = "0700000002")
             d = d.plusDays(1)

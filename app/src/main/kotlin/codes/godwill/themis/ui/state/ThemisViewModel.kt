@@ -292,6 +292,8 @@ class ThemisViewModel(
                         BalanceCheckAnswer.NOT_QUITE -> repository.answerBalanceCheck(provider, later = false)
                         BalanceCheckAnswer.LATER -> repository.answerBalanceCheck(provider, later = true)
                     }
+                    // Answered in the app: the same question on the notification shade goes too.
+                    repository.notifications?.balanceGiven(provider)
                 }
             }
         },

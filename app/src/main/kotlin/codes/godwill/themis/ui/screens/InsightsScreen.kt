@@ -193,7 +193,7 @@ private typealias Block = Pair<String, @Composable (Modifier) -> Unit>
 
 /** Single column: the left and right columns' parts in story order. */
 private fun interleave(left: List<Block>, right: List<Block>): List<Block> {
-    val order = listOf("moved", "where", "week", "calendar", "who", "flow", "soon", "trends", "regulars", "hours", "fees", "coming", "look", "complete")
+    val order = listOf("moved", "where", "week", "calendar", "who", "income", "flow", "soon", "trends", "regulars", "hours", "fees", "coming", "look", "complete")
     val all = (left + right).associateBy { it.first }
     return order.mapNotNull { all[it] } + (left + right).filter { it.first !in order }
 }
@@ -207,6 +207,7 @@ private fun leftBlocks(c: StoryContext): List<Block> = buildList {
     if (charts?.payees != null || c.observations(InsightSection.PEOPLE, InsightSection.PLACES).isNotEmpty()) {
         add("who" to { m -> WhoCard(c, m) })
     }
+    charts?.incomes?.let { incomes -> add("income" to { m -> IncomeCard(incomes, c, m) }) }
     if (listsOf(c, InsightSection.HABITS, InsightSection.PLACES).isNotEmpty() || c.fresh(InsightSection.HABITS).isNotEmpty()) {
         add("regulars" to { m -> RegularsCard(c, m) })
     }
@@ -576,6 +577,23 @@ private fun WhoCard(c: StoryContext, modifier: Modifier) {
         table = rankedTable(chart, labels, stringResource(R.string.charts_col_who)),
         tableKey = "who-${chart.total}",
         footer = { Notes(notes, c, limit = 1) },
+    ) {
+        RankedBars(chart, c.onOpenFigure, labelFor = { rankedLabel(it, people = true) })
+    }
+}
+
+/** Where this month's money came from, by who paid it: the bars add up to the month's money in. */
+@Composable
+private fun IncomeCard(chart: RankedChartUi, c: StoryContext, modifier: Modifier) {
+    val labels = chart.bars.map { rankedLabel(it, people = true) }
+    ChartCard(
+        title = stringResource(R.string.charts_income_title),
+        stated = stringResource(R.string.charts_income_stated, MoneyFormat.format(chart.total)),
+        summary = stringResource(R.string.charts_income_spoken, rankedSpoken(chart, labels)),
+        onOpenFigure = c.onOpenFigure,
+        modifier = modifier,
+        table = rankedTable(chart, labels, stringResource(R.string.charts_col_from)),
+        tableKey = "income-${chart.total}",
     ) {
         RankedBars(chart, c.onOpenFigure, labelFor = { rankedLabel(it, people = true) })
     }

@@ -130,10 +130,15 @@ fun FlowChart(
             netPoints.lastOrNull()?.let { p ->
                 if (enter >= 0.99f) {
                     val layout = measurer.measure(leftWord, labelStyle)
-                    // Above the dot, or below it when the month ran short, clear of the bars.
-                    val below = flows.last().net.minor < 0
-                    val top = if (below) p.y + 5.dp.toPx() else p.y - layout.size.height - 2.dp.toPx()
-                    drawText(layout, topLeft = Offset((p.x - layout.size.width - 6.dp.toPx()).coerceAtLeast(0f), top.coerceAtMost(size.height - layout.size.height)))
+                    // Level with the dot, outside the month's bars on the left, on a card-coloured chip
+                    // so it reads even where it meets the month before's bar or the line.
+                    val slot = (plot.width - gutterPx) / n
+                    val bar = (slot * 0.3f).coerceAtMost(22.dp.toPx())
+                    val pad = 2.dp.toPx()
+                    val x = (p.x - 1.5.dp.toPx() - bar - 4.dp.toPx() - layout.size.width).coerceAtLeast(gutterPx)
+                    val top = (p.y - layout.size.height / 2f).coerceIn(0f, size.height - layout.size.height)
+                    drawRoundRect(colors.card, Offset(x - pad, top), Size(layout.size.width + 2 * pad, layout.size.height.toFloat()), CornerRadius(4.dp.toPx()))
+                    drawText(layout, topLeft = Offset(x, top))
                 }
             }
         }

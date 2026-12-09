@@ -114,8 +114,8 @@ class InsightsShots {
 
     companion object {
         /** The outer screen's width, tall enough to hold the whole story in one picture. */
-        const val TALL_OUTER = "w411dp-h5600dp-port"
-        const val TALL_OUTER_2X = "w411dp-h7000dp-port"
-        const val TALL_INNER = "w791dp-h2600dp-port"
+        const val TALL_OUTER = "w411dp-h7200dp-port"
+        const val TALL_OUTER_2X = "w411dp-h13000dp-port"
+        const val TALL_INNER = "w791dp-h4600dp-port"
     }
 }

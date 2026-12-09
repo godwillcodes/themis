@@ -80,11 +80,49 @@ class InsightChartsTest {
         // the salary and the client payment only.
         val nov = SampleStory.insights.charts!!.flows.single { it.month == YearMonth.of(2026, 11) }
         assertEquals((184_000L + 45_000L) * 100, nov.moneyIn.amount.minor)
-        // December has no salary yet: the transfer pair is not counted as money in or out.
+        // December has no salary yet, only a client, a nameless credit and a friend: the transfer pair is not counted.
         val dec = SampleStory.insights.charts!!.flows.last()
-        assertEquals(0L, dec.moneyIn.amount.minor)
+        assertEquals((60_000L + 12_000L + 3_500L) * 100, dec.moneyIn.amount.minor)
         val named = SampleStory.insights.charts!!.payees!!.bars.map { it.item.label }
         assertFalse(named.any { it.contains("Absa", true) || it.contains("Airtel", true) })
+    }
+
+    // Where the money came from.
+
+    @Test fun incomeByPayerAddsUpToMoneyInWithTheUnnamedAsItsOwnBarAndNoTransfer() {
+        val c = SampleStory.insights.charts!!
+        assertNotNull(c.incomes)
+        val incomes = c.incomes!!
+        val dec = c.flows.last()
+        assertEquals("sums to money in", dec.moneyIn.amount.minor, incomes.total.minor)
+        assertEquals("bars add up", incomes.total.minor, incomes.bars.sumOf { it.item.amount.minor })
+        assertEquals(listOf("Sunrise Solar Ltd", "Mary Example", InsightChartsMapper.UNNAMED_PAYER), incomes.bars.map { it.item.label })
+        assertEquals(listOf(false, false, true), incomes.bars.map { it.unnamed })
+        // Ranked: biggest first among the named; the unnamed bar after the named ones.
+        assertEquals(6_000_000L, incomes.bars.first().item.amount.minor)
+        assertTrue("every bar opens its entries", incomes.bars.all { it.item.figureId != null })
+        // No transfer is a payer: November's bars are ACME and SUNRISE only.
+        val nov = SampleStory.ui(SampleStory.ledger, SampleData.ms(2026, 11, 30, 23, 0)).charts!!.incomes!!
+        assertEquals(listOf("Acme Limited", "Sunrise Solar Ltd"), nov.bars.map { it.item.label })
+        assertEquals((184_000L + 45_000L) * 100, nov.total.minor)
+    }
+
+    @Test fun manyPayersRollIntoOneBarAndStillAddUp() {
+        val incomes = (1..9).map { i ->
+            SampleData.entry(n++, Provider.ABSA, EventKind.ACCOUNT_CREDIT, Treatment.INCOME, 1_000L * i, SampleData.ms(2026, 12, i, 9, 0), name = "PAYER $i LTD")
+        }
+        val move = SampleData.entry(n++, Provider.AIRTEL_MONEY, EventKind.RECEIPT, Treatment.TRANSFER, 50_000, SampleData.ms(2026, 12, 2, 9, 0), name = "ABSA BANK KENYA")
+        val c = charts(ledger(*(incomes + move + spend(3, 100)).toTypedArray()))
+        val r = c.incomes!!
+        assertEquals(45_000L * 100, r.total.minor)
+        assertEquals(r.total.minor, r.bars.sumOf { it.item.amount.minor })
+        assertEquals(InsightChartsMapper.TOP + 1, r.bars.size)
+        assertEquals(3, r.bars.last().rest)
+        assertFalse(r.bars.any { it.item.label.contains("Absa", true) })
+    }
+
+    @Test fun noIncomeMeansNoIncomeChart() {
+        assertNull(charts(ledger(spend(4, 500))).incomes)
     }
 
     // Odd months.

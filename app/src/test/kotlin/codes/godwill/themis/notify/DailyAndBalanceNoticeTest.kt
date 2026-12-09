@@ -23,6 +23,9 @@ import codes.godwill.themis.testing.Harness
 import codes.godwill.themis.testing.TestApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -135,18 +138,18 @@ class DailyAndBalanceNoticeTest {
     // ---- The balance check ------------------------------------------------------------------------
 
     @Test
-    fun `a weekly gate and quiet hours decide what is asked`() {
+    fun `a daily gate and quiet hours decide what is asked`() {
         val q = BalanceQuestion(Provider.ABSA, Money(12_400_00))
         val quiet = QuietHours()
         assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { null }, evening, quiet))
-        assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { evening - 6 * day }, evening, quiet), "asked less than a week ago")
-        assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { evening - 7 * day }, evening, quiet))
+        assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { evening - 6 * 60 * minute }, evening, quiet), "asked earlier today")
+        assertEquals(listOf(q), BalanceCheckNotice.toAsk(listOf(q), { evening - day }, evening, quiet), "asked yesterday, not answered")
         val night = LocalDateTime.of(2026, 2, 1, 23, 0).atZone(NAIROBI).toInstant().toEpochMilli()
         assertEquals(emptyList(), BalanceCheckNotice.toAsk(listOf(q), { null }, night, quiet))
     }
 
     @Test
-    fun `a worked-out balance confirmed long ago is asked about, one confirmed this week is not`() {
+    fun `the notification asks exactly what the home card asks, with the same rules`() {
         val anchorTime = evening - 10 * day
         val absa = codes.godwill.themis.core.balances.BalanceAnchor(Provider.ABSA, Money(20_000_00), anchorTime)
         h.provider.add(
@@ -156,10 +159,50 @@ class DailyAndBalanceNoticeTest {
         )
         scan()
         val after = runBlocking { h.graph.categories.currentLedger() }
-        val due = CurrentBalancesCheck.due(after, listOf(absa), evening)
-        assertEquals(listOf(BalanceQuestion(Provider.ABSA, Money(18_750_00))), due)
-        val recent = absa.copy(atMs = evening - 2 * day)
-        assertTrue(CurrentBalancesCheck.due(after, listOf(recent), evening).isEmpty(), "confirmed two days ago")
+        val source = BalanceCheckSource.DEFAULT
+        assertEquals(listOf(BalanceQuestion(Provider.ABSA, Money(18_750_00))), source.due(after, listOf(absa), emptyList(), evening))
+        // Exactly the engine's list, the one the card shows the first of.
+        val overview = codes.godwill.themis.core.balances.Balances.overview(after, java.time.YearMonth.of(2026, 2), evening, listOf(absa))
+        assertEquals(
+            codes.godwill.themis.core.balances.BalanceCheck.dueAll(after, overview, listOf(absa), emptyList(), evening).map { BalanceQuestion(it.account, it.amount) },
+            source.due(after, listOf(absa), emptyList(), evening),
+        )
+        assertTrue(source.due(after, listOf(absa.copy(atMs = evening - 2 * day)), emptyList(), evening).isEmpty(), "confirmed two days ago")
+        val answeredToday = codes.godwill.themis.core.balances.BalanceCheckRecord(Provider.ABSA, lastAnsweredAtMs = evening - 60 * minute)
+        assertTrue(source.due(after, listOf(absa), listOf(answeredToday), evening).isEmpty(), "answered in the app today")
+        val snoozed = codes.godwill.themis.core.balances.BalanceCheckRecord(Provider.ABSA, snoozedUntilMs = evening + 2 * day)
+        assertTrue(source.due(after, listOf(absa), listOf(snoozed), evening).isEmpty(), "Ask me later holds")
+        assertEquals(1, source.due(after, listOf(absa), listOf(snoozed), evening + 3 * day).size, "and lets go")
+    }
+
+    @Test
+    fun `an answer on the home card stops the notification, and Right on the notification stops the card`() {
+        runBlocking { h.repository.setBalanceAnchor(Provider.ABSA, Money(20_000_00)) }
+        h.provider.add(
+            "AbsaBank",
+            "Dear Customer a Debit has been made for KES1,250.00 in Account ending XX0000 EXAMPLE SHOP Nairobi KE. please call 0700000001 for any enquiries",
+            evening + day,
+        )
+        scan()
+        val lunchtime = LocalDateTime.of(2026, 2, 9, 13, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        // "Ask me later" on the card: the notification has nothing to ask for three days.
+        h.clock.now = lunchtime
+        runBlocking { h.repository.answerBalanceCheck(Provider.ABSA, later = true) }
+        assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, lunchtime + 60 * minute) })
+        assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, lunchtime + 2 * day) })
+        assertEquals(1, runBlocking { BalanceCheckNotice.run(h.context, lunchtime + 3 * day + 60 * minute) })
+
+        // Right on the notification: a confirmed balance and an answered check, so the card has no question.
+        val later = lunchtime + 3 * day + 60 * minute
+        h.clock.now = later
+        assertTrue(runBlocking { BalanceCheckNotice.right(h.context, Provider.ABSA, Money(18_750_00), later) })
+        val anchors = runBlocking { h.repository.balanceAnchors().first() }
+        assertTrue(anchors.last().confirmed)
+        val records = runBlocking { h.repository.balanceChecks().first() }
+        assertEquals(later, records.single { it.account == Provider.ABSA }.lastAnsweredAtMs)
+        val ledger = runBlocking { h.graph.categories.currentLedger() }
+        val overview = codes.godwill.themis.core.balances.Balances.overview(ledger, java.time.YearMonth.of(2026, 2), later, anchors)
+        assertTrue(codes.godwill.themis.core.balances.BalanceCheck.dueAll(ledger, overview, anchors, records, later).isEmpty())
     }
 
     @Test
@@ -181,7 +224,7 @@ class DailyAndBalanceNoticeTest {
         assertEquals(listOf("Right", "Not quite"), n.actions.map { it.title.toString() })
         assertEquals(Notification.VISIBILITY_SECRET, n.visibility)
         assertEquals(IncomingLink.Balance("ABSA"), IntentLinks.from(shadowOf(n.actions[1].actionIntent).savedIntent))
-        assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, lunchtime + day) }, "weekly at most")
+        assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, lunchtime + 60 * minute) }, "once a day at most")
 
         // A figure that no longer matches is not stored: the question comes again with today's figure.
         h.clock.now = lunchtime
@@ -195,7 +238,42 @@ class DailyAndBalanceNoticeTest {
         val anchors = runBlocking { h.repository.balanceAnchors().first() }
         assertEquals(before + 1, anchors.size)
         assertEquals(Money(18_750_00), anchors.last().amount)
+        assertTrue(anchors.last().confirmed, "stored as confirmed, the card's Right path")
         assertNull(shown(id), "answered")
+    }
+
+    @Test
+    fun `answering the home card takes the same question off the notification shade`() {
+        runBlocking { h.repository.setBalanceAnchor(Provider.ABSA, Money(20_000_00)) }
+        h.provider.add(
+            "AbsaBank",
+            "Dear Customer a Debit has been made for KES1,250.00 in Account ending XX0000 EXAMPLE SHOP Nairobi KE. please call 0700000001 for any enquiries",
+            evening + day,
+        )
+        scan()
+        h.clock.now = LocalDateTime.of(2026, 2, 9, 13, 0).atZone(NAIROBI).toInstant().toEpochMilli()
+        val model = codes.godwill.themis.ui.state.ThemisViewModel(h.repository, h.ingestor.allowedSenders, h.clock)
+        model.setPermission(codes.godwill.themis.ui.model.PermissionState.GRANTED)
+        val job = model.viewModelScope.launch { model.state.collect {} }
+        try {
+            val check = awaitState(model) { it.balanceCheck }
+            model.actions(onAllowSms = {}, onOpenSettings = {}).onBalanceCheck(check, codes.godwill.themis.ui.model.BalanceCheckAnswer.NOT_QUITE)
+            awaitState(model) { s -> s.takeIf { h.balanceCancels.contains(Provider.ABSA) } }
+            assertEquals(0, runBlocking { BalanceCheckNotice.run(h.context, h.clock.now + 60 * minute) }, "answered today: not asked again")
+        } finally {
+            job.cancel()
+            model.viewModelScope.cancel()
+        }
+    }
+
+    private fun <T : Any> awaitState(model: codes.godwill.themis.ui.state.ThemisViewModel, found: (codes.godwill.themis.ui.ThemisAppState) -> T?): T {
+        val deadline = System.currentTimeMillis() + 15_000
+        while (true) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            found(model.state.value)?.let { return it }
+            check(System.currentTimeMillis() < deadline) { "Timed out" }
+            Thread.sleep(5)
+        }
     }
 
     @Test

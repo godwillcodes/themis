@@ -25,6 +25,12 @@ data class AllInsights(
     val useful: UsefulInsights? = null,
     /** The day-by-day and month-by-month series the charts are drawn from. Null only when built by hand. */
     val series: Series? = null,
+    /**
+     * This month's money in by who paid it ([IncomeSources]), built from exactly the lines of the
+     * series' money-in figure for the month, so it adds up to the "money in" bar. Null when there is
+     * no series.
+     */
+    val incomeSources: codes.godwill.themis.core.income.IncomeSourcesView? = null,
 ) : HasFigures {
     /** Each calculation by its name, in question order. */
     fun sections(): Map<String, HasFigures> = linkedMapOf(
@@ -44,6 +50,7 @@ object Insights {
     fun compute(input: InsightInput): AllInsights {
         val ctx = InsightContext.of(input)
         val recurring = recurring(ctx)
+        val series = series(ctx)
         return AllInsights(
             asOfMs = ctx.asOfMs,
             month = ctx.month,
@@ -62,7 +69,10 @@ object Insights {
             purposes = purposes(ctx),
             completeness = completeness(ctx),
             useful = useful(ctx, recurring),
-            series = series(ctx),
+            series = series,
+            incomeSources = series?.months?.firstOrNull { it.month == ctx.month }?.moneyIn?.let { f ->
+                codes.godwill.themis.core.income.IncomeSources.ofLines(input.ledger, f.lines.map { it.key to it.amount }, ctx.currency)
+            },
         )
     }
 }

@@ -44,6 +44,7 @@ internal class InsightChartsMapper(
             calendar = calendar(),
             hours = hours(),
             payees = payees(),
+            incomes = incomes(),
             flows = flows(),
             trends = trends(),
         )
@@ -151,6 +152,33 @@ internal class InsightChartsMapper(
         return RankedChartUi(bars, LedgerUiMapper.money(total.total))
     }
 
+    /**
+     * Where this month's money came from, by who paid it (core IncomeSources, from exactly the lines of
+     * the month's money-in figure, so moves between the owner's own accounts are never in it): the
+     * [TOP] biggest payers, then the income whose messages name nobody as its own bar, then everyone
+     * else in one bar. The bars add up to the month's money in.
+     */
+    private fun incomes(): RankedChartUi? {
+        val view = all.incomeSources ?: return null
+        val moneyIn = series.months.firstOrNull { it.month == series.month }?.moneyIn ?: return null
+        if (view.isEmpty || moneyIn.lines.isEmpty()) return null
+        val linesOf = moneyIn.lines.groupBy { it.key }
+        fun figureOf(src: codes.godwill.themis.core.income.IncomeSource): Figure = Figure.of(currency, src.entries.flatMap { linesOf[it].orEmpty() }.distinct())
+        val shown = view.sources.take(TOP)
+        val rest = view.sources.drop(TOP)
+        val bars = ArrayList<RankedBarUi>()
+        shown.forEachIndexed { i, src ->
+            val name = codes.godwill.themis.ui.format.displayName(src.payer!!)
+            bars += RankedBarUi(item(name, figureOf(src), "from:$i"), bp(figureOf(src), moneyIn))
+        }
+        view.unnamed?.let { u -> bars += RankedBarUi(item(UNNAMED_PAYER, figureOf(u), "from:none"), bp(figureOf(u), moneyIn), unnamed = true) }
+        if (rest.isNotEmpty()) {
+            val f = merge(rest.map(::figureOf))
+            bars += RankedBarUi(item(EVERYONE_ELSE_PAID, f, "from:rest"), bp(f, moneyIn), rest = rest.size)
+        }
+        return RankedChartUi(bars, LedgerUiMapper.money(moneyIn.total))
+    }
+
     private fun bp(part: Figure, whole: Figure): Int = InsightUiMapper.shareBp(part.total.minorUnits, whole.total.minorUnits)
 
     /** The categories that moved most against the same days of last month, each opening both sides. */
@@ -236,5 +264,7 @@ internal class InsightChartsMapper(
         const val EVERYONE_ELSE = "Everyone else"
         const val UNNAMED_CATEGORY = "No category yet"
         const val UNNAMED_PAYEE = "No name on the message"
+        const val UNNAMED_PAYER = "No payer named"
+        const val EVERYONE_ELSE_PAID = "Everyone else who paid you"
     }
 }
