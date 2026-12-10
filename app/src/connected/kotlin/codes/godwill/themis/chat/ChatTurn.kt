@@ -174,6 +174,8 @@ class ChatTurn(
                 val outcome = when {
                     t.calls > MAX_TOOL_CALLS -> ToolOutcome(Json.render(Json.obj("error" to Json.str("Too many tool calls for one question. Answer with what you have."))), true)
                     tool?.write == true -> {
+                        // Stopped during an earlier change in this reply: the rest are not made.
+                        currentCoroutineContext().ensureActive()
                         onTool(tool)
                         write(tools, use.name, use.input, t, onAction)
                     }

@@ -41,7 +41,7 @@ class ChatEdits(
      * The ledger and the category memory, read once: a change to two hundred entries looks each up
      * here instead of loading the whole ledger again for every one.
      */
-    class Now(ledger: codes.godwill.themis.core.engine.Ledger, val memory: codes.godwill.themis.core.categories.CategoryMemory) {
+    class Now(val ledger: codes.godwill.themis.core.engine.Ledger, val memory: codes.godwill.themis.core.categories.CategoryMemory) {
         private val byKey = HashMap<TransactionKey, LedgerEntry>().also { m ->
             ledger.entries.forEach { m[it.key] = it }
             ledger.entries.forEach { e -> e.aliases.forEach { m.putIfAbsent(it, e) } }
@@ -127,12 +127,19 @@ class ChatEdits(
     /** Gives [confirmed] as the answer on the pair again (an Undo putting back the owner's earlier answer). */
     suspend fun answerTransferPair(out: TransactionKey, into: TransactionKey, confirmed: Boolean) = repository.confirmTransferLink(out, into, confirmed)
 
-    /** The latest answer on the pair, in either order: true one transfer, false not a transfer, null none. */
+    /**
+     * The latest answer on the pair, in either order: true one transfer, false not a transfer, null
+     * none. An answer stored under a key either entry was known by before a rescan counts too.
+     */
     suspend fun transferAnswer(out: TransactionKey, into: TransactionKey): Boolean? {
         val d = db.edits().ownerDecisions()
+        val now = now()
+        fun c(k: TransactionKey) = now.entry(k)?.key ?: k
+        val pair = setOf(c(out), c(into))
+        fun answered(set: Set<Pair<TransactionKey, TransactionKey>>) = set.any { (a, b) -> setOf(c(a), c(b)) == pair }
         return when {
-            (out to into) in d.confirmedTransfers || (into to out) in d.confirmedTransfers -> true
-            (out to into) in d.rejectedTransfers || (into to out) in d.rejectedTransfers -> false
+            answered(d.confirmedTransfers) -> true
+            answered(d.rejectedTransfers) -> false
             else -> null
         }
     }

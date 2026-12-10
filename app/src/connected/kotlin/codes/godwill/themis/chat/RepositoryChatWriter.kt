@@ -13,6 +13,8 @@ import codes.godwill.themis.core.chat.UndoStep
 import codes.godwill.themis.core.chat.WriteOutcome
 import codes.godwill.themis.core.chat.WriteRequest
 import codes.godwill.themis.core.engine.EngineSettings
+import codes.godwill.themis.core.engine.LedgerEntry
+import codes.godwill.themis.core.engine.Treatment
 import codes.godwill.themis.core.engine.TransferPairs
 import codes.godwill.themis.data.CategoryStore
 import codes.godwill.themis.data.ChatEdits
@@ -115,11 +117,18 @@ class RepositoryChatWriter(
                 if (request.isTransfer && entries.size == 2 && outs.size == 1 && ins.size == 1) {
                     // Only a pair that can be the same money: the rule the engine holds every confirmed pair to.
                     TransferPairs.problem(outs[0], ins[0])?.let { return WriteOutcome.Refused(pairRefusal(it), noTransfer = request.entries) }
-                    if (entries.all { edits.transferMark(it) == null }) {
-                        val previous = edits.transferAnswer(outs[0].key, ins[0].key)
-                        edits.confirmTransferPair(outs[0].key, ins[0].key)
-                        return action(ActionKind.TRANSFER, request.entries, null, listOf(UndoStep.TransferLink(outs[0].key, ins[0].key, previous)))
-                    }
+                    // A mark the owner gave either side is cleared in the same change, so the pair (and the
+                    // charge inside the debit) is what counts; Undo puts the marks back.
+                    val cleared = entries.mapNotNull { e -> edits.transferMark(e)?.let { UndoStep.TransferMark(e.key, it, null) } }
+                    if (cleared.isNotEmpty()) edits.setTransferMarks(cleared.associate { it.key to null })
+                    val previous = edits.transferAnswer(outs[0].key, ins[0].key)
+                    edits.confirmTransferPair(outs[0].key, ins[0].key)
+                    return action(ActionKind.TRANSFER, request.entries, null, cleared + UndoStep.TransferLink(outs[0].key, ins[0].key, previous))
+                }
+                if (request.isTransfer) {
+                    // One side alone leaves its amount out of every total with nothing to check it against:
+                    // while an entry that could be the other side is near, the two are confirmed as a pair instead.
+                    partnerNear(state, entries)?.let { return WriteOutcome.Refused(it) }
                 }
                 val undo = found.map { (k, e) -> UndoStep.TransferMark(k, edits.transferMark(e!!), request.isTransfer) }
                 edits.setTransferMarks(request.entries.associateWith { request.isTransfer })
@@ -186,6 +195,34 @@ class RepositoryChatWriter(
         }
         if (marks.isNotEmpty()) edits.setTransferMarks(marks)
         return true
+    }
+
+    /**
+     * The refusal for marking [entries] as transfers one side at a time, when one of them has an
+     * entry near it that could be its other side: the opposite direction, on another of the owner's
+     * accounts, of a kind that moves money between accounts, within the late window, and not
+     * already a transfer. Null when none has.
+     */
+    private fun partnerNear(state: ChatEdits.Now, entries: List<LedgerEntry>): String? {
+        val window = EngineSettings().lateMatchWindowMs
+        val chosen = entries.map { it.key }.toSet()
+        val near = entries.filter { it.treatment != Treatment.TRANSFER && TransferPairs.capable(it.account, it.kind) }.any { e ->
+            val dir = MoneyDirection.of(e)
+            state.ledger.entries.any { o ->
+                o.key !in chosen && o.treatment != Treatment.TRANSFER && o.account != e.account &&
+                    MoneyDirection.of(o).let { it != dir && it != null } && TransferPairs.capable(o.account, o.kind) &&
+                    Math.abs(o.occurredAtMs - e.occurredAtMs) <= window
+            }
+        }
+        if (!near) return null
+        return "Nothing was changed. An entry on another of the owner's accounts, within ${window / 3_600_000} hours, could be the other side " +
+            "of this move. Find it and mark the two together as one pair (one money-out and one money-in entry in one call), so the amounts " +
+            "are checked; if the owner says it is not the other side, tell them this one cannot be marked alone while it is there."
+    }
+
+    override suspend fun canonicalKeys(): (TransactionKey) -> TransactionKey {
+        val now = edits.now()
+        return { k -> now.entry(k)?.key ?: k }
     }
 
     /** What the model reads when a pair cannot be one move: why, and what it may do instead. */

@@ -336,4 +336,30 @@ class RepositoryChatWriterTest {
         assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(out, into, third), true), "three") })
         assertEquals(before, h.database.dumpEdits())
     }
+
+    @Test
+    fun `mark_transfer on a pair the owner had marked side by side still keeps the bank charge, and Undo puts the marks back`() {
+        val (out, into) = chargePair()
+        runBlocking { h.repository.markTransfers(listOf(out), false) }
+        val a = apply(WriteRequest.MarkTransfer(listOf(out, into), true))
+        val debit = entries().single { it.key == out || out in it.aliases }
+        assertEquals(codes.godwill.themis.core.engine.Treatment.TRANSFER, debit.treatment)
+        assertEquals(Money(30_00), debit.fee, "the bank's charge inside the debit vanished")
+        undo(a)
+        assertEquals(false, edits(out).markedAsTransfer, "the owner's own mark did not come back")
+        assertTrue((out to into) !in transferAnswers().confirmedTransfers)
+    }
+
+    @Test
+    fun `a one-sided mark_transfer is refused while an entry that could be the other side is near`() {
+        // KSh 50,000 out of Absa; an hour later KSh 100 into Airtel Money from JANE EXAMPLE.
+        h.provider.add("AbsaBank", accountDebit("KES50,000.00"), t0 + 5 * 86_400_000)
+        h.provider.add("AirtelMoney", "TEST0000048. You have received Ksh 100 from JANE EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 5 * 86_400_000 + 3_600_000)
+        scan()
+        val big = entries().single { it.amount == Money(50_000_00) }.key
+        val before = h.database.dumpEdits()
+        val refused = assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(big), true), "one") }, "KSh 50,000 left money out on a one-sided mark")
+        assertTrue(refused.reason.contains("pair"))
+        assertEquals(before, h.database.dumpEdits())
+    }
 }

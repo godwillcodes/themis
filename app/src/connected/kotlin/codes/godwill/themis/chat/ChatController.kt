@@ -519,7 +519,15 @@ class ChatController(
                     ?: return@withLock refuse(UndoRefusal.FAILED)
                 if (action.undone) return@withLock
                 val all = stored.filter { it.id != conversation.id } + conversation
-                if (ChatUndoOrder.newerOverlap(all, conversation.id, action) != null) return@withLock refuse(UndoRefusal.NEWER_CHANGE)
+                // Keys read as the entries' keys now, so a rescan that re-keyed a payment between two changes hides neither.
+                val canonical = try {
+                    withContext(io) { w.canonicalKeys() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@withLock refuse(UndoRefusal.FAILED)
+                }
+                if (ChatUndoOrder.newerOverlap(all, conversation.id, action, canonical) != null) return@withLock refuse(UndoRefusal.NEWER_CHANGE)
                 val ok = try {
                     withContext(io) { w.undo(action) }
                 } catch (cancelled: CancellationException) {

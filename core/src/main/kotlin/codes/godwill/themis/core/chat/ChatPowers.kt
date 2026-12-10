@@ -223,13 +223,17 @@ sealed interface UndoStep {
  * category the chat made, a balance. Used so an older change is not undone over a newer one.
  */
 val UndoStep.targets: Set<String>
-    get() = when (this) {
-        is UndoStep.EntryCategory -> setOf("category:" + key.value)
+    get() = targets { it }
+
+/** [UndoStep.targets] with each entry key read through [canonical] (an earlier key to the entry's key now). */
+fun UndoStep.targets(canonical: (TransactionKey) -> TransactionKey): Set<String> =
+    when (this) {
+        is UndoStep.EntryCategory -> setOf("category:" + canonical(key).value)
         is UndoStep.MerchantRule -> setOf("merchant:$counterparty")
         is UndoStep.PersonRule -> setOf("person:$person:$direction")
-        is UndoStep.Note -> setOf("note:" + key.value)
-        is UndoStep.TransferMark -> setOf("transfer:" + key.value)
-        is UndoStep.TransferLink -> setOf("transfer:" + out.value, "transfer:" + into.value)
+        is UndoStep.Note -> setOf("note:" + canonical(key).value)
+        is UndoStep.TransferMark -> setOf("transfer:" + canonical(key).value)
+        is UndoStep.TransferLink -> setOf("transfer:" + canonical(out).value, "transfer:" + canonical(into).value)
         is UndoStep.BalanceAnchor -> setOf("anchor:$rowId")
         is UndoStep.Alias -> setOf("alias:$counterparty")
         is UndoStep.Review -> setOf("review:$reviewId")
@@ -256,7 +260,10 @@ class ChatAction(
     fun undone() = ChatAction(id, kind, count, subject, atMs, entries, undo, undone = true)
 
     /** Everything this change touched ([UndoStep.targets]). */
-    val targets: Set<String> get() = undo.flatMapTo(HashSet()) { it.targets }
+    val targets: Set<String> get() = targets { it }
+
+    /** [targets] with entry keys read through [canonical]. */
+    fun targets(canonical: (TransactionKey) -> TransactionKey): Set<String> = undo.flatMapTo(HashSet()) { it.targets(canonical) }
 
     override fun toString(): String = "ChatAction($kind, count=$count, undone=$undone)"
 
@@ -358,6 +365,9 @@ interface ChatWriter {
 
     /** Puts [action] back. False when it could not be undone (nothing changed then). */
     suspend fun undo(action: ChatAction): Boolean
+
+    /** Reads any key an entry has been known by as the entry's key now (a rescan may re-key it). */
+    suspend fun canonicalKeys(): (TransactionKey) -> TransactionKey = { it }
 }
 
 /** The order changes are undone in. */
@@ -368,8 +378,13 @@ object ChatUndoOrder {
      * change replaced and leave the owner with neither. In one conversation later means later in
      * it; across conversations, a later time.
      */
-    fun newerOverlap(conversations: List<ChatConversation>, conversationId: String, action: ChatAction): ChatAction? {
-        val mine = action.targets
+    fun newerOverlap(
+        conversations: List<ChatConversation>,
+        conversationId: String,
+        action: ChatAction,
+        canonical: (TransactionKey) -> TransactionKey = { it },
+    ): ChatAction? {
+        val mine = action.targets(canonical)
         if (mine.isEmpty()) return null
         for (c in conversations) {
             val list = c.exchanges.flatMap { it.actions }
@@ -379,7 +394,7 @@ object ChatUndoOrder {
             } else {
                 list.filter { it.atMs > action.atMs }
             }
-            later.firstOrNull { !it.undone && it.id != action.id && it.targets.any { t -> t in mine } }?.let { return it }
+            later.firstOrNull { !it.undone && it.id != action.id && it.targets(canonical).any { t -> t in mine } }?.let { return it }
         }
         return null
     }
