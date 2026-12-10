@@ -353,6 +353,8 @@ data class ReviewItemUi(
      * pair whose amounts cannot be one move, how far apart they are (negative: more arrived).
      */
     val transferGap: UiMoney? = null,
+    /** For such a pair: which sentence says what the gap means, or why the pair can't be one move. */
+    val transferNote: TransferNote? = null,
     /** The messages to show for "show message": those the item names, else those behind its entries. */
     val messageKeys: List<String> = emptyList(),
     /** How many messages the item names directly (unknown or unmatched messages). */
@@ -565,4 +567,22 @@ enum class FailureReason(@StringRes val title: Int, @StringRes val body: Int) {
     KEY_UNAVAILABLE(R.string.error_key_title, R.string.error_key_body),
     /** No data layer source for insights is wired into this build. */
     INSIGHTS_UNAVAILABLE(R.string.insights_unavailable_title, R.string.insights_unavailable_body),
+}
+
+/** What the review screen says under a pair answered as one move. */
+enum class TransferNote {
+    /** A probable transfer: the charge in [ReviewItemUi.transferGap] stays as the bank's fee. */
+    FEE,
+    /** Further apart than any bank charge. */
+    TOO_BIG,
+    /** More came in than went out. */
+    MORE_IN,
+    /** The payment printed its own fee, so its amount must match what arrived. */
+    PRINTED_FEE,
+    /** Two currencies. */
+    TWO_CURRENCIES,
+    /** Both on one account. */
+    SAME_ACCOUNT,
+    /** One side is a kind of payment that never moves money between accounts. */
+    NOT_A_TRANSFER_KIND,
 }

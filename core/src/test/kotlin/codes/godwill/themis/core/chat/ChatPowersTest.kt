@@ -258,4 +258,15 @@ class ChatPowersTest {
         assertNull(ChatUndoOrder.newerOverlap(all, "c2", newer))
         assertNull(ChatUndoOrder.newerOverlap(listOf(conv("c1", older), conv("c2", act("a2", 200, undone = true))), "c1", older))
     }
+
+    @Test
+    fun `two changes to one payment overlap even when the payment was re-keyed between them`() {
+        val old = codes.godwill.themis.core.TransactionKey.ofAirtelId("TEST0000098")
+        val now = codes.godwill.themis.core.TransactionKey.ofAirtelId("TEST0000099")
+        fun act(id: String, at: Long, k: codes.godwill.themis.core.TransactionKey) = ChatAction(id, ActionKind.LABEL, 1, "x", at, listOf(k), listOf(UndoStep.EntryCategory(k, null, "food.groceries")))
+        val older = act("a1", 100, old)
+        val newer = act("a2", 200, now)
+        val c = ChatConversation("c1", 100, listOf(ChatExchange("q", 100, answer = "a", actions = listOf(older, newer))), FigureBook())
+        assertEquals("a2", ChatUndoOrder.newerOverlap(listOf(c), "c1", older) { if (it == old) now else it }?.id, "a rescan's new key hid the newer change")
+    }
 }

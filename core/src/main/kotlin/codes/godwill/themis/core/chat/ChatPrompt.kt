@@ -223,7 +223,8 @@ object ChatPrompt {
                     "one money-in entry are confirmed as one move only when they can be the same money: on two different accounts, at most " +
                     (codes.godwill.themis.core.engine.EngineSettings().lateMatchWindowMs / 3_600_000) + " hours apart, and the money out equal " +
                     "to the money in or larger by at most a bank charge of KSh " + (codes.godwill.themis.core.engine.EngineSettings().transferFeeLimitMinor / 100) +
-                    "; any other pair is refused."
+                    "; any other pair is refused. One side alone is refused while an entry that could be its other side is within those hours: " +
+                    "find it and mark the two together."
                 ) to
                 schema(listOf("entries"), ENTRIES)
             ChatTool.MARK_NOT_TRANSFER -> "Marks entries as not transfers between the owner's own accounts, so they count as the spending or income they are." to

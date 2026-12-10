@@ -358,6 +358,17 @@ class OwnTransfersTest {
     }
 
     @Test
+    fun `an Airtel payment whose charge the engine took out is judged as printed, not as one that printed its own fee`() {
+        // A paybill of 5,400 with no fee printed, confirmed with an Absa credit of 5,000: 400 stays as a fee.
+        val l = build(paybill("p", 5_400, "TEST0000003", 0, fee = 0), credit("c", 5_000, 1), decisions = OwnerDecisions(confirmedTransfers = setOf(am("TEST0000003") to msg("c"))))
+        val p = l.of("p")
+        assertEquals(kes(400), p.fee)
+        val other = l.of("c").copy(amount = kes(5_300))
+        assertNull(TransferPairs.problem(p, other), "a charge the engine inferred was taken as a printed fee, so 5,400 against 5,300 was refused")
+        assertEquals(TransferPairs.Problem.AMOUNTS_DIFFER, TransferPairs.problem(p, l.of("c").copy(amount = kes(4_800))))
+    }
+
+    @Test
     fun `the rule a confirmed pair must meet is the same for the chat and the engine`() {
         fun entry(k: String, account: Provider, kind: EventKind, amount: Long, minute: Long) = LedgerEntry(
             key = msg(k), aliases = emptySet(), account = account, kind = kind, status = codes.godwill.themis.core.EventStatus.COMPLETED,

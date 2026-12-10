@@ -6,6 +6,8 @@ import codes.godwill.themis.core.Money
 import codes.godwill.themis.core.Provider
 import codes.godwill.themis.core.TransactionKey
 import codes.godwill.themis.core.engine.CurrencyTotals
+import codes.godwill.themis.core.engine.EngineSettings
+import codes.godwill.themis.core.engine.TransferPairs
 import codes.godwill.themis.core.engine.FigureLine
 import codes.godwill.themis.core.engine.Ledger
 import codes.godwill.themis.core.engine.LedgerEntry
@@ -305,6 +307,7 @@ object LedgerUiMapper {
                 gapDifference = gap?.difference?.let(::money),
                 gapId = gap?.id?.value,
                 transferGap = transferGap(item.reason, entries, rows),
+                transferNote = transferNote(item.reason, entries, rows),
                 messageCount = item.messages.size,
                 messageKeys = item.messages.ifEmpty { entries.flatMap { it.messageKeys.sortedBy { k -> k.value } } }.map { it.value },
             )
@@ -329,6 +332,37 @@ object LedgerUiMapper {
         if (out.amount.currency != into.amount.currency) return null
         val diff = Math.subtractExact(out.amount.minorUnits, into.amount.minorUnits)
         return if (diff == 0L) null else UiMoney(diff, out.amount.currency)
+    }
+
+    /**
+     * The sentence for a pair: on a probable transfer with a charge, the fee; on a pair that can't
+     * be one move, the reason the shared rule gives (the time window aside: the owner may pair a
+     * late alert), so a gap is only described when the amounts are what is wrong.
+     */
+    private fun transferNote(reason: ReviewReason, entries: List<LedgerEntry>, rows: List<TransactionRowUi>): TransferNote? {
+        if (reason != ReviewReason.UNCONFIRMED_TRANSFER && reason != ReviewReason.TRANSFER_PAIR_IMPOSSIBLE) return null
+        if (entries.size != 2) return null
+        val out = entries.indices.singleOrNull { rows[it].flow == Flow.OUT }?.let { entries[it] } ?: return null
+        val into = entries.indices.singleOrNull { rows[it].flow == Flow.IN }?.let { entries[it] } ?: return null
+        val settings = EngineSettings()
+        if (reason == ReviewReason.UNCONFIRMED_TRANSFER) {
+            return TransferNote.FEE.takeIf { out.amount.currency == into.amount.currency && out.amount.minorUnits > into.amount.minorUnits }
+        }
+        return when (TransferPairs.problem(out, into, settings.copy(lateMatchWindowMs = Long.MAX_VALUE))) {
+            TransferPairs.Problem.NOT_A_TRANSFER_KIND -> TransferNote.NOT_A_TRANSFER_KIND
+            TransferPairs.Problem.SAME_ACCOUNT -> TransferNote.SAME_ACCOUNT
+            TransferPairs.Problem.AMOUNTS_DIFFER -> {
+                val (printed, feePrinted) = TransferPairs.printedOut(out)
+                val diff = printed.minorUnits - into.amount.minorUnits
+                when {
+                    printed.currency != into.amount.currency -> TransferNote.TWO_CURRENCIES
+                    diff < 0 -> TransferNote.MORE_IN
+                    feePrinted && diff <= settings.transferFeeLimitMinor -> TransferNote.PRINTED_FEE
+                    else -> TransferNote.TOO_BIG
+                }
+            }
+            TransferPairs.Problem.TOO_FAR_APART, null -> null
+        }
     }
 
     /** The review id of an unknown message: it has no engine item, so its key stands in. */

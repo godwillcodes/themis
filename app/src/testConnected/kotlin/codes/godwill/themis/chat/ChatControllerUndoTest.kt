@@ -273,4 +273,30 @@ class ChatControllerUndoTest {
         assertTrue(w.undone.isEmpty())
         assertEquals(UndoRefusal.FAILED, c2.state.value.undoNotice?.reason)
     }
+
+    @Test fun `stop during the first of several changes in one reply applies no more of them`() {
+        val applied = java.util.concurrent.atomic.AtomicInteger()
+        val w = object : ChatWriter {
+            override suspend fun apply(request: WriteRequest, actionId: String): WriteOutcome {
+                delay(300)
+                applied.incrementAndGet()
+                return WriteOutcome.Applied(ChatAction(actionId, ActionKind.LABEL, request.size, "Groceries", 1L, (request as WriteRequest.SetCategory).entries, emptyList()))
+            }
+            override suspend fun undo(action: ChatAction) = true
+        }
+        val three = ChatTestData.tools(
+            Triple("toolu_1", "set_category", """{"entries":["$id"],"category":"food.groceries"}"""),
+            Triple("toolu_2", "set_category", """{"entries":["$id"],"category":"food.eating_out"}"""),
+            Triple("toolu_3", "set_category", """{"entries":["$id"],"category":"food.groceries"}"""),
+        )
+        val c = controller(ScriptedClient(three, ChatTestData.text("Done.")), w)
+        c.send("Label it three times")
+        Thread.sleep(100)
+        c.stop()
+        val until = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < until && store.all().singleOrNull()?.exchanges?.singleOrNull()?.problem != ChatProblem.STOPPED.name) Thread.sleep(20)
+        Thread.sleep(1_000)
+        assertEquals(1, applied.get(), "changes later in the same reply were applied after Stop")
+        assertEquals(1, store.all().single().exchanges.single().actions.size)
+    }
 }

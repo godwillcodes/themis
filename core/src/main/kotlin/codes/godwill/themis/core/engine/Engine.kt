@@ -140,6 +140,12 @@ data class LedgerEntry(
     val amount: Money,
     /** Always goes to the fees line, never into a category. */
     val fee: Money?,
+    /**
+     * True when [fee] is a charge the engine took out of the printed amount (a transfer that
+     * arrived smaller), so the amount as printed was [amount] plus [fee]; false when the message
+     * printed the fee itself.
+     */
+    val feeInferred: Boolean = false,
     /** Best known time: printed time read as Nairobi time, else sent time, else received time. */
     val occurredAtMs: Long,
     /** True when the time came from the phone rather than from the message. */

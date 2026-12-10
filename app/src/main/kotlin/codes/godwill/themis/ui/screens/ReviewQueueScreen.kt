@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import codes.godwill.themis.R
 import codes.godwill.themis.ui.model.ReviewKind
+import codes.godwill.themis.ui.model.TransferNote
 import codes.godwill.themis.ui.model.UiMoney
 import codes.godwill.themis.ui.format.MoneyFormat
 import androidx.compose.foundation.background
@@ -192,13 +193,16 @@ private fun ReviewCard(
                 )
             }
             item.entries.forEach { row -> TransactionRow(row, onClick = { onOpenTransaction(row.key) }) }
-            item.transferGap?.let { gap ->
-                val amount = MoneyFormat.format(UiMoney(Math.abs(gap.minor), gap.currency))
-                val text = when {
-                    item.kind == ReviewKind.UNCONFIRMED_TRANSFER && gap.minor > 0 -> stringResource(R.string.review_transfer_gap_fee, amount)
-                    item.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE && gap.minor > 0 -> stringResource(R.string.review_transfer_gap_too_big, amount)
-                    item.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE -> stringResource(R.string.review_transfer_gap_more_in, amount)
-                    else -> null
+            item.transferNote?.let { note ->
+                val amount = item.transferGap?.let { MoneyFormat.format(UiMoney(Math.abs(it.minor), it.currency)) }
+                val text = when (note) {
+                    TransferNote.FEE -> amount?.let { stringResource(R.string.review_transfer_gap_fee, it) }
+                    TransferNote.TOO_BIG -> amount?.let { stringResource(R.string.review_transfer_gap_too_big, it) }
+                    TransferNote.MORE_IN -> amount?.let { stringResource(R.string.review_transfer_gap_more_in, it) }
+                    TransferNote.PRINTED_FEE -> amount?.let { stringResource(R.string.review_transfer_gap_printed_fee, it) }
+                    TransferNote.TWO_CURRENCIES -> stringResource(R.string.review_transfer_two_currencies)
+                    TransferNote.SAME_ACCOUNT -> stringResource(R.string.review_transfer_same_account)
+                    TransferNote.NOT_A_TRANSFER_KIND -> stringResource(R.string.review_transfer_not_a_transfer_kind)
                 }
                 if (text != null) {
                     Text(
