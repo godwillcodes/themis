@@ -142,6 +142,7 @@ class DailyCoachRunner(
             return CoachOutcome.Failed(ChatProblem.KEY_BUSY)
         }
         val now = clock()
+        if (lateEvening(kind, now)) return CoachOutcome.Skipped("late")
         val data = try {
             source(now)
         } catch (cancelled: CancellationException) {
@@ -154,8 +155,9 @@ class DailyCoachRunner(
         val first = CoachPrompt.message(plan, book, now)
         val tools = ChatTools(data, DigestScope.FULL_DETAIL, book)
         val model = ai.model
-        // One request per run and day: a run cut off after its request may have been billed.
-        val attempt = kind.id + ":" + java.time.Instant.ofEpochMilli(now).atZone(codes.godwill.themis.core.NAIROBI).toLocalDate()
+        // One request per reading of a day (the day it describes, not the day it runs): a run cut
+        // off after its request may have been billed, and a held-up run never uses up the next one.
+        val attempt = kind.id + ":" + plan.day
         if (coach.attempted == attempt) return CoachOutcome.Skipped("already sent")
         coach.attempted = attempt
         val result = try {
@@ -188,7 +190,22 @@ class DailyCoachRunner(
         }
     }
 
+    /**
+     * An evening run held up past midnight (no network, a backoff): it would review a day that has
+     * only just begun, and the morning brief reviews the day it was for, so it is dropped. "Past
+     * midnight" is before both the evening's own time (less a few minutes, for a run a little
+     * early) and the morning's, so an evening set after midnight still runs.
+     */
+    private fun lateEvening(kind: CoachKind, nowMs: Long): Boolean {
+        if (kind != CoachKind.EVENING) return false
+        val t = java.time.Instant.ofEpochMilli(nowMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalTime()
+        val minute = t.hour * 60 + t.minute
+        return minute < coach.eveningAt - EARLY_SLACK_MINUTES && minute < coach.morningAt
+    }
+
     companion object {
+        private const val EARLY_SLACK_MINUTES = 10
+
         /**
          * The notification's headline: the reading's first line, its figures filled from the
          * app's numbers, only when every number in it is such a figure. A digit in the model's own
@@ -198,7 +215,7 @@ class DailyCoachRunner(
          */
         fun headline(text: String, book: FigureBook): String {
             val first = ChatAnswer.parse(text, book).blocks.firstOrNull() ?: return ""
-            val typed = first.parts.any { it is AnswerPart.Words && TYPED_NUMBER.containsMatchIn(it.text) }
+            val typed = first.parts.any { it is AnswerPart.Words && (TYPED_NUMBER.containsMatchIn(it.text) || NUMBER_WORD.containsMatchIn(it.text)) }
             if (typed) return ""
             val line = first.parts.joinToString("") { p ->
                 when (p) {
@@ -211,6 +228,17 @@ class DailyCoachRunner(
 
         /** Any digit in any script (², ①, ٣ included): a number the model typed. */
         private val TYPED_NUMBER = Regex("""\p{N}""")
+
+        /**
+         * An amount or a ratio in English words ("Five thousand on food", "twice your usual day").
+         * "one" is left out: "no one", "the one thing" are words, and an amount of one shilling
+         * is no headline.
+         */
+        private val NUMBER_WORD = Regex(
+            """(?i)\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|""" +
+                """twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|hundreds|thousand|thousands|million|millions|billion|""" +
+                """half|double|twice|triple|thrice|dozen|dozens|quarter)\b""",
+        )
 
         private fun newId(): String = ChatStorage.COACH_ID_PREFIX + ByteArray(9).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }

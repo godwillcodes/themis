@@ -212,4 +212,35 @@ class CoachNotifierTest {
         val (book, _) = book()
         assertEquals("", DailyCoachRunner.headline("Down to ² coffees a day.", book))
     }
+
+    // ---- Second review ------------------------------------------------------------------------------
+
+    @Test
+    fun `an evening run held up past midnight is dropped and does not use up that day's evening`() = runBlocking {
+        val prefs = InMemoryCoachPreferences()
+        fun at(d: Int, h: Int, m: Int) = java.time.LocalDateTime.of(2026, 11, d, h, m).atZone(codes.godwill.themis.core.NAIROBI).toInstant().toEpochMilli()
+        val client = ScriptedClient(ChatTestData.text("A calm day."))
+        fun runner(now: Long) = DailyCoachRunner(
+            keys = codes.godwill.themis.chat.OneKeyVault(), client = client, store = InMemoryChatStore(), chat = InMemoryChatPreferences(true),
+            ai = InMemoryDigestPreferences(), coach = prefs, source = { t -> ChatTestData.data(t) }, clock = { now },
+        )
+        assertEquals(CoachOutcome.Skipped("late"), runner(at(21, 0, 30)).run(CoachKind.EVENING), "the 20th's evening, run at 00:30: the morning brief covers that day")
+        assertTrue(client.bodies.isEmpty())
+        assertIs<CoachOutcome.Done>(runner(at(21, 21, 0)).run(CoachKind.EVENING), "the 21st's evening reading")
+        assertIs<CoachOutcome.Skipped>(runner(at(21, 21, 40)).run(CoachKind.EVENING), "never two readings of one day")
+        assertIs<CoachOutcome.Done>(runner(at(22, 7, 30)).run(CoachKind.MORNING))
+        assertEquals(2, client.bodies.size)
+    }
+
+    @Test
+    fun `amounts written in words never reach the notification`() {
+        val (book, ref) = book()
+        assertEquals("", DailyCoachRunner.headline("Five thousand on food today", book))
+        assertEquals("", DailyCoachRunner.headline("Twice your usual day on rides", book))
+        assertEquals("", DailyCoachRunner.headline("Half the budget is gone", book))
+        assertEquals("", DailyCoachRunner.headline("Twenty-two matatu rides this month", book))
+        assertEquals("No one beats a quiet Sunday.", DailyCoachRunner.headline("No one beats a quiet Sunday.", book), "\"one\" alone is kept")
+        assertEquals("The one thing today: hold food at ", DailyCoachRunner.headline("The one thing today: hold food at {$ref}.", book).take(34))
+        assertEquals("Someone often pays you on Fridays.", DailyCoachRunner.headline("Someone often pays you on Fridays.", book))
+    }
 }
