@@ -105,8 +105,22 @@ class OwnerDecisionsTest {
         assertTrue(l.entries.none { it.treatment == Treatment.TRANSFER })
         val item = reviewUi().sections.flatMap { it.items }.single { it.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE }
         assertEquals(codes.godwill.themis.ui.model.UiMoney(2_000_00, "KES"), item.transferGap)
+        assertEquals(codes.godwill.themis.ui.model.TransferNote.TOO_BIG, item.transferNote)
         runBlocking { ReviewAnswers.answer(h.repository, item, ReviewAction.NOT_A_TRANSFER) }
         assertTrue(ledger().review.none { it.reason == ReviewReason.TRANSFER_PAIR_IMPOSSIBLE })
+    }
+
+    @Test
+    fun `a confirmed pair on one account is told why by its reason, not as a gap bigger than a bank charge`() {
+        h.provider.add("AbsaBank", "Dear Customer a Debit has been made for KES1,030.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0)
+        h.provider.add("AbsaBank", "Dear Customer a Credit has been made for KES 1,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0 + 180_000, t0 + 180_000)
+        scan()
+        val es = ledger().entries
+        val out = es.single { it.amount.minorUnits == 1_030_00L }.key
+        val into = es.single { it.amount.minorUnits == 1_000_00L }.key
+        runBlocking { h.repository.confirmTransferLink(out, into, true) }
+        val item = reviewUi().sections.flatMap { it.items }.single { it.kind == ReviewKind.TRANSFER_PAIR_IMPOSSIBLE }
+        assertEquals(codes.godwill.themis.ui.model.TransferNote.SAME_ACCOUNT, item.transferNote, "a same-account pair was described as a gap bigger than a bank charge")
     }
 
     @Test
@@ -116,6 +130,7 @@ class OwnerDecisionsTest {
         scan()
         val item = reviewUi().sections.flatMap { it.items }.single { it.kind == ReviewKind.UNCONFIRMED_TRANSFER }
         assertEquals(codes.godwill.themis.ui.model.UiMoney(30_00, "KES"), item.transferGap)
+        assertEquals(codes.godwill.themis.ui.model.TransferNote.FEE, item.transferNote)
     }
 
     @Test

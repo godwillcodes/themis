@@ -8,4 +8,8 @@
     <string name="review_transfer_gap_fee">Confirm it and %1$s of the debit stays as the bank’s fee.</string>
     <string name="review_transfer_gap_too_big">%1$s apart: more than a bank charge, so they still count as spending and income.</string>
     <string name="review_transfer_gap_more_in">%1$s more came in than went out, so they still count as spending and income.</string>
+    <string name="review_transfer_gap_printed_fee">%1$s apart, and the payment already showed its own fee, so they still count as spending and income.</string>
+    <string name="review_transfer_two_currencies">They’re in two currencies, so they still count as spending and income.</string>
+    <string name="review_transfer_same_account">Both are on the same account, so they still count as spending and income.</string>
+    <string name="review_transfer_not_a_transfer_kind">One of them is a payment that never moves money between your accounts, so they still count as spending and income.</string>
 </resources>

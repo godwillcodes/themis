@@ -45,15 +45,16 @@ object TransferPairs {
     }
 
     /**
-     * The money-out side as printed, and whether it printed its own fee. Absa never prints a fee,
-     * so a fee on an Absa entry is a charge the engine took out of the printed debit: it goes back
-     * in. Any other fee was printed beside the amount.
+     * The money-out side as printed, and whether it printed its own fee. A charge the engine took
+     * out of the printed amount ([LedgerEntry.feeInferred]) goes back in; any other fee was printed
+     * beside the amount. Absa never prints a fee, so a fee on an Absa entry is always taken out:
+     * that holds for a ledger read back from the app's database, which does not keep the flag.
      */
     fun printedOut(out: LedgerEntry): Pair<Money, Boolean> {
         val fee = out.fee?.takeIf { it.minorUnits != 0L && it.currency == out.amount.currency }
         return when {
             fee == null -> out.amount to false
-            out.account == Provider.ABSA -> Money(Math.addExact(out.amount.minorUnits, fee.minorUnits), out.amount.currency) to false
+            out.feeInferred || out.account == Provider.ABSA -> Money(Math.addExact(out.amount.minorUnits, fee.minorUnits), out.amount.currency) to false
             else -> out.amount to true
         }
     }

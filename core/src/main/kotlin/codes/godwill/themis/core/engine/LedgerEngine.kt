@@ -89,6 +89,8 @@ private class Draft(
     val templates = sortedSetOf<String>()
     val aliases = mutableSetOf<TransactionKey>()
     var fee: Money? = null
+    /** True when [fee] is a charge the engine took out of the printed amount, not one the message printed. */
+    var feeInferred = false
     var counterpartyName: String? = null
     var counterpartyNumber: String? = null
     var counterpartyInstitution: String? = null
@@ -150,6 +152,7 @@ private class Draft(
         treatment = treatment ?: Treatment.SPENDING,
         amount = amount,
         fee = fee,
+        feeInferred = feeInferred,
         occurredAtMs = time,
         timeIsApproximate = approximate,
         counterpartyName = counterpartyName,
@@ -689,6 +692,7 @@ private class Run(
             }
             if (!feePrinted && out.amount.minorUnits > into.amount.minorUnits) {
                 out.fee = Money(out.amount.minorUnits - into.amount.minorUnits, out.amount.currency)
+                out.feeInferred = true
                 out.amount = into.amount
             }
             transfers += Link(out, into, MatchBasis.OWNER_CONFIRMED)
@@ -746,6 +750,7 @@ private class Run(
             if (edge.out.fee == null) {
                 charge(edge.out, edge.into)?.let { c ->
                     edge.out.fee = c
+                    edge.out.feeInferred = true
                     edge.out.amount = edge.into.amount
                 }
             }
