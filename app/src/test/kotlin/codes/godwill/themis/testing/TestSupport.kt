@@ -110,6 +110,9 @@ class Harness(
         Harness(context, provider, folder, clock, parsers, graph.secrets, database, identityStore, notify)
 
     fun close() {
+        // The repository's shared computations first: closing the database under one makes Room's
+        // clean-up throw on another thread, into whichever test runs next (RepositoryCloseTest).
+        kotlinx.coroutines.runBlocking { graph.repository.close() }
         database.close()
         folder.deleteRecursively()
     }

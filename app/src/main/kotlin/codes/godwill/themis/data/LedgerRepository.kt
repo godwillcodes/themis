@@ -44,7 +44,9 @@ import codes.godwill.themis.ingest.ScanResult
 import codes.godwill.themis.ingest.ScanTrigger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import java.util.concurrent.ConcurrentHashMap
@@ -543,6 +545,16 @@ class LedgerRepository(
     }
 
     private val shared = ConcurrentHashMap<YearMonth, Flow<MonthInsights>>()
+
+    /**
+     * Stops the shared computations and waits until they have finished, Room's own clean-up (taking
+     * its observers off the database) included. Call it before closing the database: a shared
+     * computation stops a moment after its last collector leaves, on another thread, and closing
+     * under it makes that clean-up throw there. The app's database is never closed; tests close theirs.
+     */
+    suspend fun close() {
+        scope.coroutineContext[Job]?.cancelAndJoin()
+    }
 
     /**
      * One computation per change for [month], however many collect it: the screens collect the
