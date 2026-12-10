@@ -57,6 +57,14 @@ class ReceiverPathTest {
 
     private fun runToEnd(id: UUID) {
         WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(id)
+        awaitFinished(id)
+    }
+
+    /**
+     * Waits for work already running to finish. A scan runs on its own thread: a test that ends
+     * while one is opening the database closes the database under it, and Room can deadlock there.
+     */
+    private fun awaitFinished(id: UUID) {
         val deadline = System.currentTimeMillis() + 20_000
         // A work replaced by newer unique work is deleted, so no info means it is over.
         while (WorkManager.getInstance(app).getWorkInfoById(id).get()?.state?.isFinished == false) {
@@ -174,5 +182,8 @@ class ReceiverPathTest {
         ScanScheduler.now(app, ScanTrigger.APP_OPEN)
         val now = WorkManager.getInstance(app).getWorkInfosForUniqueWork(ScanScheduler.WORK_NOW).get()
         assertEquals(1, now.size)
+        // The app-open scan has no delay, so it is already running: it finishes before the database closes.
+        awaitFinished(now.single().id)
+        assertEquals(WorkInfo.State.SUCCEEDED, WorkManager.getInstance(app).getWorkInfoById(now.single().id).get()!!.state)
     }
 }

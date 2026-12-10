@@ -553,8 +553,13 @@ class LedgerRepository(
      * under it makes that clean-up throw there. The app's database is never closed; tests close theirs.
      */
     suspend fun close() {
+        closed = true
         scope.coroutineContext[Job]?.cancelAndJoin()
+        shared.clear()
     }
+
+    /** Set by [close]: the shared work cannot start again, so asking for it fails at once instead of waiting forever. */
+    @Volatile private var closed = false
 
     /**
      * One computation per change for [month], however many collect it: the screens collect the
@@ -562,7 +567,7 @@ class LedgerRepository(
      * someone collects; when the last collector stops, the computation stops and its last value is
      * dropped, so a later collector never starts from a stale one.
      */
-    private fun monthInsights(month: YearMonth): Flow<MonthInsights> = shared.getOrPut(month) {
+    private fun monthInsights(month: YearMonth): Flow<MonthInsights> = shared.also { check(!closed) { "closed" } }.getOrPut(month) {
         categories.insights(month)
             .map { all -> MonthInsights(all, headline(all, all.asOfMs)) }
             .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), replay = 1)

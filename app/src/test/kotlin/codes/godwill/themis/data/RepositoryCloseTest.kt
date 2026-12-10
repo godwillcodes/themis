@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.YearMonth
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -30,7 +31,7 @@ import kotlin.test.assertTrue
 class RepositoryCloseTest {
 
     @Test
-    fun `close returns only once every shared computation has finished`() = runBlocking {
+    fun `close returns only once every shared computation has finished`(): Unit = runBlocking {
         Harness.grantSms()
         val h = Harness()
         try {
@@ -41,9 +42,31 @@ class RepositoryCloseTest {
             repository.headline(YearMonth.of(2026, 2)).first()
             repository.close()
             assertTrue(job.isCompleted, "nothing of the repository's still runs once close returns")
+            // Closed for good: asking again fails at once rather than waiting on work that cannot start.
+            kotlin.test.assertFailsWith<IllegalStateException> { repository.insights(YearMonth.of(2026, 2)).first() }
         } finally {
             h.close()
         }
+    }
+
+    /**
+     * Work a test started and did not wait for (a scan WorkManager runs, a receiver's background
+     * step) can be opening the database just as the test closes it. Room takes the same two locks
+     * in opposite orders there, and a whole test run hung for good (ReceiverPathTest). The window
+     * is too narrow to hit on purpose, so this checks what closes it: closing first lets the work
+     * already on the database's threads finish, and refuses work that comes after.
+     */
+    @Test
+    fun `closing waits for the work already on the database's threads`() {
+        Harness.grantSms()
+        val h = Harness()
+        val outcome = java.util.concurrent.atomic.AtomicReference<String>("not run")
+        h.database.queryExecutor.execute {
+            Thread.sleep(300)
+            outcome.set(runCatching { h.database.openHelper.writableDatabase.query("SELECT 1").use { it.count } }.fold({ "read $it" }, { "failed: ${it.javaClass.simpleName}" }))
+        }
+        h.close()
+        assertEquals("read 1", outcome.get(), "the work finished on an open database before close returned")
     }
 
     /** The same end to end, many times over: the race is narrow, so a single round rarely meets it. */

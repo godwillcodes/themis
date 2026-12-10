@@ -113,13 +113,23 @@ class Harness(
         // The repository's shared computations first: closing the database under one makes Room's
         // clean-up throw on another thread, into whichever test runs next (RepositoryCloseTest).
         kotlinx.coroutines.runBlocking { graph.repository.close() }
+        // Then the database's own threads: work a test did not wait for (a scan WorkManager runs,
+        // a receiver's background step) can be opening the database, and Room deadlocks if it is
+        // closed at that moment. What is running finishes; what comes later is refused.
+        (database.queryExecutor as? java.util.concurrent.ExecutorService)?.let { threads ->
+            threads.shutdown()
+            check(threads.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) { "database work still running" }
+        }
         database.close()
         folder.deleteRecursively()
     }
 
     companion object {
         fun inMemoryDatabase(context: Context): ThemisDatabase =
-            Room.inMemoryDatabaseBuilder(context, ThemisDatabase::class.java).build()
+            Room.inMemoryDatabaseBuilder(context, ThemisDatabase::class.java)
+                // Its own threads, so that closing can wait for them (see close).
+                .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(4) { Thread(it, "test-db").apply { isDaemon = true } })
+                .build()
 
         fun identityStore(folder: File) = OwnIdentityStore(
             PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) {
