@@ -116,15 +116,24 @@ class Harness(
         // Then the database's own threads: work a test did not wait for (a scan WorkManager runs,
         // a receiver's background step) can be opening the database, and Room deadlocks if it is
         // closed at that moment. What is running finishes; what comes later is refused.
-        (database.queryExecutor as? java.util.concurrent.ExecutorService)?.let { threads ->
-            threads.shutdown()
-            check(threads.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) { "database work still running" }
-        }
-        database.close()
+        closeDatabase(database)
         folder.deleteRecursively()
     }
 
     companion object {
+        /**
+         * Closes a database made by [inMemoryDatabase] once its own threads are done. Room clears
+         * a live query's observer on those threads after the reader stops (`first()` on a Flow),
+         * and closing first makes that throw into whichever test runs next.
+         */
+        fun closeDatabase(database: ThemisDatabase) {
+            (database.queryExecutor as? java.util.concurrent.ExecutorService)?.let { threads ->
+                threads.shutdown()
+                check(threads.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) { "database work still running" }
+            }
+            database.close()
+        }
+
         fun inMemoryDatabase(context: Context): ThemisDatabase =
             Room.inMemoryDatabaseBuilder(context, ThemisDatabase::class.java)
                 // Its own threads, so that closing can wait for them (see close).

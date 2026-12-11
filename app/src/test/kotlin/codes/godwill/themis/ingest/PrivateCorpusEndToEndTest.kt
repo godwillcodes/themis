@@ -135,6 +135,6 @@ class PrivateCorpusEndToEndTest {
         }
         // Compares with the core test's pinned counts; never records, since they exist (checked above).
         PrivateCorpus.pin(settings, "ledger.engine", counts)
-        database.close()
+        Harness.closeDatabase(database)
     }
 }

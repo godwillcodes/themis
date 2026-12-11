@@ -86,7 +86,7 @@ class SecretReplacementTest {
             assertEquals(ScanResult.Kind.OK, scan(again).kind)
             assertTrue(again.graph.secrets.secret().contentEquals(other.graph.secrets.secret()))
         } finally {
-            other.database.close()
+            other.close()
         }
     }
 

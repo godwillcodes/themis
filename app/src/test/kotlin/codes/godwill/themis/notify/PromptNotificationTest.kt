@@ -498,7 +498,7 @@ class PromptNotificationTest {
             val result = runBlocking { h.repository.importLabels(java.io.ByteArrayInputStream(file), "correct horse battery".toCharArray()) }
             assertTrue((result as codes.godwill.themis.export.ImportResult.Imported).keyRestored)
         } finally {
-            other.database.close()
+            other.close()
         }
         assertTrue(notifications().isEmpty(), "no prompt from before stays on show")
         assertNull(runBlocking { h.repository.resolveLabelToken(token) })
