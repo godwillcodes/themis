@@ -352,14 +352,81 @@ class RepositoryChatWriterTest {
 
     @Test
     fun `a one-sided mark_transfer is refused while an entry that could be the other side is near`() {
-        // KSh 50,000 out of Absa; an hour later KSh 100 into Airtel Money from JANE EXAMPLE.
+        // KSh 50,000 out of Absa; an hour later KSh 49,800 into Airtel Money from JANE EXAMPLE: the same money less a charge.
         h.provider.add("AbsaBank", accountDebit("KES50,000.00"), t0 + 5 * 86_400_000)
-        h.provider.add("AirtelMoney", "TEST0000048. You have received Ksh 100 from JANE EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.", t0 + 5 * 86_400_000 + 3_600_000)
+        h.provider.add("AirtelMoney", "TEST0000048. You have received Ksh 49,800 from JANE EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 55,000.", t0 + 5 * 86_400_000 + 3_600_000)
         scan()
         val big = entries().single { it.amount == Money(50_000_00) }.key
         val before = h.database.dumpEdits()
         val refused = assertIs<WriteOutcome.Refused>(runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(big), true), "one") }, "KSh 50,000 left money out on a one-sided mark")
         assertTrue(refused.reason.contains("pair"))
+        // The model never pairs a stranger's receipt on its own guess: the owner says yes first.
+        assertTrue(refused.reason.contains("ask the owner") && refused.reason.contains("yes"), refused.reason)
+        assertFalse(refused.reason.contains("Find it and mark the two together"))
         assertEquals(before, h.database.dumpEdits())
+    }
+
+    /** KSh 50,000 out of Absa and, an hour later, [receipt] into Airtel Money. Returns the debit and the receipt. */
+    private fun debitWithReceiptNear(receipt: String): Pair<TransactionKey, TransactionKey> {
+        h.provider.add("AbsaBank", accountDebit("KES50,000.00"), t0 + 5 * 86_400_000)
+        h.provider.add("AirtelMoney", receipt, t0 + 5 * 86_400_000 + 3_600_000)
+        scan()
+        return entries().single { it.amount == Money(50_000_00) }.key to entries().single { it.counterpartyName == "JANE EXAMPLE" && it.account == Provider.AIRTEL_MONEY && it.amount != Money(500_00) }.key
+    }
+
+    @Test
+    fun `a one-sided mark_transfer goes through when the entry near it cannot be the same money`() {
+        val (big, _) = debitWithReceiptNear("TEST0000048. You have received Ksh 100 from JANE EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 6,000.")
+        val a = apply(WriteRequest.MarkTransfer(listOf(big), true))
+        assertEquals(ActionKind.TRANSFER, a.kind)
+        assertEquals(true, edits(big).markedAsTransfer)
+    }
+
+    @Test
+    fun `a one-sided mark_transfer goes through when the owner already said the entry near it is not the other side`() {
+        val receipt = "TEST0000048. You have received Ksh 49,800 from JANE EXAMPLE on 06/02/26 1:03 PM. Bal: Ksh 55,000."
+        val (big, near) = debitWithReceiptNear(receipt)
+        runBlocking { h.repository.confirmTransferLink(big, near, false) }
+        val first = apply(WriteRequest.MarkTransfer(listOf(big), true))
+        assertEquals(true, edits(big).markedAsTransfer, "refused after the owner said no to that pair")
+        undo(first)
+        runBlocking { h.repository.withdrawTransferLink(big, near) }
+        // The receipt itself is "not a transfer" on the owner's word: it is nobody's other side.
+        runBlocking { h.repository.markTransfers(listOf(near), false) }
+        apply(WriteRequest.MarkTransfer(listOf(big), true))
+        assertEquals(true, edits(big).markedAsTransfer)
+    }
+
+    @Test
+    fun `the latest answer on a pair wins even when the earlier one was given under a key from before a merge`() {
+        // A card settlement read first; its hold arrives late, and the two merge under the hold's key.
+        h.provider.add("AbsaBank", codes.godwill.themis.testing.Fixtures.absaCard("KES100.00", "UBER TRIP help.uber.comNL"), t0 + 3_600_000)
+        scan()
+        val settlement = entries().single { it.account == Provider.ABSA }.key
+        h.provider.add("AbsaBank", codes.godwill.themis.testing.Fixtures.absaCard("KES100.00", "UBER * PENDING help.uber.comNL"), t0)
+        scan()
+        val merged = entries().single { it.account == Provider.ABSA }
+        assertTrue(settlement in merged.aliases)
+        val other = keysOf("JANE EXAMPLE").single()
+        runBlocking {
+            h.database.edits().insert(codes.godwill.themis.data.db.LinkEditRow(kind = "TRANSFER", fromKey = settlement.value, toKey = other.value, confirmed = true, madeAtMs = 1))
+            h.database.edits().insert(codes.godwill.themis.data.db.LinkEditRow(kind = "TRANSFER", fromKey = merged.key.value, toKey = other.value, confirmed = false, madeAtMs = 2))
+        }
+        assertEquals(false, runBlocking { h.graph.chatEdits.transferAnswer(merged.key, other) })
+    }
+
+    @Test
+    fun `pairing never loses the owner's marks when confirming the pair fails`() {
+        val (out, into) = chargePair()
+        runBlocking { h.repository.markTransfers(listOf(out, into), true) }
+        val before = h.database.dumpEdits()
+        val sql = h.database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_link BEFORE INSERT ON edit_link BEGIN SELECT RAISE(ABORT, 'test'); END")
+        try {
+            assertTrue(runCatching { runBlocking { writer.apply(WriteRequest.MarkTransfer(listOf(out, into), true), "fails") } }.isFailure)
+        } finally {
+            sql.execSQL("DROP TRIGGER fail_link")
+        }
+        assertEquals(before, h.database.dumpEdits(), "the owner's marks were cleared but the pair was never confirmed")
     }
 }

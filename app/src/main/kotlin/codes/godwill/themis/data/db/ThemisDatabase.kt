@@ -61,7 +61,7 @@ abstract class ThemisDatabase : RoomDatabase() {
     abstract fun places(): PlaceDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val FILE_NAME = "themis.db"
 
         /**
@@ -159,8 +159,20 @@ abstract class ThemisDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 7: whether a ledger entry's fee was taken out of the printed amount by the engine
+         * (a bank charge inside a transfer) rather than printed beside it. Adds one column to the
+         * derived ledger, exactly as Room exports it in schemas/.../7.json. Older rows read 0 until
+         * the next scan rebuilds the ledger and fills it; no owner data changes.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ledger_entries` ADD COLUMN `fee_inferred` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Every migration, oldest first. The migration test runs each one against its exported schema. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
         fun open(context: Context): ThemisDatabase =
             Room.databaseBuilder(context.applicationContext, ThemisDatabase::class.java, FILE_NAME)

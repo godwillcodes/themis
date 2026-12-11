@@ -117,6 +117,8 @@ data class LedgerEntryRow(
     @ColumnInfo(name = "refund_of") val refundOf: String?,
     /** True when the owner confirmed [refundOf]. */
     @ColumnInfo(name = "refund_link_confirmed") val refundLinkConfirmed: Boolean,
+    /** True when the engine took [feeMinor] out of the printed amount rather than reading it beside the amount. */
+    @ColumnInfo(name = "fee_inferred", defaultValue = "0") val feeInferred: Boolean = false,
 ) {
     override fun toString(): String = "LedgerEntryRow(hidden)"
 }

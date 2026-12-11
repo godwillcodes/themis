@@ -192,6 +192,31 @@ class DatabaseMigrationTest {
         assertOpensAndKeeps()
     }
 
+    @Test
+    fun `version 6 migrates to 7, every stored fee reads as printed until the next build, and every label is kept`() {
+        context.deleteDatabase(name)
+        helper.createDatabase(name, 6).use { db ->
+            insertMessage(db)
+            db.execSQL("INSERT INTO edit_category (tx_key, category, made_at_ms) VALUES ('msg:x', 'food.groceries', 1)")
+            db.execSQL(
+                "INSERT INTO ledger_entries (tx_key, position, account, kind, status, treatment, amount_minor, amount_currency, fee_minor, fee_currency, " +
+                    "occurred_at_ms, time_is_approximate, refund_link_confirmed) VALUES ('msg:x', 0, 'AIRTEL_MONEY', 'PAYMENT', 'COMPLETED', 'TRANSFER', " +
+                    "500000, 'KES', 40000, 'KES', 1, 0, 0)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 7, true, ThemisDatabase.MIGRATION_6_7).use { db ->
+            db.query("SELECT fee_inferred FROM ledger_entries").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM messages").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+        }
+        val db = Room.databaseBuilder(context, ThemisDatabase::class.java, name).addMigrations(*ThemisDatabase.MIGRATIONS).build()
+        try {
+            assertEquals(listOf("msg:x" to "food.groceries"), runBlocking { db.edits().allCategories() }.map { it.txKey to it.category })
+            assertEquals(listOf(false), runBlocking { db.ledger().allEntries() }.map { it.entry.feeInferred })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun assertPlacesEmptyAndKept(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         for (table in listOf("payment_location", "location_pending")) {
             db.query("SELECT COUNT(*) FROM `$table`").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0), table) }

@@ -122,7 +122,7 @@ class CoachNotifierTest {
         val runner = DailyCoachRunner(
             keys = codes.godwill.themis.chat.OneKeyVault(), client = ScriptedClient(ChatTestData.text("You spent 9,999 today.\n\nThe rest.")),
             store = InMemoryChatStore(), chat = InMemoryChatPreferences(true), ai = InMemoryDigestPreferences(),
-            coach = InMemoryCoachPreferences(budgetMinor = 3_000_000), source = { now -> ChatTestData.data(now) }, clock = { DigestTestData.asOf },
+            coach = InMemoryCoachPreferences(budgetMinor = 3_000_000, eveningAt = EVENING_AT_AS_OF), source = { now -> ChatTestData.data(now) }, clock = { DigestTestData.asOf },
         )
         val done = assertIs<CoachOutcome.Done>(runner.run(CoachKind.EVENING))
         val s = CoachNotifier.shown(app, done.plan, done.headline, redact = false)
@@ -153,7 +153,7 @@ class CoachNotifierTest {
 
     private fun runner(keys: AiKeyVault, source: suspend (Long) -> codes.godwill.themis.core.chat.ChatData? = { now -> ChatTestData.data(now) }) = DailyCoachRunner(
         keys = keys, client = ScriptedClient(ChatTestData.text("A calm day.")), store = InMemoryChatStore(), chat = InMemoryChatPreferences(true),
-        ai = InMemoryDigestPreferences(), coach = InMemoryCoachPreferences(), source = source, clock = { DigestTestData.asOf },
+        ai = InMemoryDigestPreferences(), coach = InMemoryCoachPreferences(eveningAt = EVENING_AT_AS_OF), source = source, clock = { DigestTestData.asOf },
     )
 
     @Test
@@ -182,7 +182,7 @@ class CoachNotifierTest {
 
     @Test
     fun `a run cut off after its request is not sent again that day, one the API turned away is`() = runBlocking {
-        val prefs = InMemoryCoachPreferences()
+        val prefs = InMemoryCoachPreferences(eveningAt = EVENING_AT_AS_OF)
         var calls = 0
         val cut = codes.godwill.themis.chat.net.ChatClient { _, _ -> calls++; throw kotlinx.coroutines.CancellationException("network gone") }
         fun runner(client: codes.godwill.themis.chat.net.ChatClient) = DailyCoachRunner(
@@ -230,6 +230,37 @@ class CoachNotifierTest {
         assertIs<CoachOutcome.Skipped>(runner(at(21, 21, 40)).run(CoachKind.EVENING), "never two readings of one day")
         assertIs<CoachOutcome.Done>(runner(at(22, 7, 30)).run(CoachKind.MORNING))
         assertEquals(2, client.bodies.size)
+    }
+
+    // ---- Third review --------------------------------------------------------------------------------
+
+    private fun at(d: Int, h: Int, m: Int) = java.time.LocalDateTime.of(2026, 11, d, h, m).atZone(codes.godwill.themis.core.NAIROBI).toInstant().toEpochMilli()
+
+    private fun coachRunner(prefs: InMemoryCoachPreferences, client: ScriptedClient, now: Long) = DailyCoachRunner(
+        keys = codes.godwill.themis.chat.OneKeyVault(), client = client, store = InMemoryChatStore(), chat = InMemoryChatPreferences(true),
+        ai = InMemoryDigestPreferences(), coach = prefs, source = { t -> ChatTestData.data(t) }, clock = { now },
+    )
+
+    @Test
+    fun `an evening run held over to the next morning is dropped and leaves that night's evening`() = runBlocking<Unit> {
+        val prefs = InMemoryCoachPreferences()
+        val client = ScriptedClient(ChatTestData.text("A calm day."))
+        assertEquals(CoachOutcome.Skipped("late"), coachRunner(prefs, client, at(21, 8, 0)).run(CoachKind.EVENING), "the 20th's evening, run at 08:00 on the 21st")
+        assertTrue(client.bodies.isEmpty())
+        assertIs<CoachOutcome.Done>(coachRunner(prefs, client, at(21, 21, 0)).run(CoachKind.EVENING), "the 21st's own evening")
+        // An evening set just after midnight still runs at its time.
+        val late = InMemoryCoachPreferences(eveningAt = 30)
+        assertIs<CoachOutcome.Done>(coachRunner(late, client, at(22, 0, 35)).run(CoachKind.EVENING))
+    }
+
+    @Test
+    fun `a morning reading sent before the update is not sent again the same morning, and the next one still goes`() = runBlocking<Unit> {
+        // The old build kept the morning's run under the day it ran, not the day it read.
+        val prefs = InMemoryCoachPreferences().apply { attempted = "morning:" + java.time.LocalDate.of(2026, 11, 21) }
+        val client = ScriptedClient(ChatTestData.text("A calm day."))
+        assertIs<CoachOutcome.Skipped>(coachRunner(prefs, client, at(21, 7, 40)).run(CoachKind.MORNING))
+        assertTrue(client.bodies.isEmpty(), "the morning was billed twice")
+        assertIs<CoachOutcome.Done>(coachRunner(prefs, client, at(22, 7, 30)).run(CoachKind.MORNING), "the next morning was lost")
     }
 
     @Test

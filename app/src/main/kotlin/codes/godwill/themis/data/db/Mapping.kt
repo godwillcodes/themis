@@ -108,6 +108,7 @@ fun Ledger.toRows(): DerivedLedger {
             energyWh = e.energyWh,
             refundOf = e.refundOf?.value,
             refundLinkConfirmed = e.refundLinkConfirmed,
+            feeInferred = e.feeInferred,
         )
     }
     return DerivedLedger(
@@ -151,6 +152,7 @@ fun EntryWithParts.toEntry(): LedgerEntry = LedgerEntry(
     messageKeys = messages.map { MessageKey(it.messageKey) }.toSet(),
     refundOf = entry.refundOf?.let { TransactionKey.restore(it) },
     refundLinkConfirmed = entry.refundLinkConfirmed,
+    feeInferred = entry.feeInferred,
 )
 
 fun TransferRow.toTransfer(): Transfer = Transfer(

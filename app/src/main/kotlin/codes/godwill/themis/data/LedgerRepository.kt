@@ -424,6 +424,19 @@ class LedgerRepository(
     suspend fun confirmTransferLink(out: TransactionKey, into: TransactionKey, confirmed: Boolean): ScanResult =
         confirmTransferLinks(listOf(out to into), confirmed)
 
+    /**
+     * Confirms [out] and [into] as one transfer and takes back any mark on [clearMarks], in one
+     * transaction with one rebuild: both are written, or neither is.
+     */
+    suspend fun confirmTransferLinkClearingMarks(out: TransactionKey, into: TransactionKey, clearMarks: List<TransactionKey>): ScanResult {
+        val now = clock()
+        db.withTransaction {
+            clearMarks.distinct().forEach { db.edits().insert(TransferMarkEditRow(txKey = it.value, isTransfer = null, madeAtMs = now)) }
+            db.edits().insert(LinkEditRow(kind = LinkKind.TRANSFER.name, fromKey = out.value, toKey = into.value, confirmed = true, madeAtMs = now))
+        }
+        return ingestor.rebuildLedger(ScanTrigger.OWNER_EDIT)
+    }
+
     /** Takes back the owner's answer on [out] and [into] (an Undo): the engine pairs them, or not, on its own again. */
     suspend fun withdrawTransferLink(out: TransactionKey, into: TransactionKey): ScanResult {
         db.edits().insert(LinkEditRow(kind = LinkKind.TRANSFER_CLEAR.name, fromKey = out.value, toKey = into.value, confirmed = false, madeAtMs = clock()))

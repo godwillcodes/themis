@@ -17,7 +17,7 @@ import codes.godwill.themis.data.db.MerchantAnswerRow
 import codes.godwill.themis.data.db.MetaRow
 import codes.godwill.themis.data.db.PersonAnswerRow
 import codes.godwill.themis.data.db.ThemisDatabase
-import codes.godwill.themis.data.db.ownerDecisions
+import codes.godwill.themis.data.db.latestTransferAnswers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -122,6 +122,13 @@ class ChatEdits(
      */
     suspend fun confirmTransferPair(out: TransactionKey, into: TransactionKey) = repository.confirmTransferLink(out, into, true)
 
+    /**
+     * [confirmTransferPair], with the marks on [clearMarks] taken back in the same transaction and
+     * one rebuild: a failure part-way never leaves the owner's marks gone and the pair unconfirmed.
+     */
+    suspend fun confirmTransferPair(out: TransactionKey, into: TransactionKey, clearMarks: List<TransactionKey>) =
+        repository.confirmTransferLinkClearingMarks(out, into, clearMarks)
+
     suspend fun withdrawTransferPair(out: TransactionKey, into: TransactionKey) = repository.withdrawTransferLink(out, into)
 
     /** Gives [confirmed] as the answer on the pair again (an Undo putting back the owner's earlier answer). */
@@ -129,19 +136,16 @@ class ChatEdits(
 
     /**
      * The latest answer on the pair, in either order: true one transfer, false not a transfer, null
-     * none. An answer stored under a key either entry was known by before a rescan counts too.
+     * none. An answer stored under a key either entry was known by before a rescan counts too, and
+     * the answer given last wins whichever keys it was given under. [state]: the ledger already
+     * read, if the caller has it.
      */
-    suspend fun transferAnswer(out: TransactionKey, into: TransactionKey): Boolean? {
-        val d = db.edits().ownerDecisions()
-        val now = now()
-        fun c(k: TransactionKey) = now.entry(k)?.key ?: k
-        val pair = setOf(c(out), c(into))
-        fun answered(set: Set<Pair<TransactionKey, TransactionKey>>) = set.any { (a, b) -> setOf(c(a), c(b)) == pair }
-        return when {
-            answered(d.confirmedTransfers) -> true
-            answered(d.rejectedTransfers) -> false
-            else -> null
-        }
+    suspend fun transferAnswer(out: TransactionKey, into: TransactionKey, state: Now? = null): Boolean? {
+        val answers = latestTransferAnswers(db.edits().allLinks())
+        val now = state ?: now()
+        fun c(k: String) = runCatching { TransactionKey.restore(k) }.getOrNull()?.let { now.entry(it)?.key ?: it }
+        val pair = setOf(now.entry(out)?.key ?: out, now.entry(into)?.key ?: into)
+        return answers.lastOrNull { setOf(c(it.fromKey), c(it.toKey)) == pair }?.confirmed
     }
 
     /**

@@ -36,18 +36,11 @@ fun ownerDecisions(
 ): OwnerDecisions {
     fun key(value: String): TransactionKey? = runCatching { TransactionKey.restore(value) }.getOrNull()
 
-    val transferAnswers = LinkedHashMap<Set<String>, LinkEditRow>()
+    val transferAnswers = latestTransferAnswers(links)
     val refundAnswers = LinkedHashMap<Pair<String, String>, LinkEditRow>()
     for (row in links) {
         if (row.fromKey == row.toKey) continue
         when (row.kind) {
-            LinkKind.TRANSFER.name -> {
-                val pair = setOf(row.fromKey, row.toKey)
-                transferAnswers.remove(pair)
-                transferAnswers[pair] = row
-            }
-            // The answer on the pair is taken back: neither confirmed nor refused.
-            LinkKind.TRANSFER_CLEAR.name -> transferAnswers.remove(setOf(row.fromKey, row.toKey))
             LinkKind.REFUND.name -> {
                 val pair = row.fromKey to row.toKey
                 refundAnswers.remove(pair)
@@ -58,7 +51,7 @@ fun ownerDecisions(
 
     val confirmedTransfers = linkedSetOf<Pair<TransactionKey, TransactionKey>>()
     val rejectedTransfers = linkedSetOf<Pair<TransactionKey, TransactionKey>>()
-    for (row in transferAnswers.values) {
+    for (row in transferAnswers) {
         val out = key(row.fromKey) ?: continue
         val into = key(row.toKey) ?: continue
         if (row.confirmed) confirmedTransfers += out to into else rejectedTransfers += out to into
@@ -92,4 +85,26 @@ fun ownerDecisions(
         gapReasons = gapReasonMap,
         notTransfers = notTransfers,
     )
+}
+
+/**
+ * The answer standing on each pair of stored keys (in either order), oldest answer first: a later
+ * answer replaces an earlier one, and a clear row takes the pair's answer back. The last row in
+ * the list is the latest answer given.
+ */
+fun latestTransferAnswers(links: List<LinkEditRow>): List<LinkEditRow> {
+    val answers = LinkedHashMap<Set<String>, LinkEditRow>()
+    for (row in links) {
+        if (row.fromKey == row.toKey) continue
+        when (row.kind) {
+            LinkKind.TRANSFER.name -> {
+                val pair = setOf(row.fromKey, row.toKey)
+                answers.remove(pair)
+                answers[pair] = row
+            }
+            // The answer on the pair is taken back: neither confirmed nor refused.
+            LinkKind.TRANSFER_CLEAR.name -> answers.remove(setOf(row.fromKey, row.toKey))
+        }
+    }
+    return answers.values.toList()
 }

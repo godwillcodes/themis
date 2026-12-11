@@ -111,6 +111,21 @@ class OwnerDecisionsTest {
     }
 
     @Test
+    fun `a charge the engine took out of an Airtel payment is still known as taken out once the ledger is read back`() {
+        // KSh 5,400 paid from Airtel Money with no fee printed, and KSh 5,000 into Absa a minute later.
+        h.provider.add("AirtelMoney", Fixtures.airtelPay(21, "EXAMPLE PAYBILL", 5_400, 600), t0)
+        h.provider.add("AbsaBank", "Dear Customer a Credit has been made for KES 5,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0 + 60_000, t0 + 60_000)
+        scan()
+        val es = ledger().entries
+        val out = es.single { it.amount.minorUnits == 5_400_00L }.key
+        val into = es.single { it.amount.minorUnits == 5_000_00L && it.account.name == "ABSA" }.key
+        runBlocking { h.repository.confirmTransferLink(out, into, true) }
+        val back = runBlocking { h.graph.chatEdits.now() }.entry(out)!!
+        assertEquals(Money(400_00), back.fee)
+        assertEquals(Money(5_400_00) to false, codes.godwill.themis.core.engine.TransferPairs.printedOut(back), "the charge read back as one the payment printed")
+    }
+
+    @Test
     fun `a confirmed pair on one account is told why by its reason, not as a gap bigger than a bank charge`() {
         h.provider.add("AbsaBank", "Dear Customer a Debit has been made for KES1,030.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0)
         h.provider.add("AbsaBank", "Dear Customer a Credit has been made for KES 1,000.00 on your Account XX0000 VIA Digital/Branch Banking please call 0700000001 for any enquiries", t0 + 180_000, t0 + 180_000)

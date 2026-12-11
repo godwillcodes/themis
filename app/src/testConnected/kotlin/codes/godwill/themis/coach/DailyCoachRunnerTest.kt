@@ -27,6 +27,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** The evening time for a run at [DigestTestData.asOf] (18:00): an evening run then is that day's own, not one held over. */
+internal const val EVENING_AT_AS_OF = 18 * 60
+
 /** The daily coach: when it sends nothing, what it sends, where the reading is kept, and its schedule. Synthetic data only. */
 @RunWith(AndroidJUnit4::class)
 class DailyCoachRunnerTest {
@@ -35,7 +38,7 @@ class DailyCoachRunnerTest {
         store: InMemoryChatStore = InMemoryChatStore(),
         consented: Boolean = true,
         scope: DigestScope = DigestScope.FULL_DETAIL,
-        coach: CoachPreferences = InMemoryCoachPreferences(budgetMinor = 3_000_000),
+        coach: CoachPreferences = InMemoryCoachPreferences(budgetMinor = 3_000_000, eveningAt = EVENING_AT_AS_OF),
         key: Boolean = true,
         chat: ChatPreferences = InMemoryChatPreferences(consented),
     ) = DailyCoachRunner(
@@ -58,7 +61,7 @@ class DailyCoachRunnerTest {
     @Test fun `the reading carries the whole ledger cached, the day's numbers as references, read-only tools and the coach's voice`() = runBlocking {
         val client = ScriptedClient(ChatTestData.text("Aim for {f1} a day.\n\nToday was quiet."))
         val store = InMemoryChatStore()
-        val prefs = InMemoryCoachPreferences(budgetMinor = 3_000_000)
+        val prefs = InMemoryCoachPreferences(budgetMinor = 3_000_000, eveningAt = EVENING_AT_AS_OF)
         val done = assertIs<CoachOutcome.Done>(runner(client, store, coach = prefs).run(CoachKind.EVENING))
         val body = Json.parse(client.bodies.single(), 2_000_000) as JsonValue.Obj
         val system = (body.fields["system"] as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }

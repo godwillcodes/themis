@@ -115,6 +115,14 @@ class ChatPowersTest {
     }
 
     @Test
+    fun `mark_transfer tells the model to get the owner's yes before pairing an entry it found`() {
+        val tool = ChatPrompt.tools(DigestScope.FULL_DETAIL).single { (it.fields["name"] as JsonValue.Str).value == ChatTool.MARK_TRANSFER.id }
+        val description = (tool.fields["description"] as JsonValue.Str).value.lowercase()
+        assertFalse(description.contains("find it and mark the two together"), description)
+        assertTrue(description.contains("ask the owner") && description.contains("yes") && description.contains("never"), description)
+    }
+
+    @Test
     fun `set_category takes known ids and a choosable category, by id or name`() {
         val t = tools()
         val id = t.ids.idOf(ledger.entries.first().key)!!

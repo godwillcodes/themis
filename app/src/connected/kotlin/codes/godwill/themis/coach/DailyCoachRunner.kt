@@ -159,6 +159,13 @@ class DailyCoachRunner(
         // off after its request may have been billed, and a held-up run never uses up the next one.
         val attempt = kind.id + ":" + plan.day
         if (coach.attempted == attempt) return CoachOutcome.Skipped("already sent")
+        // A build before this one kept a morning under the day it ran (yesterday's reading, today's
+        // date). That reading is this one: it is not sent again, and is kept under the day it read,
+        // so tomorrow's morning (whose key would be today's date) still goes.
+        if (kind == CoachKind.MORNING && coach.attempted == kind.id + ":" + plan.day.plusDays(1)) {
+            coach.attempted = attempt
+            return CoachOutcome.Skipped("already sent")
+        }
         coach.attempted = attempt
         val result = try {
             ChatTurn(client, model, DigestScope.FULL_DETAIL, key, writer = null, system = CoachPrompt.SYSTEM, readOnly = true)
@@ -191,16 +198,18 @@ class DailyCoachRunner(
     }
 
     /**
-     * An evening run held up past midnight (no network, a backoff): it would review a day that has
-     * only just begun, and the morning brief reviews the day it was for, so it is dropped. "Past
-     * midnight" is before both the evening's own time (less a few minutes, for a run a little
-     * early) and the morning's, so an evening set after midnight still runs.
+     * An evening run held up past the day it was for (no network overnight, a backoff): it would
+     * review a day that has only just begun, and use up that day's own evening, while the morning
+     * brief reviews the day it was for. So it is dropped. The run belongs to the latest evening
+     * time at or before now (a few minutes early still counts, for a run a little early); it goes
+     * only when that time is today, the day it reviews. An evening set after midnight runs at its
+     * time and reviews the day it runs on, as before.
      */
     private fun lateEvening(kind: CoachKind, nowMs: Long): Boolean {
         if (kind != CoachKind.EVENING) return false
-        val t = java.time.Instant.ofEpochMilli(nowMs).atZone(codes.godwill.themis.core.NAIROBI).toLocalTime()
-        val minute = t.hour * 60 + t.minute
-        return minute < coach.eveningAt - EARLY_SLACK_MINUTES && minute < coach.morningAt
+        val now = java.time.Instant.ofEpochMilli(nowMs).atZone(codes.godwill.themis.core.NAIROBI)
+        val todaysEvening = now.toLocalDate().atTime(coach.eveningAt / 60, coach.eveningAt % 60).atZone(codes.godwill.themis.core.NAIROBI)
+        return now.isBefore(todaysEvening.minusMinutes(EARLY_SLACK_MINUTES.toLong()))
     }
 
     companion object {
